@@ -797,6 +797,25 @@ class SoundcoreModelSessionTest {
         notice("0055020103040200")
         assertEquals("0681:0055000001040200", body(SettingChange.Choice("a3959_nc_mode", "manual")))
     }
+
+    @Test
+    fun theP31iGameModeIsItsSpatialAudioGamingMode() {
+        // Harley's P31i (D1202, firmware 02.89): the state reply is 152 bytes, 13 more than the
+        // 139-byte layout, and with game mode on in the official app only three bytes change:
+        // LDAC and multipoint go off (the app's own exclusion) and spatial_audio's second byte
+        // goes 00 to 03. There is no gaming_mode field, so game mode is the spatial mode.
+        fun state(spatial: String) = "00".repeat(137) + spatial + "00".repeat(13)
+        val session = SoundcoreSession("D1202").also { assertTrue(it.receive(SoundcorePacket(SoundcoreCommand.STATE, state("0100").hexBytes()))) }
+        assertEquals(false, session.state.switch(Command.GAME_MODE))
+        // On writes the spatial bytes [1, 3] (10 81); off returns to [1, 0]. LDAC and multipoint are untouched.
+        assertEquals("08ee00000010810c00010397", session.set(Command.GAME_MODE, 1)?.hex())
+        assertEquals(true, session.state.switch(Command.GAME_MODE))
+        assertEquals("08ee00000010810c00010094", session.set(Command.GAME_MODE, 0)?.hex())
+        assertEquals(false, session.state.switch(Command.GAME_MODE))
+        // A state with the gaming mode on reads as on.
+        assertTrue(session.receive(SoundcorePacket(SoundcoreCommand.STATE, state("0103").hexBytes())))
+        assertEquals(true, session.state.switch(Command.GAME_MODE))
+    }
 }
 
 /**

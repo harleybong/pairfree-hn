@@ -95,6 +95,9 @@ public class SoundcoreSession(public val model: String) : FitTest {
                     if (l.case != null && l.has("case_battery")) put(Command.BATTERY_CASE, steps(s.caseReading))
                     if (l.has("sound_modes")) put(Command.ANC_MODE, Value.Number(ancValue(s.ambientMode)))
                     s.flag("gaming_mode")?.let { put(Command.GAME_MODE, Value.Switch(it)) }
+                    // The P31i (D1202) has no gaming_mode field: its game mode is the
+                    // spatial_audio field's second byte, 3 with game mode on.
+                    if (model == "D1202") s.field("spatial_audio")?.takeIf { it.size >= 2 }?.let { put(Command.GAME_MODE, Value.Switch(it.u8(1) == 3)) }
                     s.flag("ldac")?.let { put(Command.LDAC, Value.Switch(it)) }
                     s.flag("dual_connections_enabled")?.let { put(Command.MULTIPOINT, Value.Switch(it)) }
                 }
@@ -211,7 +214,7 @@ public class SoundcoreSession(public val model: String) : FitTest {
                 lastState = shown.with("sound_modes", changed)
                 SoundcorePacket.build(SoundcoreCommand.SET_SOUND_MODES, soundModesBody(changed), checksum)
             }
-            Command.GAME_MODE -> switch("gaming_mode", l.gamingModeCommand)
+            Command.GAME_MODE -> if (model == "D1202") d1202GameMode(value) else switch("gaming_mode", l.gamingModeCommand)
             Command.LDAC -> switch("ldac", SoundcoreCommand.LDAC)
             Command.MULTIPOINT -> switch("dual_connections_enabled", SoundcoreCommand.DUAL_CONNECTIONS_ENABLED)
             else -> null
@@ -899,6 +902,21 @@ public class SoundcoreSession(public val model: String) : FitTest {
 
     /** The request for the full state, sent on connecting and now and then after. */
     public fun requestState(): ByteArray = SoundcorePacket.build(layout?.stateCommand ?: SoundcoreCommand.STATE, checksum = checksum)
+
+    /**
+     * The P31i's game mode is its spatial audio's gaming mode: the state holds no
+     * gaming_mode field, and the spatial_audio field's second byte is 3 with game mode
+     * on (docs/soundcore/PROTOCOL.md). Written as the spatial write (10 81) with the
+     * field's bytes, so LDAC and multipoint are left exactly as they are — the official
+     * app turns them off when it turns game mode on, and this does not repeat that.
+     * Off returns to mode 0, the spatial mode the earbuds reported before game mode.
+     */
+    private fun d1202GameMode(value: Int): ByteArray? {
+        val spatial = lastState?.field("spatial_audio")?.takeIf { it.size >= 2 } ?: return null
+        val bytes = spatial.copyOf().also { it[0] = 1; it[1] = (if (value != 0) 3 else 0).toByte() }
+        lastState = lastState?.with("spatial_audio", bytes)
+        return SoundcorePacket.build(SoundcoreCommand.SPATIAL_AUDIO, bytes, checksum)
+    }
 
     private fun flag(command: Int, value: Int): ByteArray =
         frames(listOf(SoundcorePacket(command, byteArrayOf(if (value != 0) 1 else 0)))).first()

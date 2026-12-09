@@ -670,7 +670,13 @@ Git). What PairFree took from it, and what it did to the models and to pull requ
   bit 1 detected), a byte the app carries as the adaptive sensitivity level and no screen shows, the multi-scene setting and a "real-time adaptive ANC" byte
   the app also only carries. The app drives the same ANC page as the P30i's (`A3955AncActivity`), so PairFree shows the same rows (kind, manual strength, adaptive
   level, scene, wind noise) and writes the block back as the app does: the side tone as 1 or 0, the wind byte as the suppression switch alone, the carried bytes as the
-  earbuds reported them. Not tried on the earbuds.
+  earbuds reported them. Game mode is the spatial_audio field's second byte (3 on; no gaming_mode field): turning it on in the official app also turns
+  LDAC and multipoint off, the app's own exclusion — the earbuds themselves report LDAC and multipoint on together. PairFree writes game mode as the
+  spatial write (10 81) with the field's bytes ([1, 3] on, [1, 0] off), leaving LDAC and multipoint alone. The state reply is 152 bytes, 13 more than
+  the 139-byte layout; the bytes after spatial_audio are not yet mapped: blocked: they are identical in all four device reports, so no state change
+  maps to them; checked: the four P31i reports from 2026-12-09 (firmware 02.89), game mode on and off and an EQ change. The write is not yet tried
+  on the earbuds: blocked: it needs the fork build installed on a P31i; checked: the write is pinned by the protocol test
+  (SoundcoreTest theP31iGameModeIsItsSpatialAudioGamingMode).
 
 - **Pull request 42** (Onlineraider, merged with its commits and corrected): its layout fix and its writes for spatial audio, easy chat, the case's
   features and language, and the auto power off durations match the vendor's code and OpenSCQ30. Its noise slider (low half transparency, high half noise
