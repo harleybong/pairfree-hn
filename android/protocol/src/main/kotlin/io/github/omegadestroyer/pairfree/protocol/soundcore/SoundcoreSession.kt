@@ -906,16 +906,18 @@ public class SoundcoreSession(public val model: String) : FitTest {
     /**
      * The P31i's game mode is its spatial audio's gaming mode: the state holds no
      * gaming_mode field, and the spatial_audio field's second byte is 3 with game mode
-     * on (docs/soundcore/PROTOCOL.md). Written as the spatial write (10 81) with the
-     * field's bytes, so LDAC and multipoint are left exactly as they are — the official
-     * app turns them off when it turns game mode on, and this does not repeat that.
-     * Off returns to mode 0, the spatial mode the earbuds reported before game mode.
+     * on (docs/soundcore/PROTOCOL.md). Written as the spatial write (10 81) with three
+     * bytes [1, 0, 3] on and [1, 0, 0] off, as the official app writes them (caught in
+     * a PairFree recording of the official app on 2026-12-09), so LDAC and multipoint
+     * are left exactly as they are — the official app turns them off when it turns
+     * game mode on, and this does not repeat that. A two-byte write (the field as
+     * reported) is ignored by the earbuds: tried on a P31i on 2026-12-09, the state
+     * stayed [01, 00] while the screen showed game mode on.
      */
     private fun d1202GameMode(value: Int): ByteArray? {
         val spatial = lastState?.field("spatial_audio")?.takeIf { it.size >= 2 } ?: return null
-        val bytes = spatial.copyOf().also { it[0] = 1; it[1] = (if (value != 0) 3 else 0).toByte() }
-        lastState = lastState?.with("spatial_audio", bytes)
-        return SoundcorePacket.build(SoundcoreCommand.SPATIAL_AUDIO, bytes, checksum)
+        lastState = lastState?.with("spatial_audio", spatial.copyOf().also { it[0] = 1; it[1] = (if (value != 0) 3 else 0).toByte() })
+        return SoundcorePacket.build(SoundcoreCommand.SPATIAL_AUDIO, byteArrayOf(1, 0, if (value != 0) 3 else 0), checksum)
     }
 
     private fun flag(command: Int, value: Int): ByteArray =

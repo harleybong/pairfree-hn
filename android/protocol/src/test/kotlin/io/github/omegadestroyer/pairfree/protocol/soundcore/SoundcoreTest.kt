@@ -807,10 +807,12 @@ class SoundcoreModelSessionTest {
         fun state(spatial: String) = "00".repeat(137) + spatial + "00".repeat(13)
         val session = SoundcoreSession("D1202").also { assertTrue(it.receive(SoundcorePacket(SoundcoreCommand.STATE, state("0100").hexBytes()))) }
         assertEquals(false, session.state.switch(Command.GAME_MODE))
-        // On writes the spatial bytes [1, 3] (10 81); off returns to [1, 0]. LDAC and multipoint are untouched.
-        assertEquals("08ee00000010810c00010397", session.set(Command.GAME_MODE, 1)?.hex())
+        // On writes the spatial bytes [1, 0, 3] (10 81), as the official app writes them; off returns to
+        // [1, 0, 0]. A two-byte write (the field as reported) is ignored by the earbuds, tried on the
+        // P31i on 2026-12-09. LDAC and multipoint are untouched.
+        assertEquals("08ee00000010810d0001000398", session.set(Command.GAME_MODE, 1)?.hex())
         assertEquals(true, session.state.switch(Command.GAME_MODE))
-        assertEquals("08ee00000010810c00010094", session.set(Command.GAME_MODE, 0)?.hex())
+        assertEquals("08ee00000010810d0001000095", session.set(Command.GAME_MODE, 0)?.hex())
         assertEquals(false, session.state.switch(Command.GAME_MODE))
         // A state with the gaming mode on reads as on.
         assertTrue(session.receive(SoundcorePacket(SoundcoreCommand.STATE, state("0103").hexBytes())))
