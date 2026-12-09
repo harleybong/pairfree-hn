@@ -10,16 +10,22 @@ val isLinuxHost = System.getProperty("os.name").startsWith("Linux", ignoreCase =
 // toolchain Kotlin/Native downloads, so Explorer and the taskbar show PairFree's icon instead of the default one.
 val iconObject = layout.buildDirectory.file("icon/PairFree_res.o")
 val compileIcon = tasks.register<Exec>("compileIcon") {
-    val windres = File(System.getProperty("user.home"), ".konan/dependencies").listFiles().orEmpty()
-        .filter { it.name.startsWith("msys2-mingw-w64") }
-        .map { File(it, "bin/windres.exe") }
-        .firstOrNull { it.exists() }
+    // windres lives in the msys2-mingw-w64 dependency, which Kotlin/Native only downloads when it compiles for mingwX64 — so run after
+    // that compile task, and look windres up at execution time: resolving it here, at configuration time, finds nothing on a fresh
+    // machine, the task silently skipped, and the link failed on the missing .o.
+    dependsOn(tasks.named("compileKotlinMingwX64"))
     inputs.files("PairFree.rc", "PairFree.ico")
     outputs.file(iconObject)
-    onlyIf { windres != null }
-    doFirst { iconObject.get().asFile.parentFile.mkdirs() }
     workingDir = projectDir
-    commandLine(windres?.absolutePath ?: "windres", "-i", "PairFree.rc", "-O", "coff", "-o", iconObject.get().asFile.absolutePath)
+    doFirst {
+        iconObject.get().asFile.parentFile.mkdirs()
+        val windres = File(System.getProperty("user.home"), ".konan/dependencies").listFiles().orEmpty()
+            .filter { it.name.startsWith("msys2-mingw-w64") }
+            .map { File(it, "bin/windres.exe") }
+            .firstOrNull { it.exists() }
+            ?: error("windres not found under ~/.konan/dependencies (msys2-mingw-w64)")
+        commandLine(windres.absolutePath, "-i", "PairFree.rc", "-O", "coff", "-o", iconObject.get().asFile.absolutePath)
+    }
 }
 
 kotlin {
