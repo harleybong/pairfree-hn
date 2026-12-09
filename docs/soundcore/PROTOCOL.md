@@ -678,7 +678,8 @@ Git). What PairFree took from it, and what it did to the models and to pull requ
   layout; the bytes after spatial_audio are not yet mapped: blocked: all but one byte are identical across the device reports, and the one that
   changed (offset 146, 01 to 00 in the fork's game-mode test) has no known meaning yet; checked: the P31i reports and the official-app recording
   from 2026-12-09 (firmware 02.89), game mode on and off in the official app and in the fork, multipoint on, and an EQ change. The three-byte
-  write is not yet tried on the earbuds: blocked: it needs the fork build installed on a P31i; checked: the write is pinned by the protocol test
+  write was tried on a P31i on 2026-12-09 and confirmed working: the device report showed spatial_audio [00, 03] with LDAC and multipoint on
+  at the same time; checked: the fork's device report from 2026-12-09 (firmware 02.89) and the protocol test
   (SoundcoreTest theP31iGameModeIsItsSpatialAudioGamingMode).
 
 - **Pull request 42** (Onlineraider, merged with its commits and corrected): its layout fix and its writes for spatial audio, easy chat, the case's
