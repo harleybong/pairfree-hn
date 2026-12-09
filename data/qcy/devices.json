@@ -25958,6 +25958,10 @@
      "setting": "sleep_mode"
     },
     {
+     "item": "09",
+     "setting": "game_mode"
+    },
+    {
      "item": "24",
      "setting": "multipoint"
     },
@@ -27030,6 +27034,10 @@
     {
      "item": "10",
      "setting": "sleep_mode"
+    },
+    {
+     "item": "09",
+     "setting": "game_mode"
     },
     {
      "item": "24",
