@@ -37,7 +37,7 @@ public object EdifierServices {
     )
 
     /** The command service of [model], or null when the model is not in the table (an unlisted model still gets the generic fallback). */
-    public fun serviceOf(model: EdifierModel?): String? = model?.let(SERVICES::get)
+    public fun serviceOf(model: EdifierModel?): String? = model?.let { SERVICES[it.name] }
 
     /** True when [uuid] is a service only Edifier's devices list: a command service of the `4809????` pattern, or the brand's serial service. */
     public fun isVendorService(uuid: String): Boolean =
@@ -456,7 +456,7 @@ public class EdifierTalk(model: EdifierModel?) : SessionTalk<EdifierMessage>() {
         if (change is SettingChange.Choice && change.key == "edifier_rename") {
             val name = change.option
             if (deviceName == null || renameLimit <= 0 || name.isEmpty() || name.length > renameLimit) return null
-            return listOf(writeBytes(EdifierCommands.DEVICE_NAME, name.toByteArray(Charsets.UTF_8)), read(EdifierCommands.DEVICE_NAME))
+            return listOf(writeBytes(EdifierCommands.DEVICE_NAME, name.encodeToByteArray()), read(EdifierCommands.DEVICE_NAME))
         }
         if (change is SettingChange.Toggle && change.key.startsWith("edifier_button_")) {
             val bit = when (change.key) {
