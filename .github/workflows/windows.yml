@@ -1,0 +1,43 @@
+name: Windows EXE
+
+# A Windows build of the fork (PairFree.exe) for testing on a real PC.
+# Triggered by a push to main or on demand. No signing: the release key stays
+# outside the repo (desktop/build-windows.ps1 signs release builds).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows EXE
+    timeout-minutes: 60
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('android/gradle/libs.versions.toml', 'desktop/**/*.gradle.kts') }}
+          restore-keys: konan-${{ runner.os }}-
+      - name: Build Windows EXE
+        run: .\android\gradlew.bat -p desktop :app:linkReleaseExecutableMingwX64 --no-configuration-cache --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PairFree-windows-exe
+          path: desktop/app/build/bin/mingwX64/releaseExecutable/PairFree.exe
