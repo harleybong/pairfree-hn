@@ -6,6 +6,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Form
 import io.github.omegadestroyer.pairfree.protocol.Model
+import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierMessage
 import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierModel
 import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierModels
 import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierServices
