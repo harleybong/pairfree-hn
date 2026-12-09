@@ -209,5 +209,13 @@
     "page": "docs/devices/moondrop.md",
     "slug": "moondrop",
     "table": "gen_moondrop_table"
+  },
+  "edifier": {
+    "maker": "EDIFIER",
+    "name": "Edifier",
+    "class": "Edifier",
+    "page": "docs/devices/edifier.md",
+    "slug": "edifier",
+    "table": "gen_edifier_table"
   }
 }

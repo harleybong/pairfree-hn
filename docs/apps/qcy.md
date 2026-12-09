@@ -134,8 +134,8 @@ If your model is not marked as tried, a device report from you adds it: see [how
 <tr><td>QCY M18</td><td><code>4C74</code></td><td>JieLi</td><td>Earbuds</td><td>—</td><td>in-ear detection</td><td>Not tested</td></tr>
 <tr><td>QCY M18</td><td><code>4C77</code></td><td>JieLi</td><td>Earbuds</td><td>—</td><td>in-ear detection</td><td>Not tested</td></tr>
 <tr><td>QCY MeloBuds A30</td><td><code>4D5D</code></td><td>Other</td><td>Earbuds</td><td>—</td><td>—</td><td>Not tested</td></tr>
-<tr><td>QCY MeloBuds A30</td><td><code>8076</code></td><td>JieLi</td><td>Earbuds</td><td>ANC (5 scenes), transparency (7 levels)</td><td>wind detection, sleep mode, two devices, LDAC, dynamic EQ, balance, timed power off</td><td>Not tested</td></tr>
-<tr><td>QCY MeloBuds A30</td><td><code>807D</code></td><td>JieLi</td><td>Earbuds</td><td>ANC (5 scenes), transparency (7 levels)</td><td>wind detection, sleep mode, two devices, LDAC, dynamic EQ, balance, timed power off</td><td>Not tested</td></tr>
+<tr><td>QCY MeloBuds A30</td><td><code>8076</code></td><td>JieLi</td><td>Earbuds</td><td>ANC (5 scenes), transparency (7 levels)</td><td>wind detection, sleep mode, game mode, two devices, LDAC, dynamic EQ, balance, timed power off</td><td>Not tested</td></tr>
+<tr><td>QCY MeloBuds A30</td><td><code>807D</code></td><td>JieLi</td><td>Earbuds</td><td>ANC (5 scenes), transparency (7 levels)</td><td>wind detection, sleep mode, game mode, two devices, LDAC, dynamic EQ, balance, timed power off</td><td>Not tested</td></tr>
 <tr><td>QCY Melobuds ANC</td><td><code>4D41</code></td><td>WUQI</td><td>Earbuds</td><td>ANC (3 scenes), transparency (7 levels)</td><td>game mode, sleep mode, balance, touch controls</td><td>Not tested</td></tr>
 <tr><td>QCY MeloBuds HT18 Lite</td><td><code>5D4C</code></td><td>WUQI</td><td>Earbuds</td><td>ANC (5 scenes), transparency (7 levels)</td><td>game mode, wind detection, sleep mode, LDAC, two devices, balance, timed power off, touch controls</td><td>Not tested</td></tr>
 <tr><td>QCY MeloBuds N20</td><td><code>8074</code></td><td>JieLi</td><td>Earbuds</td><td>ANC (5 scenes), transparency</td><td>sleep mode, game mode, two devices, balance, timed power off</td><td>Not tested</td></tr>
@@ -279,6 +279,7 @@ PairFree controls earbuds of other brands too:
 - [Moondrop](https://omega-destroyer.github.io/PairFree/open-source-moondrop-app/)
 - [Huawei and Honor](https://omega-destroyer.github.io/PairFree/open-source-huawei-app/)
 - [OnePlus and OPPO](https://omega-destroyer.github.io/PairFree/open-source-oneplus-app/)
+- [Edifier](https://omega-destroyer.github.io/PairFree/open-source-edifier-app/)
 
 ---
 

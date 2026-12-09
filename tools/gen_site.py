@@ -275,6 +275,18 @@ BRANDS = [
         ],
         notes="OnePlus and OPPO support is read from HeyMelody (117.6.6), which controls both brands, and was checked against the official app and against PairFree run on virtual earbuds. It has not been tried on real earbuds yet; more settings are not built yet.",
     ),
+    dict(
+        slug="edifier", page="edifier", name="Edifier", app="Edifier Connect",
+        title="Open-source Edifier Connect alternative",
+        lead="PairFree is a free, open-source Android and Windows app that controls Edifier earbuds and headphones without the Edifier Connect app: no account, no internet access.",
+        does=[
+            "Battery and firmware.",
+            "Noise modes (normal, noise cancelling, ambient sound) and ambient sound volume.",
+            "Game mode, LDAC (off, 48 kHz, 96 kHz) and four EQ presets.",
+            "Prompt volume, shutdown timer, auto power-off, button modes and rename.",
+        ],
+        notes="Edifier support is read from the Edifier Connect app. It has not been tried with PairFree on any product yet.",
+    ),
 ]
 
 QUESTIONS = [

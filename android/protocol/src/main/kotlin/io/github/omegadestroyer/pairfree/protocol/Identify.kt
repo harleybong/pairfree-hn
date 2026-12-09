@@ -2,6 +2,8 @@ package io.github.omegadestroyer.pairfree.protocol
 
 import io.github.omegadestroyer.pairfree.protocol.baseus.BaseusModels
 import io.github.omegadestroyer.pairfree.protocol.cambridge.CambridgeModels
+import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierModels
+import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierServices
 import io.github.omegadestroyer.pairfree.protocol.fairbuds.FairbudsModel
 import io.github.omegadestroyer.pairfree.protocol.oneplus.OneplusModels
 import io.github.omegadestroyer.pairfree.protocol.oneplus.OneplusWire
@@ -36,7 +38,7 @@ import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyServices
 import io.github.omegadestroyer.pairfree.protocol.soundcore.SoundcoreModels
 
 /** The brands PairFree controls. */
-public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE, NOTHING, PIXEL, QCY, ONEMORE, EARFUN, CAMBRIDGE, ONEPLUS, SENNHEISER, JABRA, SKULLCANDY, HUAWEI, BASEUS, DELL, FAIRBUDS, MOONDROP }
+public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE, NOTHING, PIXEL, QCY, ONEMORE, EARFUN, CAMBRIDGE, ONEPLUS, SENNHEISER, JABRA, SKULLCANDY, HUAWEI, BASEUS, DELL, FAIRBUDS, MOONDROP, EDIFIER }
 
 /**
  * Which brand a paired device is, from what Android keeps for it: its Bluetooth name and the services it lists
@@ -82,6 +84,7 @@ public object Identify {
         val list = uuids.map { it.lowercase() }
         return when (m) {
             Maker.SOUNDCORE -> list.any(SoundcoreModels::isVendorService)
+            Maker.EDIFIER -> list.any(EdifierServices::isVendorService)
             Maker.SAMSUNG -> SamsungModels.hasOwnService(list)
             Maker.SONY -> SonyWire.SET1_SERVICE.lowercase() in list || SonyWire.SET2_SERVICE.lowercase() in list
             Maker.BOSE -> BoseModels.hasService(list)
@@ -120,6 +123,7 @@ public object Identify {
         Maker.SENNHEISER -> SennheiserModels.fromName(name) != null || Gaia2Models.fromName(name) != null || NautilusModels.fromName(name) != null
         // Galaxy Buds names hold "Galaxy"; Bose's "Bose"; the Beats that speak B2P are known by name.
         Maker.APPLE -> AppleModels.b2p(name) != null || AppleModels.bcd(name) != null
+        Maker.EDIFIER -> EdifierModels.fromName(name) != null
         Maker.SAMSUNG, Maker.BOSE -> false
     }
 

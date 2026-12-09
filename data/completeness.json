@@ -4070,6 +4070,226 @@
       "status": "open",
       "what": "The Moondrop Pill's device report (issue #108) shows the earbuds answered the equalizer reads (GAIA feature 5), yet PairFree's Sound tab shows no equalizer for it. Not read yet: how the Moondrop session decides to offer the GAIA equalizer (bands, preset names, the Airoha upload) and what the Pill's answers hold. To do: read the Pill's saved report (data/moondrop/reports/PILL_1.6.0.txt) against MoondropSession's equalizer reads and the Moondrop app's equalizer screen, and build it.",
       "reported": "issue #108, 2026-12-05 and 2026-12-09"
+    },
+    {
+      "id": "edifier-brand-build",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "built",
+      "what": "The Edifier brand for the W820NB family (Edifier Connect): the legacy serial protocol (v1 framing AA/LEN/CMD + 16-bit checksum 0x2019+sum, v2 BES framing negotiated by trial), the session (EdifierTalk) with the mEDIFIER read sequence, D8-gated rows (noise + ambient volume, game mode, LDAC, EQ presets, prompt volume, shutdown timer, auto power-off, button modes, rename), the brand entry (EdifierSpec, BLE GATT first, SPP fallback), the data tables (commands.json, devices.json, rows.json, vectors.json, research/), the protocol doc and the device page. Not tried on any device.",
+      "reported": "research pull request, 2026-12-09/10",
+      "needs": "A first connection to a real W820NB Plus (Harley owns one) to settle the framing version, the encryption and the D8 bytes.",
+      "read": [
+        "Edifier Connect 8.4.28 APK (decompiled with jadx 1.5.2): CommandManager.java, CommandBean.java, ECCommand.java, CommandIndex.java, D8Bean.java, CommandParserHelper.java, BLEManager.java, ProductConstant.java, assets/products_release.json (269 products)",
+        "mEDIFIER capture of the W820NB Double Gold (117 frames, 0 checksum failures) and basedevice.cpp"
+      ],
+      "evidence": [
+        "docs/edifier/PROTOCOL.md",
+        "tools/test_edifier_table.py (6 tests, pass)",
+        "EdifierWireTest.kt (10 tests, run on GitHub Actions)"
+      ]
+    },
+    {
+      "id": "edifier-plus-framing",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus"
+      ],
+      "status": "open",
+      "what": "The Plus's framing version (v1 legacy or v2 BES) and encryption (plaintext or XOR 0xA5) are unknown: only the real device's advertisement bytes (manufacturer ID 2016, last byte = encryption, second-to-last = version) or a live capture settles them. The session negotiates by trial (v1, then v2 plaintext, then v2 XOR) in the meantime.",
+      "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
+      "needs": "A first connection to Harley's W820NB Plus, or a BLE advertisement capture of it.",
+      "read": [
+        "Edifier Connect 8.4.28 BLEManager.java (the negotiation rule)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-plus-d8",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus"
+      ],
+      "status": "open",
+      "what": "The Plus's own D8 fingerprint bytes (its feature set: game mode, LDAC, multipoint, EQ type, timer, button modes, rename limit) have never been read. The session gates every row on the D8 flags, so nothing is assumed.",
+      "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
+      "needs": "A first connection to Harley's W820NB Plus and its D8 reply.",
+      "read": [
+        "Edifier Connect 8.4.28 D8Bean.java (the bitmap is fully decoded)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-multipoint",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "No multipoint command exists for this family: nothing in the capture, in mEDIFIER or in the app's CommandIndex.java switches a second-device connection. D8 byte 20 bit 7 is a capability flag only.",
+      "reported": "docs/edifier/PROTOCOL.md section 5.1, 2026-12-09/10",
+      "needs": "A command for it, if one exists at all; the model does not advertise multipoint.",
+      "read": [
+        "mEDIFIER capture and basedevice.cpp",
+        "Edifier Connect 8.4.28 CommandIndex.java"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-wind-noise",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "D8 byte 18 bit 4 is a wind-noise flag, but no wind-noise command was found in the capture, in mEDIFIER or in the app's CommandIndex.java.",
+      "reported": "docs/edifier/PROTOCOL.md section 5.1, 2026-12-09/10",
+      "needs": "A command for it, if one exists; the app's UI label 'Wind reduction' is known.",
+      "read": [
+        "Edifier Connect 8.4.28 D8Bean.java and CommandIndex.java"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-custom-eq-write",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "The 68 custom-EQ write format (6-byte per-band payload, app's setSingalEq/setSingleCustomEq) was not decoded, so the session only sends the empty-payload 68 query, as the app does in its read sequence. A 'custom' EQ preset is shown when the earbuds hold it but cannot be picked.",
+      "reported": "docs/edifier/PROTOCOL.md section 5, 2026-12-09/10",
+      "needs": "A capture of the app writing a custom EQ, or the per-band layout from the app's code.",
+      "read": [
+        "mEDIFIER capture (empty-payload 68 query, reply 00)",
+        "Edifier Connect 8.4.28 CommandIndex.java (68 = custom_eq_set)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-68-empty-reply",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "What the 1-byte 00 reply to the empty-payload 68 query means is open.",
+      "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
+      "needs": "A read of the app's parseEQ code against a live device, or a capture with a custom EQ set.",
+      "read": [
+        "mEDIFIER capture (the 00 reply)",
+        "Edifier Connect 8.4.28 CommandParserHelper.java (parseEQ)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-battery-charging",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "Battery percent semantics: a charging flag in the high bit is suspected in the BES doc and unconfirmed here. The capture's D0 reply (0x4D = 77%) shows no charging bit in use.",
+      "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
+      "needs": "A D0 reply while the headphones charge.",
+      "read": [
+        "HyperEars BES protocol doc (battery note)",
+        "mEDIFIER capture (D0 reply 0x4D)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-firmware-update",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus"
+      ],
+      "status": "open",
+      "what": "Any firmware-update flow for the Plus is out of scope for the first pass; the app's table says IsFirmwareUpdate = False for the Plus, and the session never sends a firmware command.",
+      "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
+      "needs": "A firmware-update flow, if one exists for this model.",
+      "read": [
+        "Edifier Connect 8.4.28 product table (id 224: IsFirmwareUpdate = False)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-bluetooth-names",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "The Bluetooth names are guesses (EDIFIER W820NB Plus, EDIFIER W820NB): the app's product table has no Bluetooth name field. The service UUIDs are the reliable identifiers.",
+      "reported": "docs/edifier/PROTOCOL.md section 7, 2026-12-09/10",
+      "needs": "The advertised names from a real scan of each model.",
+      "read": [
+        "Edifier Connect 8.4.28 product table (no name field)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-other-products",
+      "brand": "edifier",
+      "models": [
+        "All other Edifier products (269 in the app's table)"
+      ],
+      "status": "open",
+      "what": "Only the W820NB family was researched. The app's table holds 269 products across several protocols (including Qualcomm-based variants); they are out of scope for this pass.",
+      "reported": "docs/edifier/PROTOCOL.md section 1, 2026-12-09/10",
+      "needs": "Research per product family, starting from the app's table and captures.",
+      "read": [
+        "Edifier Connect 8.4.28 product table (269 products)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-connex",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus"
+      ],
+      "status": "open",
+      "what": "Whether the ConneX app (Edifier's newer app, which the Plus also supports) speaks the same protocol for the Plus is unknown.",
+      "reported": "docs/edifier/PROTOCOL.md section 2, 2026-12-09/10",
+      "needs": "A look at the ConneX app, or a capture of it talking to the Plus.",
+      "read": [
+        "Edifier Connect 8.4.28 decompiled code (no ConneX references; the manifest only lists com.edifier.connectmagic in <queries>)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-rename-mtu",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "The GATT spec asks for MTU 64, covering the longest frame (a 30-character rename at 35 bytes), but the app chunks to 20 bytes; a smaller negotiated MTU would need session-level chunking, which the session does not have yet.",
+      "reported": "docs/edifier/PROTOCOL.md section 9, 2026-12-09/10",
+      "needs": "Session-level chunking, or proof that the negotiated MTU always covers 35 bytes.",
+      "read": [
+        "mEDIFIER commble.h (maxPacketLen = 20, packetDelayMs = 50)"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "edifier-eq-types",
+      "brand": "edifier",
+      "models": [
+        "W820NB Plus, W820NB, W820NB Double Gold"
+      ],
+      "status": "open",
+      "what": "EQ preset order for D8 byte 13 types 2-6 (Dance/Blues, Classic/Pop/Rock, +Custom, Surround/Game) comes from the app's decoding and is untested on this family; only type 1 (Classic/Pop/Classical/Rock) is proven by the capture.",
+      "reported": "docs/edifier/PROTOCOL.md section 9, 2026-12-09/10",
+      "needs": "A device whose D8 byte 13 is 2-6, or a capture of the app offering those presets.",
+      "read": [
+        "Edifier Connect 8.4.28 CommandParserHelper.java (EQ type decoding)",
+        "mEDIFIER capture (type 1 presets)"
+      ],
+      "evidence": []
     }
   ]
 }
