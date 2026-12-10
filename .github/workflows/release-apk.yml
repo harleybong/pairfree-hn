@@ -2,7 +2,7 @@ name: Android release APK
 
 # The signed release APK (package io.github.omegadestroyer.pairfree, no .dev suffix), built when a v* tag is pushed.
 # It is signed with the fork's release keystore, kept in the repository secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD,
-# KEY_ALIAS, KEY_PASSWORD). The APK is renamed pairfreehn-v<version>.apk for the release.
+# KEY_ALIAS, KEY_PASSWORD). The APK is renamed pairfreehn-v<version>.apk and uploaded to the release.
 on:
   push:
     tags: ['v*']
@@ -19,6 +19,8 @@ jobs:
     name: Release APK
     timeout-minutes: 45
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -60,3 +62,8 @@ jobs:
           path: pairfreehn-v*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Upload the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: gh release upload "$TAG_NAME" pairfreehn-v*.apk --clobber
