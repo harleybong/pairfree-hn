@@ -35,8 +35,8 @@ jobs:
           sdkmanager_path="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
           yes | "$sdkmanager_path" --licenses > /dev/null
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-              with:
-                        cache-disabled: true
+        with:
+            cache-disabled: true
       - name: Restore the release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
