@@ -7,6 +7,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.eq.BandEqTarget
 import io.github.omegadestroyer.pairfree.eq.EqSource
 import io.github.omegadestroyer.pairfree.eq.EqTarget
+import io.github.omegadestroyer.pairfree.eq.TextStore
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.Conversation
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
@@ -67,6 +68,9 @@ interface DriverHost {
 
     /** The system PairFree runs on. */
     val platform: PlatformInfo
+
+    /** The app's settings, for a brand that remembers something of a device (Edifier's name and button modes); null where the app keeps none. */
+    val textStore: TextStore? get() = null
 }
 
 /**

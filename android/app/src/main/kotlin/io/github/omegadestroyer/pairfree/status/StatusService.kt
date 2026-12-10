@@ -143,11 +143,12 @@ class StatusService : Service() {
     /**
      * While the channel is not open, checks every few seconds that the earbuds are still connected to the
      * phone for sound, and ends the notification once they are not: a missed disconnect broadcast otherwise
-     * left it on Connecting while PairFree kept trying earbuds that were in their case.
+     * left it on Connecting while PairFree kept trying earbuds that were in their case. While the channel is
+     * open the connection itself says when it drops, so the check runs slowly then (docs/DESIGN.md, Notification).
      */
     private suspend fun watchLink() {
         while (true) {
-            delay(LINK_CHECK_MS)
+            delay(if (hub.connection.status.value is LinkStatus.Connected) LINK_CHECK_CONNECTED_MS else LINK_CHECK_MS)
             val current = device ?: return
             if (hub.connection.status.value is LinkStatus.Connected) continue
             if (SystemClock.elapsedRealtime() - since < LINK_GRACE_MS) continue
@@ -299,6 +300,12 @@ class StatusService : Service() {
         /** How often the earbuds' sound connection is checked while the channel is not open, and how long after the start it is not. */
         private const val LINK_CHECK_MS = 2_000L
         private const val LINK_GRACE_MS = 10_000L
+
+        /**
+         * How often the check above runs while the channel is open: the connection itself reports a drop,
+         * so the loop only has to catch a missed disconnect broadcast, and the battery poll (30 s) sets the pace.
+         */
+        private const val LINK_CHECK_CONNECTED_MS = 30_000L
 
         fun createChannel(context: Context) {
             val channel = NotificationChannel(CHANNEL, context.getString(R.string.status_channel), NotificationManager.IMPORTANCE_LOW).apply {

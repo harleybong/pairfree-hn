@@ -164,7 +164,7 @@ internal class EdifierParser {
  * then v2 plaintext, then v2 XOR; the first valid reply locks it, and the battery reply tells v2 plaintext from v2 XOR (a percent over 100
  * that decrypts to one). Not tried on any device.
  */
-public class EdifierTalk(model: EdifierModel?) : SessionTalk<EdifierMessage>() {
+public class EdifierTalk(model: EdifierModel?, private val desired: EdifierDesired? = null) : SessionTalk<EdifierMessage>() {
     private val parser = EdifierParser()
     private val outbox = mutableListOf<EdifierMessage>()
     private val values = mutableMapOf<Command, Value>()
@@ -191,6 +191,10 @@ public class EdifierTalk(model: EdifierModel?) : SessionTalk<EdifierMessage>() {
     private var timerAnswered = false
     private var autoPowerOff: Boolean? = null
     private var buttonMask: Int? = null
+
+    /** Whether the remembered name / button modes were already re-applied this connect: each goes out at most once. */
+    private var reapplyNameSent = false
+    private var reapplyButtonsSent = false
 
     override val state: EarbudState get() = EarbudState(values.toMap())
     override val pacing: Pacing = Pacing(replyMs = 500, gapMs = 150, startGapMs = 150)
@@ -301,6 +305,7 @@ public class EdifierTalk(model: EdifierModel?) : SessionTalk<EdifierMessage>() {
                 if (payload.size in 21..28) {
                     fingerprint = payload.copyOf()
                     publishShared()
+                    maybeReapply()
                 }
             cmd(EdifierCommands.FIRMWARE).get ->
                 if (payload.size == 3) {
@@ -313,7 +318,10 @@ public class EdifierTalk(model: EdifierModel?) : SessionTalk<EdifierMessage>() {
                     if (payload.size >= 2) ambientLevel = payload[1].u8() - 6
                     publishShared()
                 }
-            cmd(EdifierCommands.DEVICE_NAME).get -> if (payload.isNotEmpty()) deviceName = payload.decodeToString()
+            cmd(EdifierCommands.DEVICE_NAME).get -> if (payload.isNotEmpty()) {
+                deviceName = payload.decodeToString()
+                maybeReapply()
+            }
             cmd(EdifierCommands.EQ_PRESET).get ->
                 if (payload.size == 1 && payload[0].u8() in 0..6) eqPreset = payload[0].u8()
             cmd(EdifierCommands.GAME_MODE).get ->
@@ -333,10 +341,42 @@ public class EdifierTalk(model: EdifierModel?) : SessionTalk<EdifierMessage>() {
             cmd(EdifierCommands.AUTO_POWER_OFF).get ->
                 if (payload.size == 1 && payload[0].u8() in 0..1) autoPowerOff = payload[0].u8() == 1
             cmd(EdifierCommands.BUTTON_MODES).get ->
-                if (payload.size == 2 && payload[0].u8() == 0x0A) buttonMask = payload[1].u8() and 0x07
+                if (payload.size == 2 && payload[0].u8() == 0x0A) {
+                    buttonMask = payload[1].u8() and 0x07
+                    maybeReapply()
+                }
             // The MAC (C8) and custom-EQ (68) replies are kept in `replies` for the device report; they need no row.
             // The D1/D2/CA/06/D6 replies are bare acknowledgements; their read-backs carry the value.
             else -> Unit
+        }
+    }
+
+    /**
+     * Re-applies the name and button modes PairFree remembers for this device, once per connect, when the earbuds
+     * report something else: they forget both on power-off, and the official app never re-applies them. Only when
+     * different: renaming may reboot the earbuds, so the same name must never go out twice. The fingerprint must
+     * have arrived first (it gates both), and a write that never goes out is not retried this connect — the next
+     * one tries again. Called when the fingerprint, the name, or the button modes arrive, so an out-of-order reply
+     * still triggers it once all three are known.
+     */
+    private fun maybeReapply() {
+        val wantedName = desired?.name()
+        if (!reapplyNameSent && wantedName != null && deviceName != null && wantedName != deviceName &&
+            wantedName.isNotEmpty() && renameLimit > 0 && wantedName.length <= renameLimit
+        ) {
+            reapplyNameSent = true
+            outbox.add(writeBytes(EdifierCommands.DEVICE_NAME, wantedName.encodeToByteArray()))
+            outbox.add(read(EdifierCommands.DEVICE_NAME))
+            log?.invoke("Edifier: re-applying the remembered name")
+        }
+        val wantedButtons = desired?.buttons()
+        if (!reapplyButtonsSent && wantedButtons != null && buttonMask != null && wantedButtons != buttonMask &&
+            wantedButtons in 0..7 && hasButtons
+        ) {
+            reapplyButtonsSent = true
+            outbox.add(write(EdifierCommands.BUTTON_MODES, 0x0A, wantedButtons))
+            outbox.add(read(EdifierCommands.BUTTON_MODES, 0x0A))
+            log?.invoke("Edifier: re-applying the remembered button modes")
         }
     }
 
@@ -490,6 +530,12 @@ public class EdifierTalk(model: EdifierModel?) : SessionTalk<EdifierMessage>() {
             val text = message.payload.decodeToString()
             if (text.isNotEmpty() && text.length <= renameLimit) return true
         }
+        // The re-applied button modes: the stored desired mask, which the rows enumerate only one bit at a time,
+        // so a mask that differs in two or three bits is not among them.
+        if (message.command == (cmd(EdifierCommands.BUTTON_MODES).set ?: -1) && message.payload.size == 2 &&
+            message.payload[0].u8() == 0x0A && buttonMask != null && hasButtons &&
+            message.payload[1].u8() and 0x07 == (desired?.buttons() ?: -1)
+        ) return true
         return false
     }
 

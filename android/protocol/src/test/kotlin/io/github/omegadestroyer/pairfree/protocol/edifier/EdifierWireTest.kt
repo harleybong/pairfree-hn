@@ -3,12 +3,39 @@ package io.github.omegadestroyer.pairfree.protocol.edifier
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** The wire of the Edifier session, against the frames of the mEDIFIER capture (data/edifier/vectors.json). Not tried on any device. */
 class EdifierWireTest {
     private fun hex(s: String): ByteArray = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    /** One v1 reply frame for [command] and [payload]: BB LEN CMD PAYLOAD CHK_H CHK_L. */
+    private fun reply(command: Int, payload: ByteArray): ByteArray {
+        val out = ByteArray(payload.size + 5)
+        out[0] = 0xBB.toByte()
+        out[1] = (1 + payload.size).toByte()
+        out[2] = command.toByte()
+        payload.copyInto(out, 3)
+        var sum = 0x2019
+        for (i in 0 until payload.size + 3) sum += out[i].toInt() and 0xFF
+        val check = sum and 0xFFFF
+        out[payload.size + 3] = (check shr 8).toByte()
+        out[payload.size + 4] = check.toByte()
+        return out
+    }
+
+    /** A D8 fingerprint that offers renaming (byte 3 = 1, limit 24) and button modes (byte 16 > 0). */
+    private fun fingerprint(): ByteArray = ByteArray(28).also { it[3] = 1; it[16] = 1; it[17] = 0x40; it[18] = 0x04 }
+
+    /** [EdifierDesired] held in memory, for the re-apply tests. */
+    private class Remembered(var name: String?, var buttons: Int?) : EdifierDesired {
+        override fun name(): String? = name
+        override fun buttons(): Int? = buttons
+        override fun saveName(name: String) { this.name = name }
+        override fun saveButtons(mask: Int) { buttons = mask }
+    }
 
     @Test
     fun buildsV1Frames() {
@@ -86,5 +113,63 @@ class EdifierWireTest {
         for (cmd in listOf(0x07, 0xCE, 0xCF, 0xCD, 0xC2)) {
             assertFalse(talk.allowed(EdifierMessage(cmd, byteArrayOf())), "0x${cmd.toString(16)} must never go out")
         }
+    }
+
+    @Test
+    fun buildsV1ReplyFrames() {
+        assertArrayEquals(hex("BB02D04D21F3"), reply(0xD0, byteArrayOf(0x4D)))
+    }
+
+    @Test
+    fun reappliesTheRememberedName() {
+        val talk = EdifierTalk(null, Remembered("My Plus", null))
+        talk.feed(reply(0xD8, fingerprint()))
+        talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
+        val out = talk.takeOutbox()
+        val write = out.firstOrNull { it.command == 0xCA }
+        assertNotNull(write, "the remembered name goes out when the earbuds report the default")
+        assertArrayEquals("My Plus".encodeToByteArray(), write!!.payload)
+        assertTrue(talk.allowed(write), "the re-applied rename passes the closed list")
+    }
+
+    @Test
+    fun doesNotReapplyTheSameNameAndButtons() {
+        val talk = EdifierTalk(null, Remembered("EDIFIER W820NB Plus", 0x00))
+        talk.feed(reply(0xD8, fingerprint()))
+        talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
+        talk.feed(reply(0xF0, byteArrayOf(0x0A, 0x00)))
+        assertTrue(talk.takeOutbox().isEmpty(), "matching values are left alone")
+    }
+
+    @Test
+    fun reappliesTheRememberedButtons() {
+        val talk = EdifierTalk(null, Remembered(null, 0x07))
+        talk.feed(reply(0xD8, fingerprint()))
+        talk.feed(reply(0xF0, byteArrayOf(0x0A, 0x00)))
+        val out = talk.takeOutbox()
+        val write = out.firstOrNull { it.command == 0xF1 }
+        assertNotNull(write, "the remembered button modes go out when the earbuds report all off")
+        assertArrayEquals(byteArrayOf(0x0A, 0x07), write!!.payload)
+        assertTrue(talk.allowed(write), "a mask that differs in three bits passes the closed list")
+    }
+
+    @Test
+    fun doesNotReapplyWithoutRememberedValues() {
+        val talk = EdifierTalk(null)
+        talk.feed(reply(0xD8, fingerprint()))
+        talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
+        talk.feed(reply(0xF0, byteArrayOf(0x0A, 0x00)))
+        assertTrue(talk.takeOutbox().isEmpty(), "nothing remembered, nothing re-applied")
+    }
+
+    @Test
+    fun reappliesTheNameAtMostOnce() {
+        val talk = EdifierTalk(null, Remembered("My Plus", null))
+        talk.feed(reply(0xD8, fingerprint()))
+        talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
+        val first = talk.takeOutbox()
+        assertEquals(1, first.count { it.command == 0xCA }, "one rename write")
+        talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
+        assertTrue(talk.takeOutbox().none { it.command == 0xCA }, "a second report does not re-apply it")
     }
 }

@@ -59,7 +59,7 @@ fun main(args: Array<String>) {
         // One thread for the connection, as on Android where it is the main thread's: EarbudsConnection and Equalizer are not thread safe.
         val scope = CoroutineScope(newSingleThreadContext("pairfree") + SupervisorJob())
         val transport = WindowsTransport()
-        val connection = EarbudsConnection(scope, transport, WindowsTransport.platform)
+        val connection = EarbudsConnection(scope, transport, WindowsTransport.platform, textStore = settings)
         val equalizer = Equalizer(settings, scope, { frames -> connection.sendEq(frames) }, { DesktopStrings(settings.language).text("eq_imported_name") })
         val opener = EqOpener(connection, equalizer, scope)
         val app = DesktopApp(connection, equalizer, settings, host, ::windowsColors, invalidate) { block -> scope.launch { block() } }

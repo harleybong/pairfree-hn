@@ -63,4 +63,5 @@ fun SoundLinkCard(address: String) {
     }
 }
 
-private const val POLL_MS = 2_000L
+/** How often the sound link is re-checked while the Device screen is open: the card only shows whether the phone plays through the earbuds, so a few seconds is fresh enough. */
+private const val POLL_MS = 5_000L

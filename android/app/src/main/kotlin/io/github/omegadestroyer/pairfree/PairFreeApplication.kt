@@ -88,6 +88,7 @@ class Hub(private val app: Application) {
         androidPlatform(),
         log = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) { line -> Log.d(LOG_TAG, line) } else null,
         assistantIsGoogle = ::assistantIsGoogle,
+        textStore = PrefsTextStore(prefs),
     )
 
     /**

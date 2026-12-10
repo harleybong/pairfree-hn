@@ -12,6 +12,7 @@ import io.github.omegadestroyer.pairfree.brands.PlatformInfo
 import io.github.omegadestroyer.pairfree.brands.ScanNotAllowed
 import io.github.omegadestroyer.pairfree.brands.SoundpeatsDriver
 import io.github.omegadestroyer.pairfree.brands.Transport
+import io.github.omegadestroyer.pairfree.eq.TextStore
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.ConnectionReport
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
@@ -100,6 +101,8 @@ class EarbudsConnection(
     val platform: PlatformInfo,
     private val log: ((String) -> Unit)? = null,
     private val assistantIsGoogle: () -> Boolean = { true },
+    /** The app's settings, for a brand that remembers something of a device (Edifier's name and button modes). */
+    private val textStore: TextStore? = null,
 ) {
     private val _status = MutableStateFlow<LinkStatus>(LinkStatus.Idle)
     val status: StateFlow<LinkStatus> = _status.asStateFlow()
@@ -158,6 +161,7 @@ class EarbudsConnection(
         override fun assistantIsGoogle(): Boolean = this@EarbudsConnection.assistantIsGoogle()
         override fun localTime(): LocalTime? = transport.localTime()
         override val platform: PlatformInfo get() = this@EarbudsConnection.platform
+        override val textStore: TextStore? get() = this@EarbudsConnection.textStore
     }
 
     /** What opening a channel may use of this connection. */
@@ -339,9 +343,6 @@ class EarbudsConnection(
     }
 
     companion object {
-        /** How often the brands that poll read the battery again. */
-        const val BATTERY_POLL_MS = 30_000L
-
         /** The H3 sends the new state about 2 s after a SET (docs/soundpeats/PROTOCOL.md section 11). */
         const val READ_BACK_MS = 3_000L
 
