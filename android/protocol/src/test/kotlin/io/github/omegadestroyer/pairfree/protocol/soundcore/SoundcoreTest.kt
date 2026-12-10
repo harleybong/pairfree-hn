@@ -818,6 +818,36 @@ class SoundcoreModelSessionTest {
         assertTrue(session.receive(SoundcorePacket(SoundcoreCommand.STATE, state("0103").hexBytes())))
         assertEquals(true, session.state.switch(Command.GAME_MODE))
     }
+
+    @Test
+    fun theP31iGameModeOnReEnablesMultipointAndLdac() {
+        // The P31i's firmware drops multipoint (and LDAC) when game mode is turned on while they
+        // are on (seen in a video on 2026-12-10: multipoint switched off the moment game mode was
+        // switched on). Turning game mode on re-enables what was on right after the game-mode
+        // write, so the three stay on together. State: 152 bytes; ldac at 130,
+        // dual_connections_enabled at 131, spatial_audio at 137-138.
+        fun state(ldac: String, dual: String, spatial: String) =
+            "00".repeat(130) + ldac + dual + "00".repeat(5) + spatial + "00".repeat(13)
+        val talk = SoundcoreTalk("D1202")
+        assertTrue(talk.session.receive(SoundcorePacket(SoundcoreCommand.STATE, state("01", "01", "0100").hexBytes())))
+        assertEquals(true, talk.session.state.switch(Command.MULTIPOINT))
+        assertEquals(true, talk.session.state.switch(Command.LDAC))
+        assertEquals(false, talk.session.state.switch(Command.GAME_MODE))
+        val out = talk.set(Command.GAME_MODE, 1)!!
+        assertEquals(3, out.size)
+        assertEquals("08ee00000010810d0001000398", out[0].hex())
+        assertEquals(SoundcorePacket.build(SoundcoreCommand.DUAL_CONNECTIONS_ENABLED, byteArrayOf(1)).hex(), out[1].hex())
+        assertEquals(SoundcorePacket.build(SoundcoreCommand.LDAC, byteArrayOf(1)).hex(), out[2].hex())
+        assertEquals(true, talk.session.state.switch(Command.GAME_MODE))
+        assertEquals(true, talk.session.state.switch(Command.MULTIPOINT))
+        assertEquals(true, talk.session.state.switch(Command.LDAC))
+        // With multipoint and LDAC off, turning game mode on sends only the game-mode write.
+        val talkOff = SoundcoreTalk("D1202")
+        assertTrue(talkOff.session.receive(SoundcorePacket(SoundcoreCommand.STATE, state("00", "00", "0100").hexBytes())))
+        val outOff = talkOff.set(Command.GAME_MODE, 1)!!
+        assertEquals(1, outOff.size)
+        assertEquals("08ee00000010810d0001000398", outOff[0].hex())
+    }
 }
 
 /**

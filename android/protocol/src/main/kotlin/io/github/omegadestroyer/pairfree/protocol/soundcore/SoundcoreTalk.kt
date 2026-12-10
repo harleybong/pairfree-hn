@@ -32,7 +32,23 @@ public class SoundcoreTalk(model: String) : SessionTalk<ByteArray>() {
 
     /** The state request, and the lists the earbuds keep besides it. */
     private fun withPeers(): List<ByteArray> = listOf(session.requestState()) + session.requestLists()
-    override fun set(command: Command, value: Int): List<ByteArray>? = session.set(command, value)?.let { written(listOf(it)) }
+    override fun set(command: Command, value: Int): List<ByteArray>? {
+        // The P31i (D1202) drops multipoint (and LDAC) when game mode is turned on: its firmware
+        // disables dual connections on the spatial game-mode write, even though the combination is
+        // possible — the earbuds report all three on together when game mode is enabled first and
+        // multipoint after (tried on a P31i, 2026-12-09; seen again in a video on 2026-12-10, where
+        // multipoint switched off the moment game mode was switched on). Re-enable what was on
+        // right after the game-mode write, so the three stay on together.
+        val reEnable = if (command == Command.GAME_MODE && value != 0 && session.model == "D1202") {
+            listOfNotNull(
+                Command.MULTIPOINT.takeIf { session.state.switch(it) == true },
+                Command.LDAC.takeIf { session.state.switch(it) == true },
+            )
+        } else emptyList()
+        val packet = session.set(command, value) ?: return null
+        val extra = reEnable.mapNotNull { session.set(it, 1) }
+        return written(listOf(packet) + extra)
+    }
     override fun change(change: SettingChange): List<ByteArray>? = session.change(change)?.let { written(session.frames(it)) }
 
     /** [frames] are a write: the state is read back after them ([takeReadBacks]). */

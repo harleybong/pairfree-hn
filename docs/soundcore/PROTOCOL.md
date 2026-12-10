@@ -670,10 +670,13 @@ Git). What PairFree took from it, and what it did to the models and to pull requ
   bit 1 detected), a byte the app carries as the adaptive sensitivity level and no screen shows, the multi-scene setting and a "real-time adaptive ANC" byte
   the app also only carries. The app drives the same ANC page as the P30i's (`A3955AncActivity`), so PairFree shows the same rows (kind, manual strength, adaptive
   level, scene, wind noise) and writes the block back as the app does: the side tone as 1 or 0, the wind byte as the suppression switch alone, the carried bytes as the
-  earbuds reported them. Game mode is the spatial_audio field's second byte (3 on; no gaming_mode field): turning it on in the official app also turns
-  LDAC and multipoint off, the app's own exclusion — the earbuds themselves report LDAC and multipoint on together. PairFree writes game mode as the
+  earbuds reported them. Game mode is the spatial_audio field's second byte (3 on; no gaming_mode field). The combination is possible — the earbuds report
+  LDAC and multipoint on together with game mode — but the order matters: turning game mode on while multipoint (or LDAC) is already on drops it, the
+  firmware's own exclusion on the spatial write, not only the official app's (seen in a video on 2026-12-10: multipoint switched off the moment game mode
+  was switched on, with multipoint on first). Game mode first and multipoint after stays on. So PairFree writes game mode as the
   spatial write (10 81) with three bytes ([1, 0, 3] on, [1, 0, 0] off), as the official app writes them (caught in a PairFree recording of the
-  official app on 2026-12-09), leaving LDAC and multipoint alone. A two-byte write (the field as reported) is ignored by the earbuds: tried on a
+  official app on 2026-12-09), and re-enables multipoint and LDAC right after it when they were on, so the three stay on together
+  (`SoundcoreTalk.set`, protocol test `theP31iGameModeOnReEnablesMultipointAndLdac`). A two-byte write (the field as reported) is ignored by the earbuds: tried on a
   P31i on 2026-12-09, the state stayed [01, 00] while the screen showed game mode on. The state reply is 152 bytes, 13 more than the 139-byte
   layout; the bytes after spatial_audio are not yet mapped: blocked: all but one byte are identical across the device reports, and the one that
   changed (offset 146, 01 to 00 in the fork's game-mode test) has no known meaning yet; checked: the P31i reports and the official-app recording
