@@ -45,11 +45,11 @@ jobs:
           Copy-Item desktop\app\build\bin\mingwX64\releaseExecutable\PairFree.exe desktop\dist\PairFree.exe
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DMyAppVersion=$version desktop\installer\pairfree.iss
           if ($LASTEXITCODE -ne 0) { throw "the installer build failed" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PairFree-windows-exe
           path: desktop/app/build/bin/mingwX64/releaseExecutable/PairFree.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PairFree-windows-installer
           path: desktop/dist/PairFree-Setup-*.exe
