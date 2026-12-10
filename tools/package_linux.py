@@ -42,16 +42,16 @@ Run it:        ./PairFree
 Or install it: ./install.sh   (checks the libraries it needs, then copies PairFree to ~/.local with a menu entry; no root needed,
                except that missing libraries are installed through sudo, after asking, with apt-get, dnf or pacman)
 
-The installer is also a one-liner that fetches this release itself, from the upstream repository, and installs it only when the release's
+The installer is also a one-liner that fetches this release itself, from this repository, and installs it only when the release's
 signature (PairFree-{version}-linux-x86_64.tar.gz.sig) verifies against PairFree's release key:
-curl -fsSL https://raw.githubusercontent.com/Omega-Destroyer/PairFree/v{version}/tools/install_linux.sh | sh
+curl -fsSL https://raw.githubusercontent.com/harleybong/pairfree-hn/v{version}/tools/install_linux.sh | sh
 
 It needs a desktop with GTK 4 and BlueZ (Bluetooth) running. Pair your earbuds in the system's Bluetooth settings first; PairFree works with the
 devices the system already knows. For the hearing and fit tests' tones it also uses paplay, pw-play or aplay, and pactl to set the volume;
 zenity or kdialog import and export equalizer profiles. Stock GNOME shows no tray icon without an extension (AppIndicator and
 KStatusNotifierItem Support): without a tray, closing the window ends PairFree.
 
-What it covers and leaves out, and how to report a problem: https://github.com/Omega-Destroyer/PairFree/blob/main/docs/LINUX.md
+What it covers and leaves out, and how to report a problem: https://github.com/harleybong/pairfree-hn/blob/main/docs/LINUX.md
 PairFree is free software under the GPL-3.0 (LICENSE).
 """
 

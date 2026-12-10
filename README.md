@@ -1,4 +1,16 @@
-# PairFree: open-source app for earbuds and headphones, on Android, Windows and Linux
+# PairFree-HN: open-source app for earbuds and headphones, on Android, Windows and Linux
+
+**PairFree-HN (pairfree-hn) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, based on v0.24.1.** It is the same app, with a few things added: the whole interface in Brazilian Portuguese, support for more earbuds, and a Windows installer. Updates come from this fork's releases, not the original's.
+
+## What this fork adds
+
+- **Brazilian Portuguese.** The whole app in pt-BR, on Android and on Windows.
+- **Soundcore P31i game mode, with multipoint and LDAC at the same time.** The official Soundcore app turns multipoint and LDAC off when game mode is on; here all three stay on together. Tried on real earbuds.
+- **QCY MeloBuds A30 game mode.** The A30's game mode is wired up (added, not yet tried on real earbuds).
+- **Edifier, including the W820NB Plus.** Battery, noise control, EQ presets, game mode, LDAC, renaming and button modes. The Windows program was tried with a real W820NB Plus. The fork also remembers the name and button modes you set and re-applies them when the headphones connect: the official app lets them fall back to the defaults when the headphones are switched off.
+- **A Windows installer.** The original's Windows program has no installer; this fork ships `pairfreehn-v<version>-setup.exe`, an option to start with Windows, and keeps its settings in `%APPDATA%\PairFree\PairFree.toml` instead of next to the program, so they survive in Program Files.
+- **Android battery and RAM.** The status notification and the device screen poll less often when nothing is changing.
+- **Updates from this fork.** The Windows and Linux programs check this fork's releases for updates, not the original's.
 
 PairFree is a free, open-source app that controls wireless earbuds and headphones of many brands from one place, on **Android, Windows and Linux**. It
 is an alternative to the Soundcore, Bose Music, JBL Headphones, Sony | Sound Connect, Galaxy Wearable, Nothing X, PeatsAudio (SOUNDPEATS), QCY,
@@ -21,7 +33,7 @@ with no account and no internet.
 ## Now on Windows and Linux
 
 **Almost none of these earbuds and headphones has an app for Windows.** Their settings (noise cancelling, the equalizer, touch controls) can only be
-changed from a phone, and a PC is left with plain Bluetooth audio. PairFree for Windows and Linux changes that: one small program, no installer, that
+changed from a phone, and a PC is left with plain Bluetooth audio. PairFree for Windows and Linux changes that: one small program, with an installer on Windows, that
 does what the Android app does for the same earbuds, in a window made for a mouse, with a tray icon for the battery and quick switches.
 [Everything about the Windows program is on its page](docs/WINDOWS.md), and [the Linux one's is here](docs/LINUX.md).
 
@@ -29,11 +41,11 @@ does what the Android app does for the same earbuds, in a window made for a mous
 
 | | |
 |---|---|
-| **Android** 12 or later | [F-Droid](https://f-droid.org/packages/io.github.omegadestroyer.pairfree/) or the [GitHub releases](https://github.com/Omega-Destroyer/PairFree/releases/latest) (the same signed APK) |
-| **Windows** 10 or 11, 64-bit | `PairFree.exe` from the [GitHub releases](https://github.com/Omega-Destroyer/PairFree/releases/latest). Put it anywhere and run it. |
-| **Linux**, 64-bit, with GTK 4 and BlueZ | `PairFree-<version>-linux-x86_64.tar.gz` from the [GitHub releases](https://github.com/Omega-Destroyer/PairFree/releases/latest). Unpack it and run `./PairFree`, or `./install.sh`, which checks the libraries and adds a menu entry. See [PairFree for Linux](docs/LINUX.md). |
+| **Android** 12 or later | The release APK (`pairfreehn-v<version>.apk`) from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest), or the debug APK (its id ends in `.dev`, so it installs next to the release app) for testers |
+| **Windows** 10 or 11, 64-bit | `pairfreehn-v<version>-setup.exe` (installer) or portable `PairFree.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
+| **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source — this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v0.24.1. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v1.0.0. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 
@@ -43,7 +55,7 @@ AirPods need Android 17, or one of the few phones on Android 16 that already ope
 - **Nothing leaves your phone or computer** unless you share it yourself, such as a device report or an equalizer profile. No ads, no analytics, no
   crash reports. (The Windows and Linux programs ask once whether they may look for updates on GitHub, and do nothing else online.)
 - **One app instead of a drawer full of them.** Every brand gets the same screens.
-- **Light and quick.** About 8 MB on Android and 26 MB on Windows and Linux (7 MB to download on Linux), with no login and no server to wait for.
+- **Light and quick.** About 8 MB on Android and on Windows (the installer is about 6 MB to download), with no login and no server to wait for.
 - **Open source** (GPL-3.0), with every protocol documented and tested, and reproducible Android builds.
 - **Your look.** Four are built in, and they follow through the screens, the device drawings and the widget (below).
 - **Your equalizer, as files.** Save your own curves, and export and share them.
@@ -86,23 +98,18 @@ Outside the app, a **home screen widget** and a **status notification** switch n
 </p>
 
 The same screens and the same earbuds' settings, laid out for a window: a sidebar for the tabs, a draggable equalizer graph, and a tray icon with the
-battery and a menu for noise control and equalizer profiles. Settings live in one readable file, `PairFree.toml`, beside the program. It needs Windows 10
+battery and a menu for noise control and equalizer profiles. Settings live in one readable file, `%APPDATA%\PairFree\PairFree.toml` (a `PairFree.toml` left beside the program by a portable copy moves there on the first run). It needs Windows 10
 (version 1809) or 11 and the earbuds paired in Windows' Bluetooth settings; every brand is there except AirPods and the Beats on Apple's chips, which
-Windows gives programs no way to reach. See [PairFree for Windows](docs/WINDOWS.md).
+Windows gives programs no way to reach. See [PairFree for Windows](docs/WINDOWS.md). The installer adds a Start menu entry and an option to start PairFree with Windows, also in Settings.
 On Windows, the Bose QuietComfort Ultra Headphones (2nd Gen) can also be set over their USB-C cable.
 
 ## On Linux
 
+This fork's releases do not include the Linux tarball yet; on Linux, build this fork from source (see [PairFree for Linux](docs/LINUX.md)).
+
 New in 0.23.0, contributed by [@YoannDev90](https://github.com/YoannDev90) ([pull request #94](https://github.com/Omega-Destroyer/PairFree/pull/94)): the same
 screens and the same earbuds' settings, drawn with GTK 4, on X11 and Wayland, with a tray icon on desktops that show one and the settings in one readable file
-under `~/.config/pairfree/`. Download `PairFree-<version>-linux-x86_64.tar.gz` from the releases, unpack it and run `./PairFree`, or run `./install.sh`, which
-checks the libraries it needs (apt, dnf and pacman are known; missing ones are installed through `sudo` after asking) and installs PairFree to `~/.local` with a menu entry (no root needed for the files). Or, in a terminal,
-the one-liner, pinned to a release's tag, which fetches that installer from this repository and, with it, that release's tarball and its signature,
-and installs only when the signature verifies against PairFree's release key:
-
-```
-curl -fsSL https://raw.githubusercontent.com/Omega-Destroyer/PairFree/v0.24.1/tools/install_linux.sh | sh
-```
+under `~/.config/pairfree/`.
 
 It needs GTK 4 and BlueZ, which every mainstream desktop has, and the earbuds paired in the system's Bluetooth settings.
 It talks to the earbuds over BlueZ, both the classic serial channel most brands use and Bluetooth LE command services.
@@ -168,7 +175,7 @@ Brands PairFree does not support yet, in the order they are planned:
 4. EPOS
 5. AUKEY
 
-If you own a pair and want to help test one, [open an issue](https://github.com/Omega-Destroyer/PairFree/issues).
+If you own a pair and want to help test one, [open an issue](https://github.com/harleybong/pairfree-hn/issues).
 
 ## Help add your model
 
@@ -180,7 +187,7 @@ differ, and credit you in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 1. Connect your earbuds in PairFree and open the **Device** tab.
 2. Tap **Copy device report**.
-3. [Open a new issue](https://github.com/Omega-Destroyer/PairFree/issues/new) and paste it. Say what worked and what did not.
+3. [Open a new issue](https://github.com/harleybong/pairfree-hn/issues/new) and paste it. Say what worked and what did not.
 
 If PairFree cannot connect, the connect screen has **Copy connection report**: paste that instead. If your earbuds are paired but PairFree does not list them
 at all, the same screen has **Missing your earbuds?**: pick the device and it copies what Android says about it (the address and your name masked) for the issue.

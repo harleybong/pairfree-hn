@@ -7,13 +7,13 @@
 ; reads and writes (desktop/windows/.../AutoStart.kt). The settings file lives in %APPDATA%\PairFree, never beside the
 ; program, so an installed copy keeps its settings (desktop/app/.../Main.kt).
 
-#define MyAppName "PairFree"
+#define MyAppName "PairFree-HN"
 #define MyAppExeName "PairFree.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.24.1"
+  #define MyAppVersion "1.0.0"
 #endif
-#define MyAppPublisher "PairFree"
-#define MyAppURL "https://github.com/harleybong/PairFree"
+#define MyAppPublisher "PairFree-HN"
+#define MyAppURL "https://github.com/harleybong/pairfree-hn"
 
 [Setup]
 AppId={{24E15281-BE47-42A6-B6DA-EECE6288F6F2}
@@ -28,7 +28,7 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=PairFree-Setup-{#MyAppVersion}
+OutputBaseFilename=pairfreehn-v{#MyAppVersion}-setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

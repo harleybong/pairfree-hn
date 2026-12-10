@@ -4,8 +4,9 @@
 
 What it does, on the working tree and nowhere else:
   - raises the version by the rule of docs/ADDING_A_VENDOR.md (a new vendor: minor + 1 and patch 0; more models or a fix: patch + 1) in android/app/build.gradle.kts
-    (versionName and versionCode = x * 1,000,000 + y * 1,000 + z), desktop/shell AppVersion.kt, README.md ("Latest release: vX.Y.Z" and the install script URL)
-    docs/LINUX.md and RELEASE_VERSION in tools/install_linux.sh; tools/test_version.py and tools/test_package_linux.py then agree;
+    (versionName and versionCode = x * 1,000,000 + y * 1,000 + z), desktop/shell AppVersion.kt, README.md ("Latest release: vX.Y.Z"),
+    and RELEASE_VERSION and the install script URL in tools/install_linux.sh (the fork ships no Linux tarball yet, so the docs carry no
+    one-liner); tools/test_version.py and tools/test_package_linux.py then agree;
   - writes a release-notes draft and reply drafts that name the exact version into the drafts folder (default E:\\Builds\\releases) and reflows them;
   - runs the release gate and lists what it says, and prints the items only the owner can do.
 It never tags, pushes, builds the release, uploads or posts: the owner does those (the gate's hook blocks tags and releases from the agent anyway).
@@ -69,18 +70,18 @@ def merges():
 def drafts(brand, version, issues, pr):
     v = ".".join(map(str, version))
     name = next((b for b, _, _ in tried_models() if b.lower().replace(" ", "") .startswith(brand.lower()[:4])), brand)
-    notes = [f"## PairFree {v}", "", f"{name} support: the app's controls for its products, built from the vendor's own app and the research that came with it. It has not been tried on any device yet, so the pages say so.", "",
+    notes = [f"## PairFree-HN {v}", "", f"{name} support: the app's controls for its products, built from the vendor's own app and the research that came with it. It has not been tried on any device yet, so the pages say so.", "",
              "### Changes since the last release", ""]
     notes += [f"- {m}" for m in merges()] or ["- (no merges since the last tag)"]
     notes += ["", "### Tried on real earbuds", ""]
     notes += [f"- {b}: {t}" for b, n, t in tried_models() if t not in ("—", "-")]
-    notes += ["", "### Files", "", f"`PairFree-{v}.apk`, the Windows and Linux builds, SHA-256: (filled in when the release is built)", ""]
+    notes += ["", "### Files", "", f"`pairfreehn-v{v}.apk`, `pairfreehn-v{v}-setup.exe` and `PairFree.exe`, SHA-256: (filled in when the release is built)", ""]
     replies = []
     if pr:
         replies += [f"## Pull request #{pr} ({name} research), reply", "",
-                    f"Thanks a lot, your research is merged and {name} is in PairFree {v}. Nobody has tried it on a real device yet, so if you've got one, a device report from the Device tab (and a recording of the official app, where the pages ask for one) would help me most.", ""]
+                    f"Thanks a lot, your research is merged and {name} is in PairFree-HN {v}. Nobody has tried it on a real device yet, so if you've got one, a device report from the Device tab (and a recording of the official app, where the pages ask for one) would help me most.", ""]
     for n in issues:
-        replies += [f"## Issue #{n}, reply", "", f"This is fixed in PairFree {v}. Let me know if it still happens on your {name}.", ""]
+        replies += [f"## Issue #{n}, reply", "", f"This is fixed in PairFree-HN {v}. Let me know if it still happens on your {name}.", ""]
     return "\n".join(notes), "\n".join(replies)
 
 
@@ -99,9 +100,8 @@ def main(argv=None):
     print(f"version {o} -> {n} (versionCode {code(old)} -> {code(new)})")
     rewrite(GRADLE, [(f"versionCode = {code(old)}", f"versionCode = {code(new)}"), (f'versionName = "{o}"', f'versionName = "{n}"')], a.dry_run)
     rewrite(APP_VERSION, [(f'APP_VERSION = "{o}"', f'APP_VERSION = "{n}"')], a.dry_run)
-    rewrite(ROOT / "README.md", [(f"Latest release: v{o}", f"Latest release: v{n}"), (f"/PairFree/v{o}/tools/install_linux.sh", f"/PairFree/v{n}/tools/install_linux.sh")], a.dry_run)
-    rewrite(ROOT / "docs/LINUX.md", [(f"/PairFree/v{o}/tools/install_linux.sh", f"/PairFree/v{n}/tools/install_linux.sh")], a.dry_run)
-    rewrite(ROOT / "tools/install_linux.sh", [(f"RELEASE_VERSION={o}", f"RELEASE_VERSION={n}"), (f"/PairFree/v{o}/tools/install_linux.sh", f"/PairFree/v{n}/tools/install_linux.sh")], a.dry_run)
+    rewrite(ROOT / "README.md", [(f"Latest release: v{o}", f"Latest release: v{n}")], a.dry_run)
+    rewrite(ROOT / "tools/install_linux.sh", [(f"RELEASE_VERSION={o}", f"RELEASE_VERSION={n}"), (f"/pairfree-hn/v{o}/tools/install_linux.sh", f"/pairfree-hn/v{n}/tools/install_linux.sh")], a.dry_run)
     notes, replies = drafts(a.brand, new, [int(i) for i in a.issues.split(",") if i.strip()], a.pr)
     if not a.dry_run:
         a.drafts.mkdir(parents=True, exist_ok=True)

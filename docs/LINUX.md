@@ -19,36 +19,7 @@ so nothing is a surprise.
 
 ## Getting it
 
-Download `PairFree-<version>-linux-x86_64.tar.gz` from the [releases page](https://github.com/Omega-Destroyer/PairFree/releases/latest), unpack it and run
-`./PairFree` in the folder. `./install.sh` checks the libraries the program needs and offers to install the missing ones with the distribution's own
-package manager (`apt-get` on Debian and Ubuntu, `dnf` or `yum` on Fedora and RHEL, `pacman` on Arch; any other distribution is told what is missing
-and left to install it itself), then copies PairFree to `~/.local` with an icon and a menu entry (no root needed). `./install.sh --check` only reports,
-`--system` installs into `/usr/local` instead (it uses `sudo` for the files only when the folders are not yours to write), `--uninstall` removes it again
-(the installer leaves a copy of itself as `pairfree-uninstall` beside the program, so `~/.local/bin/pairfree-uninstall --uninstall` works whatever the prefix).
-
-**The package step runs `sudo`.** When libraries are missing, the installer names the packages and asks first; if you say yes (or pass `--yes`) it runs
-`sudo apt-get install -y ...` (Debian, Ubuntu), `sudo dnf install -y ...` (or `yum`) or `sudo pacman -S --noconfirm --needed ...`, as root. Say no, or
-use `--no-deps`, and no package is touched; the command is printed so you can run it yourself.
-
-The same installer runs from the upstream repository without unpacking anything first:
-
-```
-curl -fsSL https://raw.githubusercontent.com/Omega-Destroyer/PairFree/v0.24.1/tools/install_linux.sh | sh
-```
-
-The address names a release's tag, not `main`: the installer you run is the one that release was made with (change the version in it to install another
-release). With no `PairFree` beside it, it downloads that release's `PairFree-<version>-linux-x86_64.tar.gz` and its `.sig` from the GitHub release files
-(it needs `curl` or `wget`, `tar` and `openssl`; `openssl` is needed only for this download, almost every desktop has it, and when it is missing the installer offers to install its package with apt-get, dnf, yum or pacman, after your yes or with `--yes`, and otherwise prints the command and stops: the check is never skipped), **checks the signature against PairFree's release key before it unpacks or installs anything**, and
-refuses, with a message, when the signature is missing, is not 64 bytes or does not match. It is the same key and the same signature file as the Windows
-program's update check (ECDSA with P-256 and SHA-256, 64 bytes, r then s), so every release now publishes the tarball's signature too, next to the EXE's
-`PairFree.exe.sig`. Then it does the same checks and the same installation. Options go after `sh -s --`, so `... | sh -s -- --check` reports on an unpacked release only
-(it never downloads), `... | sh -s -- --uninstall` removes PairFree again, and `... | sh -s -- --system` installs into `/usr/local`. To check a downloaded
-file by hand: `sh install.sh --verify PairFree-<version>-linux-x86_64.tar.gz` (reads the `.sig` beside it).
-
-It is a 64-bit program built on Fedora and linked to GTK 4, BlueZ and
-Cairo, so those libraries must be installed (every mainstream desktop has them); nothing is installed system-wide unless you ask for it. The file's
-SHA-256 is in the release notes. Nobody has tried a release build on real earbuds on every distribution: if it will not start, say which
-distribution and what it printed in a [new issue](https://github.com/Omega-Destroyer/PairFree/issues).
+This fork's releases do not include the Linux tarball yet, so on Linux build it from source ([Building it](#building-it) below) and run the program it makes. If it will not start, say which distribution and what it printed in a [new issue](https://github.com/harleybong/pairfree-hn/issues).
 
 ## Building it
 
@@ -108,10 +79,10 @@ What is not there yet:
 On the first run PairFree asks once whether it may look for updates on GitHub; **Check now** in About always asks again. It reads the latest
 release from `api.github.com`, downloads `PairFree-<version>-linux-x86_64.tar.gz` and its `.sig`, checks the signature against the release key
 carried in the program, and replaces only the program beside the running copy. The tarball must have the release layout, `PairFree-<version>/PairFree`;
-any other layout is refused. Settings in `$XDG_CONFIG_HOME/pairfree/PairFree.toml` are not touched, and the program restarts itself.
+any other layout is refused. Settings in `$XDG_CONFIG_HOME/pairfree/PairFree.toml` are not touched, and the program restarts itself. This fork's releases do not include the Linux tarball yet, so the check finds nothing to download.
 
 The swap needs write access to the program's folder. A copy in `/usr/bin` or `/usr/local/bin` owned by root cannot be replaced from the window;
-use the installer or get the new version from the [releases page](https://github.com/Omega-Destroyer/PairFree/releases/latest) yourself. The check
+use the installer or get the new version from the [releases page](https://github.com/harleybong/pairfree-hn/releases/latest) yourself. The check
 needs `curl` or `wget`, `tar` and `openssl`, the same tools the installer uses. If one is missing, PairFree says why and leaves the release page
 available.
 

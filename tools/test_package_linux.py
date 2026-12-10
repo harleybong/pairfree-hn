@@ -94,7 +94,7 @@ class LinuxPackage(unittest.TestCase):
                 self.assertIn("PairFree 9.8.7 for Linux", readme)
                 self.assertNotIn("no installer", readme)
                 self.assertIn("sudo", readme)
-                self.assertIn("PairFree/v9.8.7/tools/install_linux.sh", readme)
+                self.assertIn("pairfree-hn/v9.8.7/tools/install_linux.sh", readme)
                 self.assertIn("Exec=PairFree", tar.extractfile(root + "pairfree.desktop").read().decode())
                 self.assertEqual(INSTALLER.read_bytes(), tar.extractfile(root + "install.sh").read())
 
@@ -126,13 +126,15 @@ class InstallerText(unittest.TestCase):
         version = re.search(r"^RELEASE_VERSION=(\S+)$", text, re.M).group(1)
         gradle = (ROOT / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
         self.assertEqual(re.search(r'versionName = "([\d.]+)"', gradle).group(1), version, "bump RELEASE_VERSION with versionName")
-        one_liner = f"curl -fsSL https://raw.githubusercontent.com/Omega-Destroyer/PairFree/v{version}/tools/install_linux.sh | sh"
+        # The fork ships no Linux tarball yet, so the one-liner lives only in the installer itself (its own fetch
+        # address), not in the docs, which say to build from source; the version and the repository still track.
+        one_liner = f"curl -fsSL https://raw.githubusercontent.com/harleybong/pairfree-hn/v{version}/tools/install_linux.sh | sh"
+        self.assertIn(one_liner, text)
+        self.assertNotIn("pairfree-hn/main/tools/install_linux.sh", text)
+        self.assertIn("UPSTREAM=harleybong/pairfree-hn", text)
         for doc in ("README.md", "docs/LINUX.md"):
             body = (ROOT / doc).read_text(encoding="utf-8")
-            self.assertIn(one_liner, body, doc)
-            self.assertNotIn("PairFree/main/tools/install_linux.sh", body, doc)
-        self.assertIn(one_liner, text)
-        self.assertIn("UPSTREAM=Omega-Destroyer/PairFree", text)
+            self.assertNotIn(one_liner, body, doc)
         self.assertNotIn("digest", text, "the API's digest field is not relied on")
         keys = (ROOT / "desktop" / "shell" / "src" / "commonMain" / "kotlin" / "UpdateKeyData.kt").read_text(encoding="utf-8")
         for name in ("X", "Y"):
@@ -423,7 +425,7 @@ cp "$file" "$out"
         self.assertEqual(0, done.returncode, done.stderr + done.stdout)
         self.assertTrue((self.box.dir / "p" / "bin" / "PairFree").exists())
         self.assertTrue((self.box.dir / "p" / "bin" / "pairfree-uninstall").exists())
-        base = f"https://github.com/Omega-Destroyer/PairFree/releases/download/v{version}/PairFree-{version}-linux-x86_64.tar.gz"
+        base = f"https://github.com/harleybong/pairfree-hn/releases/download/v{version}/PairFree-{version}-linux-x86_64.tar.gz"
         self.assertEqual([base, base + ".sig"], (self.box.dir / "urls.log").read_text().split())
 
     def test_fetch_refuses_a_release_without_a_signature(self):
