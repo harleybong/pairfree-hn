@@ -16,7 +16,6 @@ import io.github.omegadestroyer.pairfree.windows.windowsColors
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toKString
-import kotlinx.cinterop.wcstr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -31,7 +30,6 @@ import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
 import kotlinx.io.write
 import kotlinx.io.writeString
-import platform.windows.CreateDirectoryW
 import platform.windows.GetEnvironmentVariableW
 import platform.windows.GetModuleFileNameW
 import platform.windows.WCHARVar
@@ -41,6 +39,14 @@ private fun programFolder(): String = memScoped {
     val buffer = allocArray<WCHARVar>(1024)
     GetModuleFileNameW(null, buffer, 1024u)
     buffer.toKString().substringBeforeLast('\\', ".")
+}
+
+/** Creates [dir] (and any missing parents), or false when it could not be made. */
+private fun ensureDirectory(dir: String): Boolean = try {
+    SystemFileSystem.createDirectories(Path(dir))
+    true
+} catch (_: Exception) {
+    false
 }
 
 /**
@@ -59,7 +65,7 @@ private fun settingsFilePath(): Path {
     val dir = "$appData\\PairFree"
     val target = Path(dir, DesktopSettings.FILE_NAME)
     if (!SystemFileSystem.exists(target) && SystemFileSystem.exists(legacy)) {
-        CreateDirectoryW(dir.wcstr.ptr, null)
+        if (!ensureDirectory(dir)) return legacy
         val moved = try {
             SystemFileSystem.atomicMove(legacy, target)
             true
@@ -77,7 +83,7 @@ private fun settingsFilePath(): Path {
         }
         return target
     }
-    CreateDirectoryW(dir.wcstr.ptr, null)
+    ensureDirectory(dir)
     return target
 }
 
