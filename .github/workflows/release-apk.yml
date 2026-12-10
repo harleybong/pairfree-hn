@@ -1,0 +1,60 @@
+name: Android release APK
+
+# The signed release APK (package io.github.omegadestroyer.pairfree, no .dev suffix), built when a v* tag is pushed.
+# It is signed with the fork's release keystore, kept in the repository secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD,
+# KEY_ALIAS, KEY_PASSWORD). The APK is renamed pairfreehn-v<version>.apk for the release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-apk:
+    name: Release APK
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      # The runner image already has the Android SDK; accepting its licences lets
+      # AGP download the platform and build-tools named by the build itself.
+      - name: Accept the Android SDK licences
+        run: |
+          sdkmanager_path="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
+          yes | "$sdkmanager_path" --licenses > /dev/null
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - name: Restore the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "No KEYSTORE_BASE64 secret — cannot sign the release APK."; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/keystore.jks
+      - name: Build the signed release APK
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-configuration-cache --stacktrace -Psoundpeter.storeFile=keystore.jks -Psoundpeter.storePassword="$KEYSTORE_PASSWORD" -Psoundpeter.keyAlias="$KEY_ALIAS" -Psoundpeter.keyPassword="$KEY_PASSWORD"
+      - name: Rename the APK for the release
+        run: |
+          version=$(grep -oP 'versionName = "\K[0-9.]+' android/app/build.gradle.kts)
+          cp android/app/build/outputs/apk/release/app-release.apk "pairfreehn-v$version.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pairfreehn-release-apk
+          path: pairfreehn-v*.apk
+          if-no-files-found: error
+          retention-days: 30
