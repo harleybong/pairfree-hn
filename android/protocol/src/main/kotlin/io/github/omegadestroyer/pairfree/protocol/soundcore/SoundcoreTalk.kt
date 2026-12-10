@@ -20,6 +20,10 @@ public class SoundcoreTalk(model: String) : SessionTalk<ByteArray>() {
     private var wrote = false
     private var askedLists = false
     private var outbox: List<ByteArray> = emptyList()
+    // P31i (D1202): multipoint / LDAC to re-enable once the state shows the firmware dropped
+    // them on the game-mode write (see set and feed). A manual off clears them in set.
+    private var reEnableMultipoint = false
+    private var reEnableLdac = false
     override val state: EarbudState get() = session.state
     override val groups: List<SettingGroup> get() = session.groups
     override val fitTest: FitTest get() = session
@@ -38,7 +42,10 @@ public class SoundcoreTalk(model: String) : SessionTalk<ByteArray>() {
         // possible — the earbuds report all three on together when game mode is enabled first and
         // multipoint after (tried on a P31i, 2026-12-09; seen again in a video on 2026-12-10, where
         // multipoint switched off the moment game mode was switched on). Re-enable what was on
-        // right after the game-mode write, so the three stay on together.
+        // right after the game-mode write, so the three stay on together. The immediate re-enable
+        // below races the firmware's drop (it sometimes lands before the drop, so the drop undoes
+        // it — seen on the P31i on 2026-12-10, where it then failed once in a while), so the state
+        // that shows it off re-enables it again in feed.
         val reEnable = if (command == Command.GAME_MODE && value != 0 && session.model == "D1202") {
             listOfNotNull(
                 Command.MULTIPOINT.takeIf { session.state.switch(it) == true },
@@ -46,6 +53,13 @@ public class SoundcoreTalk(model: String) : SessionTalk<ByteArray>() {
             )
         } else emptyList()
         val packet = session.set(command, value) ?: return null
+        if (command == Command.GAME_MODE && session.model == "D1202") {
+            reEnableMultipoint = value != 0 && Command.MULTIPOINT in reEnable
+            reEnableLdac = value != 0 && Command.LDAC in reEnable
+        }
+        // A manual off is the user's choice: never re-enable after it.
+        if (command == Command.MULTIPOINT && value == 0) reEnableMultipoint = false
+        if (command == Command.LDAC && value == 0) reEnableLdac = false
         val extra = reEnable.mapNotNull { session.set(it, 1) }
         return written(listOf(packet) + extra)
     }
@@ -56,13 +70,35 @@ public class SoundcoreTalk(model: String) : SessionTalk<ByteArray>() {
 
     override fun feed(bytes: ByteArray): Fed {
         var changed = false
+        var stateRefreshed = false
         for (packet in parser.feed(bytes)) guarded {
             log?.invoke("recv $packet")
             if (session.receive(packet)) changed = true
+            if (packet.command == SoundcoreCommand.STATE) stateRefreshed = true
             // The first state that shows there are lists (two devices switched on, or a dongle): ask at once rather than at the next poll.
             if (!askedLists && session.lastState != null && session.requestLists().isNotEmpty()) {
                 askedLists = true
                 outbox = session.requestLists()
+            }
+        }
+        // P31i safety net for the race in set: once a fresh state shows game mode on but
+        // multipoint (or LDAC) off after the game-mode write — the firmware's drop beat the
+        // immediate re-enable — re-enable it now that the drop has happened. The flag is set
+        // only by turning game mode on, and a manual off clears it in set, so this never
+        // overrides the user. Only on a fresh state, never on a stale one.
+        if (stateRefreshed && session.model == "D1202") {
+            val gameModeOn = session.state.switch(Command.GAME_MODE) == true
+            if (reEnableMultipoint) {
+                if (gameModeOn && session.state.switch(Command.MULTIPOINT) == false) {
+                    session.set(Command.MULTIPOINT, 1)?.let { outbox += it }
+                }
+                reEnableMultipoint = false
+            }
+            if (reEnableLdac) {
+                if (gameModeOn && session.state.switch(Command.LDAC) == false) {
+                    session.set(Command.LDAC, 1)?.let { outbox += it }
+                }
+                reEnableLdac = false
             }
         }
         return Fed(changed)

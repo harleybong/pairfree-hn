@@ -848,6 +848,47 @@ class SoundcoreModelSessionTest {
         assertEquals(1, outOff.size)
         assertEquals("08ee00000010810d0001000398", outOff[0].hex())
     }
+
+    @Test
+    fun theP31iGameModeOnReEnablesMultipointAfterTheDrop() {
+        // The immediate re-enable in set races the firmware's drop: when the drop wins, the
+        // next state shows game mode on but multipoint (and LDAC) off. That state re-enables
+        // them. State: 152 bytes; ldac at 130, dual_connections_enabled at 131, spatial_audio
+        // at 137-138. Seen on the P31i on 2026-12-10, where the first fix then failed once in
+        // a while instead of every time.
+        fun state(ldac: String, dual: String, spatial: String) =
+            "00".repeat(130) + ldac + dual + "00".repeat(5) + spatial + "00".repeat(13)
+        fun statePacket(ldac: String, dual: String, spatial: String) =
+            SoundcorePacket.buildFromEarbuds(SoundcoreCommand.STATE, state(ldac, dual, spatial).hexBytes())
+        val talk = SoundcoreTalk("D1202")
+        talk.feed(statePacket("01", "01", "0100"))
+        talk.takeOutbox()
+        assertEquals(true, talk.session.state.switch(Command.MULTIPOINT))
+        assertEquals(true, talk.session.state.switch(Command.LDAC))
+        // Turn game mode on: the immediate write re-enables multipoint and LDAC at once.
+        val out = talk.set(Command.GAME_MODE, 1)!!
+        assertEquals(3, out.size)
+        // The firmware's drop beats the immediate re-enable: the next state shows game mode
+        // on but multipoint and LDAC off. That state queues the re-enable.
+        talk.feed(statePacket("00", "00", "0103"))
+        assertEquals(true, talk.session.state.switch(Command.GAME_MODE))
+        assertEquals(false, talk.session.state.switch(Command.MULTIPOINT))
+        assertEquals(false, talk.session.state.switch(Command.LDAC))
+        val reEnabled = talk.takeOutbox()
+        assertEquals(2, reEnabled.size)
+        assertEquals(SoundcorePacket.build(SoundcoreCommand.DUAL_CONNECTIONS_ENABLED, byteArrayOf(1)).hex(), reEnabled[0].hex())
+        assertEquals(SoundcorePacket.build(SoundcoreCommand.LDAC, byteArrayOf(1)).hex(), reEnabled[1].hex())
+        // Once the state shows all three on again, nothing more is queued.
+        talk.feed(statePacket("01", "01", "0103"))
+        assertEquals(true, talk.session.state.switch(Command.MULTIPOINT))
+        assertEquals(true, talk.session.state.switch(Command.LDAC))
+        assertEquals(0, talk.takeOutbox().size)
+        // A manual multipoint off is the user's choice: it is not re-enabled.
+        talk.set(Command.MULTIPOINT, 0)
+        talk.feed(statePacket("01", "00", "0103"))
+        assertEquals(false, talk.session.state.switch(Command.MULTIPOINT))
+        assertEquals(0, talk.takeOutbox().size)
+    }
 }
 
 /**

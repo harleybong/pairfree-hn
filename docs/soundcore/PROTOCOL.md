@@ -676,7 +676,10 @@ Git). What PairFree took from it, and what it did to the models and to pull requ
   was switched on, with multipoint on first). Game mode first and multipoint after stays on. So PairFree writes game mode as the
   spatial write (10 81) with three bytes ([1, 0, 3] on, [1, 0, 0] off), as the official app writes them (caught in a PairFree recording of the
   official app on 2026-12-09), and re-enables multipoint and LDAC right after it when they were on, so the three stay on together
-  (`SoundcoreTalk.set`, protocol test `theP31iGameModeOnReEnablesMultipointAndLdac`). A two-byte write (the field as reported) is ignored by the earbuds: tried on a
+  (`SoundcoreTalk.set`, protocol test `theP31iGameModeOnReEnablesMultipointAndLdac`). That immediate re-enable races the firmware's drop — it
+  sometimes lands before the drop, so the drop undoes it (seen on the P31i on 2026-12-10, where the first fix then failed once in a while instead
+  of every time) — so a fresh state that shows game mode on but multipoint (or LDAC) off re-enables it again (`SoundcoreTalk.feed`, protocol test
+  `theP31iGameModeOnReEnablesMultipointAfterTheDrop`). A manual off is never re-enabled. A two-byte write (the field as reported) is ignored by the earbuds: tried on a
   P31i on 2026-12-09, the state stayed [01, 00] while the screen showed game mode on. The state reply is 152 bytes, 13 more than the 139-byte
   layout; the bytes after spatial_audio are not yet mapped: blocked: all but one byte are identical across the device reports, and the one that
   changed (offset 146, 01 to 00 in the fork's game-mode test) has no known meaning yet; checked: the P31i reports and the official-app recording
