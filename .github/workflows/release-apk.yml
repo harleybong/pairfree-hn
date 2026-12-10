@@ -51,6 +51,15 @@ jobs:
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then echo "No KEYSTORE_BASE64 secret — cannot sign the release APK."; exit 1; fi
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/keystore.jks
+      - name: Verify the restored keystore
+        run: |
+          test -s android/app/keystore.jks || { echo "keystore file is empty"; exit 1; }
+          ACTUAL_SIZE=$(stat -c%s android/app/keystore.jks)
+          ACTUAL_SHA=$(sha256sum android/app/keystore.jks | cut -d' ' -f1)
+          echo "keystore size: $ACTUAL_SIZE bytes"
+          echo "keystore sha256: $ACTUAL_SHA"
+          [ "$ACTUAL_SIZE" = "2748" ] || { echo "keystore size is $ACTUAL_SIZE, expected 2748 — KEYSTORE_BASE64 secret is truncated or wrong"; exit 1; }
+          [ "$ACTUAL_SHA" = "0df1686c1ee3583041c80144e5a6b4be33fb811128c5b0dd627b903ee3ae8a0e" ] || { echo "keystore sha256 mismatch — KEYSTORE_BASE64 secret is wrong"; exit 1; }
       - name: Build the signed release APK
         working-directory: android
         env:
