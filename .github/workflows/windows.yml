@@ -1,10 +1,11 @@
 name: Windows EXE
 
 # A Windows build of the fork: the raw PairFree.exe and the Inno Setup installer (pairfreehn-v<version>-setup.exe), for testing on a real PC.
-# Triggered by a push to main or on demand. No signing: the release key stays outside the repo (desktop/build-windows.ps1 signs release builds).
+# Triggered by a push to main or on demand. On a v* tag push, the installer and exe are also uploaded to the release. No signing: the release key stays outside the repo (desktop/build-windows.ps1 signs release builds).
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -19,6 +20,8 @@ jobs:
     name: Windows EXE
     timeout-minutes: 60
     runs-on: windows-latest
+    permissions:
+    contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -29,11 +32,14 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      with:
+      cache-disabled: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('android/gradle/libs.versions.toml', 'desktop/**/*.gradle.kts') }}
           restore-keys: konan-${{ runner.os }}-
+          lookup-only: true
       - name: Build Windows EXE
         run: .\android\gradlew.bat -p desktop :app:linkReleaseExecutableMingwX64 --no-configuration-cache --stacktrace
       - name: Install Inno Setup
@@ -53,3 +59,10 @@ jobs:
         with:
           name: pairfreehn-windows-installer
           path: desktop/dist/pairfreehn-v*-setup.exe
+
+- name: Upload the installer and exe to the release
+if: startsWith(github.ref, 'refs/tags/')
+env:
+GH_TOKEN: ${{ github.token }}
+TAG_NAME: ${{ github.ref_name }}
+run: gh release upload "$TAG_NAME" desktop/dist/pairfreehn-v*-setup.exe desktop/dist/PairFree.exe --clobber
