@@ -76,6 +76,15 @@ interface Host {
     /** Runs [work] on the window's thread. */
     fun runOnUi(work: () -> Unit)
 
+    /** True when this system can start the program with the system (Windows: the Run key). False where it cannot, so the settings screen hides the choice. */
+    val supportsAutoStart: Boolean get() = false
+
+    /** True when the program is set to start with the system: the entry the installer offers, read as it stands now. */
+    fun isAutoStartEnabled(): Boolean = false
+
+    /** Sets whether the program starts with the system; false when it could not be changed, so the settings screen shows the entry's real state again. */
+    fun setAutoStart(enabled: Boolean): Boolean = false
+
     /** True when this copy has a key to check a downloaded update with, so it may install one. */
     val canInstallUpdates: Boolean
 
@@ -587,6 +596,8 @@ class DesktopApp(
                                 invalidate()
                             },
                             toggle("start_min", "desktop_start_minimized", settings.startMinimized) { settings.startMinimized = it },
+                            // The entry the installer offers, read as it stands now: on where it starts this program, off elsewhere.
+                            if (host.supportsAutoStart) toggle("autostart", "desktop_autostart", host.isAutoStartEnabled()) { host.setAutoStart(it) } else Spacer(0f),
                         ),
                         10f,
                     ),

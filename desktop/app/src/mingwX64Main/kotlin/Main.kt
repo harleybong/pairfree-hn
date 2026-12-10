@@ -16,6 +16,7 @@ import io.github.omegadestroyer.pairfree.windows.windowsColors
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toKString
+import kotlinx.cinterop.wcstr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -27,15 +28,57 @@ import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.readByteArray
+import kotlinx.io.write
 import kotlinx.io.writeString
+import platform.windows.CreateDirectoryW
+import platform.windows.GetEnvironmentVariableW
 import platform.windows.GetModuleFileNameW
 import platform.windows.WCHARVar
 
-/** The folder the program is in: its settings file lies beside it. */
+/** The folder the program is in: the developer probe writes beside it. */
 private fun programFolder(): String = memScoped {
     val buffer = allocArray<WCHARVar>(1024)
     GetModuleFileNameW(null, buffer, 1024u)
     buffer.toKString().substringBeforeLast('\\', ".")
+}
+
+/**
+ * Where the settings file lives: `%APPDATA%\PairFree`, never beside the program. An installed copy sits in Program Files, which a
+ * normal user cannot write, so settings beside the program would silently fail to persist — including the remembered settings the
+ * shared code keeps through the TextStore. A `PairFree.toml` from a portable copy beside the program moves (or is copied, when the
+ * move cannot, as across volumes) to AppData on the first run, so no settings are lost.
+ */
+private fun settingsFilePath(): Path {
+    val legacy = Path(programFolder(), DesktopSettings.FILE_NAME)
+    val appData = memScoped {
+        val buffer = allocArray<WCHARVar>(1024)
+        val n = GetEnvironmentVariableW("APPDATA", buffer, 1024u)
+        if (n == 0u) null else buffer.toKString()
+    } ?: return legacy
+    val dir = "$appData\\PairFree"
+    val target = Path(dir, DesktopSettings.FILE_NAME)
+    if (!SystemFileSystem.exists(target) && SystemFileSystem.exists(legacy)) {
+        CreateDirectoryW(dir.wcstr.ptr, null)
+        val moved = try {
+            SystemFileSystem.atomicMove(legacy, target)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!moved) {
+            // Another volume, or the old folder cannot be changed: copy the settings over and leave the old file where it is.
+            try {
+                val bytes = SystemFileSystem.source(legacy).buffered().use { it.readByteArray() }
+                SystemFileSystem.sink(target).buffered().use { it.write(bytes) }
+            } catch (_: Exception) {
+                return legacy
+            }
+        }
+        return target
+    }
+    CreateDirectoryW(dir.wcstr.ptr, null)
+    return target
 }
 
 fun main(args: Array<String>) {
@@ -53,7 +96,7 @@ fun main(args: Array<String>) {
         return
     }
     io.github.omegadestroyer.pairfree.windows.afterUpdateCleanUp("--restarted" in args)
-    val settingsPath = Path(programFolder(), DesktopSettings.FILE_NAME)
+    val settingsPath = settingsFilePath()
     val settings = DesktopSettings(settingsPath)
     runAppWindow(settings, settingsPath.toString()) { host, invalidate ->
         // One thread for the connection, as on Android where it is the main thread's: EarbudsConnection and Equalizer are not thread safe.

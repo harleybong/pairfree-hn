@@ -36,3 +36,19 @@ if ($Key -ne "") {
 }
 $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
 "{0}  {1}  ({2:N1} MB)" -f $hash, $exe, ((Get-Item $exe).Length / 1MB)
+# The installer (desktop/installer/pairfree.iss, Inno Setup): built when ISCC is there, skipped with a warning when it is not.
+$isccCmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+$iscc = if ($isccCmd) { $isccCmd.Source } else { $null }
+if (-not $iscc) {
+    $candidate = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+    if (Test-Path $candidate) { $iscc = $candidate }
+}
+if ($iscc) {
+    & $iscc "/DMyAppVersion=$version" (Join-Path $build "desktop\installer\pairfree.iss")
+    if ($LASTEXITCODE -ne 0) { throw "the installer build failed" }
+    $setup = Join-Path $dist "PairFree-Setup-$version.exe"
+    $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+    "{0}  {1}  ({2:N1} MB)" -f $setupHash, $setup, ((Get-Item $setup).Length / 1MB)
+} else {
+    Write-Warning "Inno Setup (ISCC.exe) not found: the installer was not built; the exe is in $dist"
+}

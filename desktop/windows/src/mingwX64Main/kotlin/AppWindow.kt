@@ -388,6 +388,13 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
 
         override fun runOnUi(work: () -> Unit) = io.github.omegadestroyer.pairfree.windows.runOnUi(work)
 
+        // Starting with Windows: the current user's Run key, the same entry the installer offers (AutoStart).
+        override val supportsAutoStart: Boolean = true
+
+        override fun isAutoStartEnabled(): Boolean = AutoStart.isEnabled(SelfUpdate.programPath())
+
+        override fun setAutoStart(enabled: Boolean): Boolean = AutoStart.setEnabled(enabled, SelfUpdate.programPath())
+
         override val canInstallUpdates: Boolean get() = io.github.omegadestroyer.pairfree.shell.UpdateKey.present
 
         override fun fetchLatestRelease() =

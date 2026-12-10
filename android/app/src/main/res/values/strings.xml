@@ -50,6 +50,7 @@
     <string name="desktop_minimize_tray">To the tray</string>
     <string name="desktop_minimize_taskbar">To the taskbar</string>
     <string name="desktop_start_minimized">Start minimised</string>
+    <string name="desktop_autostart">Start with Windows</string>
     <string name="desktop_on_off">%1$s: %2$s</string>
     <string name="desktop_settings_file">Settings file: %1$s</string>
     <string name="desktop_close_question">What should the close button do? Yes minimises PairFree to the tray, where it keeps running; No closes the app. You can change this in Settings.</string>

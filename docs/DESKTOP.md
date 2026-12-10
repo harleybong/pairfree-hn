@@ -115,12 +115,16 @@ Light and Sketchbook):
 
 ### 3. Windows shell (requirements 1, 3, 4)
 
-- One `PairFree.exe`: fonts, art and strings compiled in; no installer, no registry, single instance.
-- `PairFree.ini`-style settings as **TOML** in `PairFree.toml` beside the EXE: readable, commented, and it holds lists (EQ profiles) where INI
-  cannot. Sections: `[app]` (language, look, close behaviour, update check), `[window]`, `[device."AA:BB:CC:…"]` (last EQ sent, choices),
-  `[[profile]]`. Written atomically; unknown keys kept. If the folder cannot be written, it says so and uses `%APPDATA%\PairFree`.
+- One `PairFree.exe`: fonts, art and strings compiled in; single instance. The installer (Inno Setup, `desktop/installer/pairfree.iss`,
+  per-user, no administrator) puts it in the user's Programs folder, with a Start Menu shortcut and an optional desktop shortcut; the raw
+  exe stays available for portable use. The installer and the program's own Settings toggle both offer starting with Windows, through the
+  current user's Run key (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `PairFree`).
+- `PairFree.ini`-style settings as **TOML** in `PairFree.toml` under `%APPDATA%\PairFree`: readable, commented, and it holds lists (EQ profiles)
+  where INI cannot. Sections: `[app]` (language, look, close behaviour, update check), `[window]`, `[device."AA:BB:CC:…"]` (last EQ sent,
+  choices), `[[profile]]`. Written atomically; unknown keys kept. Never beside the program: an installed copy sits in Program Files, which a
+  normal user cannot write. A file beside the program from portable use moves (or is copied) to AppData on the first run.
 - Window: minimise goes to the taskbar; the close button does what `close = "tray" | "exit"` says (asked the first time); a "minimise to tray"
-  setting; optional start with Windows (a Startup shortcut, removable) and start minimised.
+  setting; optional start with Windows and start minimised.
 - Tray icon: battery in the tooltip, and a menu with noise control, EQ profile, connect/disconnect, open, exit. This is the desktop's equivalent of
   the Android widget and status notification, with a low-battery toast.
 
