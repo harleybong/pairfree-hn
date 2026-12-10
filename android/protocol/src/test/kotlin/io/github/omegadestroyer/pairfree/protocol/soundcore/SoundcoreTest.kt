@@ -869,15 +869,16 @@ class SoundcoreModelSessionTest {
         val out = talk.set(Command.GAME_MODE, 1)!!
         assertEquals(3, out.size)
         // The firmware's drop beats the immediate re-enable: the next state shows game mode
-        // on but multipoint and LDAC off. That state queues the re-enable.
+        // on but multipoint and LDAC off. That state queues the re-enable (and the re-enable
+        // already flips the expected state back on, so the state is on again right after).
         talk.feed(statePacket("00", "00", "0103"))
         assertEquals(true, talk.session.state.switch(Command.GAME_MODE))
-        assertEquals(false, talk.session.state.switch(Command.MULTIPOINT))
-        assertEquals(false, talk.session.state.switch(Command.LDAC))
         val reEnabled = talk.takeOutbox()
         assertEquals(2, reEnabled.size)
         assertEquals(SoundcorePacket.build(SoundcoreCommand.DUAL_CONNECTIONS_ENABLED, byteArrayOf(1)).hex(), reEnabled[0].hex())
         assertEquals(SoundcorePacket.build(SoundcoreCommand.LDAC, byteArrayOf(1)).hex(), reEnabled[1].hex())
+        assertEquals(true, talk.session.state.switch(Command.MULTIPOINT))
+        assertEquals(true, talk.session.state.switch(Command.LDAC))
         // Once the state shows all three on again, nothing more is queued.
         talk.feed(statePacket("01", "01", "0103"))
         assertEquals(true, talk.session.state.switch(Command.MULTIPOINT))
