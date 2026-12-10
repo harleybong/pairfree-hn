@@ -1,6 +1,6 @@
 name: Windows EXE
 
-# A Windows build of the fork: the raw PairFree.exe and the Inno Setup installer (PairFree-Setup-<version>.exe), for testing on a real PC.
+# A Windows build of the fork: the raw PairFree.exe and the Inno Setup installer (pairfreehn-v<version>-setup.exe), for testing on a real PC.
 # Triggered by a push to main or on demand. No signing: the release key stays outside the repo (desktop/build-windows.ps1 signs release builds).
 on:
   push:
@@ -47,9 +47,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the installer build failed" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: PairFree-windows-exe
+          name: pairfreehn-windows-exe
           path: desktop/app/build/bin/mingwX64/releaseExecutable/PairFree.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: PairFree-windows-installer
-          path: desktop/dist/PairFree-Setup-*.exe
+          name: pairfreehn-windows-installer
+          path: desktop/dist/pairfreehn-v*-setup.exe
