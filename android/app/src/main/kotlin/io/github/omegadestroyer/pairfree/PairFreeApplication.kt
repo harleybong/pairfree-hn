@@ -28,6 +28,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.withoutLeTwins
 import io.github.omegadestroyer.pairfree.eq.EqOpener
 import io.github.omegadestroyer.pairfree.eq.PrefsTextStore
 import io.github.omegadestroyer.pairfree.eq.Equalizer
+import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Identify
 import kotlinx.coroutines.CoroutineScope
@@ -262,7 +263,19 @@ class Hub(private val app: Application) {
         // The home screen widget follows the earbuds and their state, and remembers what connected earbuds show that the tables
         // do not give (docs/DESIGN.md, Widget).
         scope.launch {
+            // The widget shows noise, switches and EQ, never the battery: a battery-only change (the
+            // poll brings one every percent) would otherwise re-read three caches from the prefs and
+            // redraw every widget for nothing.
+            var lastWidgetKey: List<Any?>? = null
             combine(connection.status, connection.state, connection.settings, equalizer.state) { status, state, groups, eq -> WidgetInputs(status, state, groups, eq) }.collect { (status, state, groups, eq) ->
+                val widgetKey = listOf(
+                    status,
+                    state.values.filterKeys { it != Command.BATTERY_LEFT && it != Command.BATTERY_CASE && it != Command.BATTERY_RIGHT },
+                    state.gaiaFeatures, state.fit, state.fitTest, state.fitSound, state.noiseModeValues,
+                    groups, eq, equalizer.openFor,
+                )
+                if (widgetKey == lastWidgetKey) return@collect
+                lastWidgetKey = widgetKey
                 if (status is LinkStatus.Connected) {
                     val device = status.device
                     WidgetCache.record(prefs, device, state, eq.takeIf { equalizer.openFor == device.address })

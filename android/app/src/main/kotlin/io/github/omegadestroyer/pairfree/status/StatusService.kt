@@ -1,6 +1,7 @@
 package io.github.omegadestroyer.pairfree.status
 
 import io.github.omegadestroyer.pairfree.Languages
+import io.github.omegadestroyer.pairfree.look.LookSpec
 import io.github.omegadestroyer.pairfree.look.Looks
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -48,6 +49,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -144,11 +146,16 @@ class StatusService : Service() {
      * While the channel is not open, checks every few seconds that the earbuds are still connected to the
      * phone for sound, and ends the notification once they are not: a missed disconnect broadcast otherwise
      * left it on Connecting while PairFree kept trying earbuds that were in their case. While the channel is
-     * open the connection itself says when it drops, so the check runs slowly then (docs/DESIGN.md, Notification).
+     * open the connection itself says when it drops, so this waits for that instead of waking on a timer
+     * (docs/DESIGN.md, Notification).
      */
     private suspend fun watchLink() {
         while (true) {
-            delay(if (hub.connection.status.value is LinkStatus.Connected) LINK_CHECK_CONNECTED_MS else LINK_CHECK_MS)
+            if (hub.connection.status.value is LinkStatus.Connected) {
+                hub.connection.status.first { it !is LinkStatus.Connected }
+                continue
+            }
+            delay(LINK_CHECK_MS)
             val current = device ?: return
             if (hub.connection.status.value is LinkStatus.Connected) continue
             if (SystemClock.elapsedRealtime() - since < LINK_GRACE_MS) continue
@@ -190,11 +197,14 @@ class StatusService : Service() {
                 }
                 else -> Unit
             }
-            val notification = StatusNotification.build(this, device, state, status, groups)
-            val key = key(notification)
+            // Building the notification (two RemoteViews and its PendingIntents) only pays when what it
+            // shows changes: state and settings arrive in bursts that often leave it as it was.
+            val key = StatusNotification.showsKey(this, device, state, status, groups)
             if (key != shown) {
                 shown = key
-                if (canNotify(this)) NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+                if (canNotify(this)) {
+                    NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, StatusNotification.build(this, device, state, status, groups))
+                }
             }
         }
     }
@@ -301,12 +311,6 @@ class StatusService : Service() {
         private const val LINK_CHECK_MS = 2_000L
         private const val LINK_GRACE_MS = 10_000L
 
-        /**
-         * How often the check above runs while the channel is open: the connection itself reports a drop,
-         * so the loop only has to catch a missed disconnect broadcast, and the battery poll (30 s) sets the pace.
-         */
-        private const val LINK_CHECK_CONNECTED_MS = 30_000L
-
         fun createChannel(context: Context) {
             val channel = NotificationChannel(CHANNEL, context.getString(R.string.status_channel), NotificationManager.IMPORTANCE_LOW).apply {
                 description = context.getString(R.string.status_channel_description)
@@ -379,7 +383,24 @@ internal object StatusNotification {
      * tapping it steps to the next mode. Expanded, game mode has a button too. Tapping
      * elsewhere opens PairFree.
      */
-    fun build(context: Context, device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): Notification = with(context) {
+    /** Everything a notification shows, worked out without building it, so an unchanged one is not built again. */
+    private data class Shows(
+        val title: String,
+        val line: String,
+        val noise: String?,
+        val game: String?,
+        val gameBlocked: Boolean,
+        val look: LookSpec,
+        val first: String,
+    ) {
+        val key: String get() = listOf(title, line, noise, game, gameBlocked, look.id).joinToString("|")
+    }
+
+    /** What a notification for [device] in [state] would show, as the key [StatusService] compares. */
+    fun showsKey(context: Context, device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): String =
+        with(context) { shows(device, state, status, groups).key }
+
+    private fun Context.shows(device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): Shows {
         val title = device?.shownName ?: getString(R.string.app_name)
         val connected = status is LinkStatus.Connected
         val line = when (status) {
@@ -406,10 +427,15 @@ internal object StatusNotification {
             else -> if (second == ToggleKeys.keyOf(Command.GAME_MODE)) state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) } else switchLabel(second)
         }
         val gameBlocked = second == ToggleKeys.keyOf(Command.GAME_MODE) && state.switch(Command.GAME_MODE) == false && connected && device != null && state.blockedByLdac(Command.GAME_MODE, modelOf(device, state))
+        return Shows(title, line, noise, game, gameBlocked, Looks.chosen(this), first)
+    }
+
+    fun build(context: Context, device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): Notification = with(context) {
+        val shows = shows(device, state, status, groups)
+        val (title, line, noise, game, gameBlocked, look, first) = shows
         val nextNoise = action(context, StatusService.ACTION_NEXT_NOISE)
         val toggleGame = action(context, StatusService.ACTION_GAME_MODE)
 
-        val look = Looks.chosen(context)
         val small = RemoteViews(packageName, R.layout.status_notification).apply {
             setTextViewText(R.id.status_title, title)
             setTextViewText(R.id.status_battery, line)
@@ -453,7 +479,7 @@ internal object StatusNotification {
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addExtras(Bundle().apply { putString(SHOWS, listOf(title, line, noise, game, gameBlocked, look.id).joinToString("|")) })
+            .addExtras(Bundle().apply { putString(SHOWS, shows.key) })
             .build()
     }
 

@@ -35,12 +35,24 @@ class NoiseTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
 
+    /** What the tile was last drawn from, so a battery-only change does not draw it again. */
+    private var drawn: List<Any?>? = null
+
     override fun onStartListening() {
         super.onStartListening()
+        drawn = null
         watching?.cancel()
         watching = scope.launch {
             combine(hub.connection.status, hub.connection.state) { status, state -> status to state }
-                .collect { (status, state) -> render(status, state) }
+                .collect { (status, state) ->
+                    // The tile shows the noise mode only: rendering also lists the paired earbuds and
+                    // reads the widget cache, which a battery update does not need.
+                    val key = listOf(status, state.number(Command.ANC_MODE), state.supports(Command.ANC_MODE))
+                    if (key != drawn) {
+                        drawn = key
+                        render(status, state)
+                    }
+                }
         }
     }
 
