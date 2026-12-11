@@ -10,13 +10,13 @@
 - **Edifier, including the W820NB Plus.** Battery, noise control, EQ presets, game mode, LDAC, renaming and button modes. The Windows program was tried with a real W820NB Plus. The fork also remembers the name and button modes you set and re-applies them when the headphones connect: the official app lets them fall back to the defaults when the headphones are switched off.
 - **A Windows installer.** The original's Windows program has no installer; this fork ships `pairfreehn-v<version>-setup.exe`, an option to start with Windows, and keeps its settings in `%APPDATA%\PairFree\PairFree.toml` instead of next to the program, so they survive in Program Files.
 - **Android battery and RAM.** The status notification and the device screen poll less often when nothing is changing.
-- **Updates from this fork.** The Windows and Linux programs check this fork's releases for updates, not the original's.
+- **Updates from this fork.** Android and Windows check this fork's releases for updates, not the original's. On Android the check runs only when you tap it, and the new APK is handed to the system installer. On Windows a download is installed only after its signature checks against this fork's own release key.
 
 PairFree is a free, open-source app that controls wireless earbuds and headphones of many brands from one place, on **Android, Windows and Linux**. It
 is an alternative to the Soundcore, Bose Music, JBL Headphones, Sony | Sound Connect, Galaxy Wearable, Nothing X, PeatsAudio (SOUNDPEATS), QCY,
 1MORE, EarFun, Melomania (Cambridge Audio), Sennheiser Smart Control, Jabra Sound+, Skullcandy, HUAWEI AI Life, HeyMelody (OnePlus and OPPO), Baseus,
 Dell Audio and Fairbuds apps, and a way to change AirPods and Pixel Buds settings on Android: noise cancelling, the equalizer, touch controls and more,
-with no account and no internet.
+with no account, no analytics and no server in between.
 
 ## Why this project exists
 
@@ -25,7 +25,7 @@ with no account and no internet.
   control protocol the maker's app does, so the same settings work on Android, Windows and Linux.
 - **One app for many devices.** Whoever owns earbuds from more than one maker, or a household that does, otherwise installs one app per brand, each
   with its own account, permissions, updates and look. PairFree gives every brand the same screens.
-- **Your devices, your data.** No account, no analytics, no server in between, and on Android not even the internet permission. The settings of a
+- **Your devices, your data.** No account, no analytics, no server in between. The only network use is the update check: on Android it runs only when you tap it, and it asks GitHub for this fork's latest release and sends nothing about you or your earbuds. The settings of a
   device you own should not depend on a company's server or on an app that may one day be withdrawn.
 - **In the open.** Every protocol is documented, the code is GPL-licensed, and the way the protocols were worked out, and why that is lawful
   interoperability work, is written down: see [Is this allowed?](#is-this-allowed).
@@ -45,15 +45,15 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | **Windows** 10 or 11, 64-bit | `pairfreehn-v<version>-setup.exe` (installer) or portable `PairFree.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source — this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v1.0.1. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v1.1.0. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 
 ## Why PairFree
 
-- **No account, no internet.** Nothing to sign up for. The Android app does not even have the internet permission.
+- **No account, no tracking.** Nothing to sign up for. The apps contact GitHub only for the update check, and on Android only when you tap it.
 - **Nothing leaves your phone or computer** unless you share it yourself, such as a device report or an equalizer profile. No ads, no analytics, no
-  crash reports. (The Windows and Linux programs ask once whether they may look for updates on GitHub, and do nothing else online.)
+  crash reports. (The update check asks GitHub for this fork's latest release and sends nothing about you or your earbuds.)
 - **One app instead of a drawer full of them.** Every brand gets the same screens.
 - **Light and quick.** About 8 MB on Android and on Windows (the installer is about 6 MB to download), with no login and no server to wait for.
 - **Open source** (GPL-3.0), with every protocol documented and tested, and reproducible Android builds.

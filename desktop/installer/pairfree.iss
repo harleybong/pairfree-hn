@@ -10,7 +10,7 @@
 #define MyAppName "PairFree-HN"
 #define MyAppExeName "PairFree.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.1.0"
 #endif
 #define MyAppPublisher "PairFree-HN"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"

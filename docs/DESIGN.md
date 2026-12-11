@@ -10,8 +10,7 @@ described below and in [LOOKS.md](LOOKS.md).
 
 These came from the owner and are not up for trade.
 
-- **Works with no network.** The app does not request the internet permission.
-  That rules out server presets, cloud profiles and in-app firmware downloads.
+- **Works with no network.** Controlling earbuds needs no network. In this fork the Android app requests the internet permission only so the update check the user taps can ask GitHub for the latest release; it sends nothing about the user or the earbuds. That still rules out server presets, cloud profiles and in-app firmware downloads.
 - **Collects nothing.** No account, no analytics, no crash reporting. Settings and
   EQ profiles are stored on the phone and leave it only when the user exports a file.
 - **Light on resources.** Low memory and CPU use matters more than download size.

@@ -12,7 +12,7 @@
 #   ./install.sh --yes        do not ask before installing the missing libraries
 #   ./install.sh --help       this text
 #
-#   curl -fsSL https://raw.githubusercontent.com/harleybong/pairfree-hn/v1.0.1/tools/install_linux.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/harleybong/pairfree-hn/v1.1.0/tools/install_linux.sh | sh
 #
 # The same installer, fetched from the upstream repository at the tag of a release: with no PairFree
 # next to it (piped from curl, or the installer on its own) it downloads that release's tarball and
@@ -32,12 +32,12 @@ PROG=PairFree
 UPSTREAM=harleybong/pairfree-hn
 # The release this installer downloads when PairFree is not next to it (tools/test_package_linux.py
 # keeps it equal to the app's version and to the tag in the one-liners of the README and docs/LINUX.md).
-RELEASE_VERSION=1.0.1
+RELEASE_VERSION=1.1.0
 # The release key's public half (UpdateKeyData.kt in desktop/shell carries the same two numbers; a test
 # keeps them equal). PAIRFREE_TEST_KEY_X and PAIRFREE_TEST_KEY_Y replace it: for the tests' own key
 # pair only, never set them to install anything.
-KEY_X=34747ea98647fccd2f7c4506d8d7d05a41435558dbac98827e97510f77da1f08
-KEY_Y=b3435533e730c6074811df97375fbc81679d77f311b6fad15edab10f71cf96bc
+KEY_X=fc1976043a7661d64391117df3ea30da751e88b2915735f3fcd87ea9679ac21a
+KEY_Y=0c3fddc1c283c24525ca47b282e1e05d5a0550616a7fb9d277436587de555d6f
 MARKER="PairFree's installer for Linux"
 
 SELF=
@@ -116,7 +116,7 @@ Without PairFree beside it, the installer downloads that release's PairFree-<ver
 and its .sig from GitHub's release files and installs nothing unless the signature verifies against
 PairFree's release key. The one-liner, pinned to a release:
 
-  curl -fsSL https://raw.githubusercontent.com/harleybong/pairfree-hn/v1.0.1/tools/install_linux.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/harleybong/pairfree-hn/v1.1.0/tools/install_linux.sh | sh
 EOF
 }
 
