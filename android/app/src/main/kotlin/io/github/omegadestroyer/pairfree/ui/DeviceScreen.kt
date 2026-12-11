@@ -208,6 +208,7 @@ internal fun DeviceScreen(
             AppButton(stringResource(R.string.capture_open), actions::openCapture, Modifier.fillMaxWidth())
             LanguageButton(Modifier.fillMaxWidth())
             LookButton(Modifier.fillMaxWidth())
+            UpdateButton(Modifier.fillMaxWidth())
             // Factory reset is known for SoundPEATS only so far.
             if (Brands[device.brand].hasFactoryReset) {
                 AppButton(stringResource(R.string.factory_reset), { confirmReset = true }, Modifier.fillMaxWidth(), destructive = true)

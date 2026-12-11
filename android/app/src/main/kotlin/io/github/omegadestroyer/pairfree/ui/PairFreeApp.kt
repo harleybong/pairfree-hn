@@ -189,6 +189,7 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus) {
             { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
             Modifier.fillMaxWidth(),
         )
+        UpdateButton(Modifier.fillMaxWidth())
         Text(
             stringResource(R.string.privacy_line),
             Modifier.fillMaxWidth(),

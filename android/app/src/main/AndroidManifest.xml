@@ -28,12 +28,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Works with no network (docs/DESIGN.md). Strip it even if a library asks for it. -->
-    <uses-permission
-        android:name="android.permission.INTERNET"
-        tools:node="remove" />
+    <!-- The in-app update check and APK download, only when the user asks for them. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Nothing leaves the phone except files the user exports: no cloud backup or device transfer. -->
+    <!-- Nothing leaves the phone except files the user exports and the update check/download the
+         user starts: no cloud backup or device transfer. -->
     <application
         android:name=".PairFreeApplication"
         android:allowBackup="false"
@@ -64,6 +64,17 @@
                 <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
         </activity>
+
+        <!-- Shares only the downloaded update APK with Android's installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
 
         <service
             android:name=".status.StatusService"
