@@ -3,6 +3,7 @@ package io.github.omegadestroyer.pairfree.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -158,10 +159,9 @@ private fun ReleaseOffer(release: AndroidRelease, onDownload: () -> Unit) {
         color = Look.colors.secondaryText,
     )
     release.notes.trim().takeIf { it.isNotEmpty() }?.let { notes ->
-        Text(
+        BasicText(
             notes,
-            style = Look.type.small,
-            color = Look.colors.secondaryText,
+            style = Look.type.small.copy(color = Look.colors.secondaryText),
             maxLines = 10,
             overflow = TextOverflow.Ellipsis,
         )
