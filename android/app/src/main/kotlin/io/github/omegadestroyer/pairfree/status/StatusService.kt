@@ -413,7 +413,7 @@ internal object StatusNotification {
         val first = device?.let { settings.button(it.address, 1) } ?: StatusSettings.NOISE
         val second = device?.let { settings.button(it.address, 2) } ?: ToggleKeys.keyOf(Command.GAME_MODE)
         val switches = if (connected) ToggleKeys.offered(state, groups) { true }.toMap() else emptyMap()
-        fun switchLabel(key: String): String? = switches[key]?.let { on -> getString(if (on) R.string.status_toggle_on else R.string.status_toggle_off, WidgetLabels.toggle(context, key)) }
+        fun switchLabel(key: String): String? = switches[key]?.let { on -> getString(if (on) R.string.status_toggle_on else R.string.status_toggle_off, WidgetLabels.toggle(this, key)) }
         val noiseName = noiseName(state)?.takeIf { connected && state.supports(Command.ANC_MODE) }
         val noise = when (first) {
             StatusSettings.NOISE -> noiseName
