@@ -134,7 +134,7 @@ class EdifierWireTest {
 
     @Test
     fun reappliesTheRememberedName() {
-        val talk = EdifierTalk(null, Remembered("My Plus", null))
+        val talk = EdifierTalk(EdifierModels.fromName("EDIFIER W820NB Plus"), Remembered("My Plus", null))
         talk.feed(reply(0xD8, fingerprint()))
         talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
         val out = talk.takeOutbox()
@@ -146,7 +146,7 @@ class EdifierWireTest {
 
     @Test
     fun doesNotReapplyTheSameNameAndButtons() {
-        val talk = EdifierTalk(null, Remembered("EDIFIER W820NB Plus", 0x00))
+        val talk = EdifierTalk(EdifierModels.fromName("EDIFIER W820NB Plus"), Remembered("EDIFIER W820NB Plus", 0x00))
         talk.feed(reply(0xD8, fingerprint()))
         talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
         talk.feed(reply(0xF0, byteArrayOf(0x0A, 0x00)))
@@ -155,7 +155,7 @@ class EdifierWireTest {
 
     @Test
     fun reappliesTheRememberedButtons() {
-        val talk = EdifierTalk(null, Remembered(null, 0x07))
+        val talk = EdifierTalk(EdifierModels.fromName("EDIFIER W820NB Plus"), Remembered(null, 0x07))
         talk.feed(reply(0xD8, fingerprint()))
         talk.feed(reply(0xF0, byteArrayOf(0x0A, 0x00)))
         val out = talk.takeOutbox()
@@ -175,8 +175,31 @@ class EdifierWireTest {
     }
 
     @Test
+    fun readsTwsBatteryFromF2() {
+        val talk = EdifierTalk(EdifierModels.fromUuids(listOf("00003300-0000-1000-8000-00805f9b34fb")))
+        talk.feed(reply(0xF2, byteArrayOf(3, 80, 70, 60, 0)))
+        assertEquals(80, talk.state.batteryLeft)
+        assertEquals(70, talk.state.batteryRight)
+        assertEquals(60, talk.state.batteryCase)
+        assertTrue(talk.poll().any { it.command == 0xF2 }, "a TWS model polls F2")
+    }
+
+    @Test
+    fun readsAncIndexFromV2Reply() {
+        val talk = EdifierTalk(null)
+        val d8 = ByteArray(28).also { it[0] = 0x10 }
+        talk.feed(reply(0xD8, d8))
+        // v2 reply: BB EC CC 0002 10 01 CRC, ancIndex 16 value 1 = ANC high
+        val body = byteArrayOf(0xBB.toByte(), 0xEC.toByte(), 0xCC.toByte(), 0, 2, 16, 1)
+        talk.feed(body + (body.sumOf { it.toInt() and 0xFF } and 0xFF).toByte())
+        assertEquals(1, talk.state.number(io.github.omegadestroyer.pairfree.protocol.Command.ANC_MODE))
+        val anc = talk.groups.flatMap { it.settings }.firstOrNull { it.key == "edifier_anc" }
+        assertNotNull(anc, "the ancIndex options are offered as a choice")
+    }
+
+    @Test
     fun reappliesTheNameAtMostOnce() {
-        val talk = EdifierTalk(null, Remembered("My Plus", null))
+        val talk = EdifierTalk(EdifierModels.fromName("EDIFIER W820NB Plus"), Remembered("My Plus", null))
         talk.feed(reply(0xD8, fingerprint()))
         talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
         val first = talk.takeOutbox()

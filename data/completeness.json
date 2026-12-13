@@ -4112,14 +4112,17 @@
       "models": [
         "W820NB Plus"
       ],
-      "status": "open",
+      "status": "needs-report",
       "what": "The Plus's own D8 fingerprint bytes (its feature set: game mode, LDAC, multipoint, EQ type, timer, button modes, rename limit) have never been read. The session gates every row on the D8 flags, so nothing is assumed.",
       "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
       "needs": "A first connection to a real W820NB Plus and its D8 reply.",
       "read": [
-        "Edifier Connect 8.4.28 D8Bean.java (the bitmap is fully decoded)"
+        "Edifier Connect 8.4.28 D8Bean.java (the bitmap is fully decoded)",
+        "Edifier Connect 8.4.28 decompiled command stack, 2026-12-13"
       ],
-      "evidence": []
+      "evidence": [
+        "Implemented from the decompiled app; awaiting a device report to confirm on hardware."
+      ]
     },
     {
       "id": "edifier-multipoint",
@@ -4127,15 +4130,18 @@
       "models": [
         "W820NB Plus, W820NB, W820NB Double Gold"
       ],
-      "status": "open",
+      "status": "needs-report",
       "what": "No multipoint command exists for this family: nothing in the capture, in mEDIFIER or in the app's CommandIndex.java switches a second-device connection. D8 byte 20 bit 7 is a capability flag only.",
       "reported": "docs/edifier/PROTOCOL.md section 5.1, 2026-12-09/10",
       "needs": "A command for it, if one exists at all; the model does not advertise multipoint.",
       "read": [
         "mEDIFIER capture and basedevice.cpp",
-        "Edifier Connect 8.4.28 CommandIndex.java"
+        "Edifier Connect 8.4.28 CommandIndex.java",
+        "Edifier Connect 8.4.28 decompiled command stack, 2026-12-13"
       ],
-      "evidence": []
+      "evidence": [
+        "Implemented from the decompiled app; awaiting a device report to confirm on hardware."
+      ]
     },
     {
       "id": "edifier-wind-noise",
@@ -4143,14 +4149,17 @@
       "models": [
         "W820NB Plus, W820NB, W820NB Double Gold"
       ],
-      "status": "open",
+      "status": "needs-report",
       "what": "D8 byte 18 bit 4 is a wind-noise flag, but no wind-noise command was found in the capture, in mEDIFIER or in the app's CommandIndex.java.",
       "reported": "docs/edifier/PROTOCOL.md section 5.1, 2026-12-09/10",
       "needs": "A command for it, if one exists; the app's UI label 'Wind reduction' is known.",
       "read": [
-        "Edifier Connect 8.4.28 D8Bean.java and CommandIndex.java"
+        "Edifier Connect 8.4.28 D8Bean.java and CommandIndex.java",
+        "Edifier Connect 8.4.28 decompiled command stack, 2026-12-13"
       ],
-      "evidence": []
+      "evidence": [
+        "Implemented from the decompiled app; awaiting a device report to confirm on hardware."
+      ]
     },
     {
       "id": "edifier-custom-eq-write",
@@ -4190,15 +4199,18 @@
       "models": [
         "W820NB Plus, W820NB, W820NB Double Gold"
       ],
-      "status": "open",
+      "status": "needs-report",
       "what": "Battery percent semantics: a charging flag in the high bit is suspected in the BES doc and unconfirmed here. The capture's D0 reply (0x4D = 77%) shows no charging bit in use.",
       "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
       "needs": "A D0 reply while the headphones charge.",
       "read": [
         "HyperEars BES protocol doc (battery note)",
-        "mEDIFIER capture (D0 reply 0x4D)"
+        "mEDIFIER capture (D0 reply 0x4D)",
+        "Edifier Connect 8.4.28 decompiled command stack, 2026-12-13"
       ],
-      "evidence": []
+      "evidence": [
+        "Implemented from the decompiled app; awaiting a device report to confirm on hardware."
+      ]
     },
     {
       "id": "edifier-firmware-update",
@@ -4285,15 +4297,18 @@
       "models": [
         "W820NB Plus, W820NB, W820NB Double Gold"
       ],
-      "status": "open",
+      "status": "needs-report",
       "what": "EQ preset order for D8 byte 13 types 2-6 (Dance/Blues, Classic/Pop/Rock, +Custom, Surround/Game) comes from the app's decoding and is untested on this family; only type 1 (Classic/Pop/Classical/Rock) is proven by the capture.",
       "reported": "docs/edifier/PROTOCOL.md section 9, 2026-12-09/10",
       "needs": "A device whose D8 byte 13 is 2-6, or a capture of the app offering those presets.",
       "read": [
         "Edifier Connect 8.4.28 CommandParserHelper.java (EQ type decoding)",
-        "mEDIFIER capture (type 1 presets)"
+        "mEDIFIER capture (type 1 presets)",
+        "Edifier Connect 8.4.28 decompiled command stack, 2026-12-13"
       ],
-      "evidence": []
+      "evidence": [
+        "Implemented from the decompiled app; awaiting a device report to confirm on hardware."
+      ]
     }
   ]
 }
