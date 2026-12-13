@@ -15,11 +15,11 @@ Not for the user-facing docs. The research that built this brand lives outside t
 - Do not hard-code a feature set for the Plus (or any model): features come from the D8 flags read at connect.
 - Do not hard-code v1 as the only framing: the session negotiates by trial (v1 → v2 plaintext → v2 XOR).
 - Do not invent a Bluetooth name. The guessed names are flagged as guesses in `data/edifier/commands.json` and in `docs/edifier/PROTOCOL.md` §7.
-- Do not push anything to GitHub without Harley's approval (standing rule for this fork).
+- Do not push anything to GitHub without the maintainer's approval (standing rule for this fork).
 
 ## Open items (all in `data/completeness.json`)
 
-The Plus's framing/encryption, its D8 bytes, the ConneX protocol, battery charging-bit semantics, the firmware-update flow, the 68 empty-query `00` reply, EQ types 2–6 preset order, the long-rename MTU risk, other Edifier products. All need the real W820NB Plus (Harley owns one) or further app research.
+The Plus's framing/encryption, its D8 bytes, the ConneX protocol, battery charging-bit semantics, the firmware-update flow, the 68 empty-query `00` reply, EQ types 2–6 preset order, the long-rename MTU risk, other Edifier products. All need the real W820NB Plus or further app research.
 
 ## Tests
 

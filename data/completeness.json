@@ -4080,7 +4080,7 @@
       "status": "built",
       "what": "The Edifier brand for the W820NB family (Edifier Connect): the legacy serial protocol (v1 framing AA/LEN/CMD + 16-bit checksum 0x2019+sum, v2 BES framing negotiated by trial), the session (EdifierTalk) with the mEDIFIER read sequence, D8-gated rows (noise + ambient volume, game mode, LDAC, EQ presets, prompt volume, shutdown timer, auto power-off, button modes, rename), the brand entry (EdifierSpec, BLE GATT first, SPP fallback), the data tables (commands.json, devices.json, rows.json, vectors.json, research/), the protocol doc and the device page. Not tried on any device.",
       "reported": "research pull request, 2026-12-09/10",
-      "needs": "A first connection to a real W820NB Plus (Harley owns one) to settle the framing version, the encryption and the D8 bytes.",
+      "needs": "A first connection to a real W820NB Plus to settle the framing version, the encryption and the D8 bytes.",
       "read": [
         "Edifier Connect 8.4.28 APK (decompiled with jadx 1.5.2): CommandManager.java, CommandBean.java, ECCommand.java, CommandIndex.java, D8Bean.java, CommandParserHelper.java, BLEManager.java, ProductConstant.java, assets/products_release.json (269 products)",
         "mEDIFIER capture of the W820NB Double Gold (117 frames, 0 checksum failures) and basedevice.cpp"
@@ -4100,7 +4100,7 @@
       "status": "open",
       "what": "The Plus's framing version (v1 legacy or v2 BES) and encryption (plaintext or XOR 0xA5) are unknown: only the real device's advertisement bytes (manufacturer ID 2016, last byte = encryption, second-to-last = version) or a live capture settles them. The session negotiates by trial (v1, then v2 plaintext, then v2 XOR) in the meantime.",
       "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
-      "needs": "A first connection to Harley's W820NB Plus, or a BLE advertisement capture of it.",
+      "needs": "A first connection to a real W820NB Plus, or a BLE advertisement capture of it.",
       "read": [
         "Edifier Connect 8.4.28 BLEManager.java (the negotiation rule)"
       ],
@@ -4115,7 +4115,7 @@
       "status": "open",
       "what": "The Plus's own D8 fingerprint bytes (its feature set: game mode, LDAC, multipoint, EQ type, timer, button modes, rename limit) have never been read. The session gates every row on the D8 flags, so nothing is assumed.",
       "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
-      "needs": "A first connection to Harley's W820NB Plus and its D8 reply.",
+      "needs": "A first connection to a real W820NB Plus and its D8 reply.",
       "read": [
         "Edifier Connect 8.4.28 D8Bean.java (the bitmap is fully decoded)"
       ],

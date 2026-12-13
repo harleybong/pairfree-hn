@@ -232,7 +232,7 @@ Shared across both generations: the SPP UUID, the command codes `D0`/`CC`/`C1`/`
 
 ## 10. Open items (needs the real W820NB Plus)
 
-Harley owns a W820NB Plus; these are settled only by connecting it. Each is also an item in `data/completeness.json`.
+These are settled only by connecting a real W820NB Plus. Each is also an item in `data/completeness.json`.
 
 - **The Plus's framing version and encryption.** blocked: only the real device's advertisement bytes (manufacturer ID 2016, last byte = encryption, second-to-last = version) or a live capture settles it; checked: `BLEManager.java` was read and the negotiation is implemented by trial in the session, but no Plus has ever been connected.
 - **The Plus's own D8 bytes.** blocked: the D8 reply comes only from the device; checked: `D8Bean.java` fully decodes the bitmap (§5.1) and the session gates every row on it, but the Plus's bytes were never read (the capture's D8 reply was masked).
