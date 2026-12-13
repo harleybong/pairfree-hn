@@ -30,7 +30,7 @@ PairFree for Linux is the same program, drawn with GTK 4 and a system-tray icon.
 
 PairFree catalogues the Edifier table: 269 products are catalogued (150 earbuds, 74 headphones, 42 speakers and 3 USB-C products catalogued only); 266 have a Bluetooth control link with a unique search UUID, 237 resolve by a guessed Bluetooth name, 1 (the W820NB Plus, on Windows) has been tried on hardware and the other 265 Bluetooth models await a hardware test.
 
-Edifier support is read from the Edifier Connect app. Only the W820NB Plus has been tried with PairFree on hardware, on Windows.
+Edifier support is read from the Edifier Connect app. Of the 269 catalogued products, 266 are Bluetooth models and 3 are USB-C products catalogued only; only the W820NB Plus has been tried with PairFree on hardware, on Windows, and the other 265 Bluetooth models await a hardware test.
 
 If your model is not marked as tried, a device report from you adds it: see [how to help](https://github.com/Omega-Destroyer/PairFree#help-add-your-model).
 

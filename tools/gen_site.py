@@ -387,6 +387,14 @@ def brand_page(b, models, tried):
         f"Models that have been tried on real earbuds: {tried}." if tried not in ("—", "") else
         "No model of this brand has been tried on real earbuds with PairFree yet; support comes from the brand's own app and reports."
     )
+    # Edifier's catalogue mixes Bluetooth models with USB-C products catalogued only, so its counts are stated plainly.
+    models_line = (
+        "PairFree catalogues the Edifier table: 269 products are catalogued (150 earbuds, 74 headphones, 42 speakers and "
+        "3 USB-C products catalogued only); 266 have a Bluetooth control link with a unique search UUID, 237 resolve by a "
+        "guessed Bluetooth name, 1 (the W820NB Plus, on Windows) has been tried on hardware and the other 265 Bluetooth "
+        "models await a hardware test."
+        if b["slug"] == "edifier" else f"PairFree knows {models} {b['name']} models. {status}"
+    )
     bullets = "\n".join(f"- {x}" for x in b["does"])
     close = (
         f"PairFree does not need {b['app']} to run, but only one app can hold the control connection to the earbuds at a time, "
@@ -431,7 +439,7 @@ Each model shows only the settings it has:
 
 ## {b['name']} models
 
-PairFree knows {models} {b['name']} models. {status}
+{models_line}
 
 {b['notes']}
 
