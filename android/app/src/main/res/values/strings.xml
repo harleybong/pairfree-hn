@@ -2774,4 +2774,17 @@
     <string name="setting_sc_full_transparency">Fully transparent</string>
     <string name="setting_sc_vocal_mode">Vocal mode</string>
     <!-- Brand rows: end of the generated section. -->
+    <string name="app_update_check">Check for updates (version %1$s)</string>
+    <string name="app_update_checking">Checking for updates…</string>
+    <string name="app_update_up_to_date">PairFree is up to date (version %1$s).</string>
+    <string name="app_update_available">Version %1$s is available.</string>
+    <string name="app_update_download_install">Download and install</string>
+    <string name="app_update_downloading">Downloading update…</string>
+    <string name="app_update_downloading_percent">Downloading update… %1$d%%</string>
+    <string name="app_update_check_failed">Could not check for updates. Check your connection and try again.</string>
+    <string name="app_update_download_failed">Could not download the update. Check your connection and try again.</string>
+    <string name="app_update_no_apk">This release has no Android download.</string>
+    <string name="app_update_install_permission">Allow PairFree to install updates, then tap Download and install again.</string>
+    <string name="app_update_allow_installs">Allow installs</string>
+    <string name="app_update_install_failed">Could not open the installer.</string>
 </resources>

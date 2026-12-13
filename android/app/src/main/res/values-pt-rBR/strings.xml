@@ -2743,4 +2743,17 @@
 <string name="setting_hear_guard">Proteção auditiva</string>
 <string name="setting_sc_full_transparency">Totalmente transparente</string>
 <string name="setting_sc_vocal_mode">Modo vocal</string>
+    <string name="app_update_check">Verificar atualizações (versão %1$s)</string>
+    <string name="app_update_checking">Verificando atualizações…</string>
+    <string name="app_update_up_to_date">O PairFree está atualizado (versão %1$s).</string>
+    <string name="app_update_available">A versão %1$s está disponível.</string>
+    <string name="app_update_download_install">Baixar e instalar</string>
+    <string name="app_update_downloading">Baixando atualização…</string>
+    <string name="app_update_downloading_percent">Baixando atualização… %1$d%%</string>
+    <string name="app_update_check_failed">Não foi possível verificar atualizações. Confira sua conexão e tente novamente.</string>
+    <string name="app_update_download_failed">Não foi possível baixar a atualização. Confira sua conexão e tente novamente.</string>
+    <string name="app_update_no_apk">Esta versão não tem download para Android.</string>
+    <string name="app_update_install_permission">Permita que o PairFree instale atualizações e depois toque em Baixar e instalar novamente.</string>
+    <string name="app_update_allow_installs">Permitir instalações</string>
+    <string name="app_update_install_failed">Não foi possível abrir o instalador.</string>
 </resources>
