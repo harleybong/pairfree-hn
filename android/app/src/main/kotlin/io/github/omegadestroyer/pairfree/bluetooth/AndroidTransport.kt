@@ -112,6 +112,7 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
         writeNoResponse = spec.writeNoResponse,
         lengthCharacteristic = spec.lengthCharacteristic?.let { UUID.fromString(it) },
         mtuDelayMs = spec.mtuDelayMs,
+        maxWriteBytes = spec.maxWriteBytes,
     )
 
     override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit): ControlLink =

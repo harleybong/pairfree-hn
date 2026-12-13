@@ -138,7 +138,9 @@ internal class LinuxGatt(
     override suspend fun send(frame: ByteArray): Unit = writeLock.withLock {
         if (state.load() != OPENED) throw IOException("not connected")
         val path = writePath ?: throw IOException("not connected")
-        withContext(Dispatchers.IO) { onBus { writeValue(it, path, frame) } }
+        val limit = spec.maxWriteBytes
+        val pieces = if (limit != null && frame.size > limit) frame.toList().chunked(limit).map { it.toByteArray() } else listOf(frame)
+        withContext(Dispatchers.IO) { onBus { bus -> for (piece in pieces) writeValue(bus, path, piece) } }
         sentBytes.fetchAndAdd(frame.size)
         log?.invoke("send ${frame.hex()}")
     }

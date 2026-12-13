@@ -3318,7 +3318,7 @@ abstract class GenerateBrandTables : DefaultTask() {
     }
 }
 
-/** Writes Edifier's wire constants, commands and the full 269-product catalogue from data/edifier/commands.json. */
+/** Writes Edifier's wire constants, commands and the 269-product catalogue (266 Bluetooth, 3 USB-C catalogued only) from data/edifier/commands.json. */
 abstract class GenerateEdifierTables : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -3382,10 +3382,10 @@ abstract class GenerateEdifierTables : DefaultTask() {
         }
         out.appendLine("    public val ALL: List<EdifierModel> = " + groups.indices.joinToString(" + ") { "group$it()" })
         out.appendLine()
-        out.appendLine("    /** The one product whose Bluetooth name is [name], or null when the name is shared or too generic to decide. */")
+        out.appendLine("    /** The one Bluetooth product whose name is [name], or null when the name is shared, too generic, or a USB-C product with no Bluetooth link. */")
         out.appendLine("    public fun fromName(name: String): EdifierModel? {")
         out.appendLine("        val n = name.trim()")
-        out.appendLine("        val hits = ALL.filter { m -> m.names.any { it.equals(n, ignoreCase = true) } }")
+        out.appendLine("        val hits = ALL.filter { m -> m.transport != listOf(\"usb\") && m.names.any { it.equals(n, ignoreCase = true) } }")
         out.appendLine("        if (hits.size != 1) return null")
         out.appendLine("        val distinctive = n.contains(\"edifier\", ignoreCase = true) || (n.length >= 6 && n.any { it.isDigit() }) || n.count { it == ' ' } >= 1 && n.length >= 8")
         out.appendLine("        return if (distinctive) hits[0] else null")

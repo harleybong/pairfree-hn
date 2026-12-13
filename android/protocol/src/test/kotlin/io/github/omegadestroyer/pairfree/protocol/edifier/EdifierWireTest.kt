@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import io.github.omegadestroyer.pairfree.protocol.Setting
+import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import org.junit.jupiter.api.Test
 
 /** The wire of the Edifier session, against the frames of the mEDIFIER capture (data/edifier/vectors.json). Only the W820NB Plus has been tried on hardware. */
@@ -29,6 +31,10 @@ class EdifierWireTest {
     /** A D8 fingerprint that offers renaming (byte 3 = 1, limit 24) and button modes (byte 16 > 0). */
     private fun fingerprint(): ByteArray = ByteArray(28).also { it[3] = 1; it[16] = 1; it[17] = 0x40; it[18] = 0x04 }
 
+    private fun keys(talk: EdifierTalk): List<String> = talk.groups.flatMap { it.settings }.map { it.key }
+    private fun choice(talk: EdifierTalk, key: String): Setting.Choice? =
+        talk.groups.flatMap { it.settings }.firstOrNull { it.key == key } as? Setting.Choice
+
     /** [EdifierDesired] held in memory, for the re-apply tests. */
     private class Remembered(var name: String?, var buttons: Int?) : EdifierDesired {
         override fun name(): String? = name
@@ -47,6 +53,15 @@ class EdifierWireTest {
         assertEquals(null, EdifierModels.fromName("EDIFIER NeoBuds Pro"))
         assertEquals(118, EdifierModels.fromUuids(listOf("00003300-0000-1000-8000-00805f9b34fb"))?.appId)
         assertEquals(3, EdifierModels.ALL.count { it.transport == listOf("usb") })
+        assertEquals(266, EdifierModels.ALL.count { it.transport != listOf("usb") }, "266 Bluetooth products")
+        assertEquals(265, EdifierModels.ALL.count { it.transport != listOf("usb") && !it.tested }, "265 Bluetooth models await hardware")
+        assertEquals(150, EdifierModels.ALL.count { it.kind == "earbuds" })
+        assertEquals(74, EdifierModels.ALL.count { it.kind == "headphones" })
+        assertEquals(42, EdifierModels.ALL.count { it.kind == "speaker" })
+        // The USB-C products are catalogued only: a guessed name never resolves to one.
+        assertEquals(null, EdifierModels.fromName("EDIFIER H180 Plus (Type C)"))
+        assertEquals(null, EdifierModels.fromName("EDIFIER H230P Type-C"))
+        assertEquals(null, EdifierModels.fromName("EDIFIER P180 USB-C"))
     }
 
     @Test
@@ -207,7 +222,7 @@ class EdifierWireTest {
     @Test
     fun readsSceneHdCodecAndTap() {
         val talk = EdifierTalk(null)
-        val d8 = ByteArray(28).also { it[17] = 0x48; it[22] = 0x01 }
+        val d8 = ByteArray(28).also { it[17] = 0x48; it[18] = 0x02; it[22] = 0x01 }
         talk.feed(reply(0xD8, d8))
         talk.feed(reply(0x08, byteArrayOf(1, 7)))
         talk.feed(reply(0x91, byteArrayOf(2, 1)))
@@ -227,5 +242,147 @@ class EdifierWireTest {
         assertEquals(1, first.count { it.command == 0xCA }, "one rename write")
         talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
         assertTrue(talk.takeOutbox().none { it.command == 0xCA }, "a second report does not re-apply it")
+    }
+    @Test
+    fun sceneSupportIndexOneIsMusicAndGameOnly() {
+        val talk = EdifierTalk(null)
+        talk.feed(reply(0xD8, ByteArray(28).also { it[17] = 0x40 }))
+        talk.feed(reply(0x08, byteArrayOf(0, 1)))
+        assertEquals(listOf("music", "game"), choice(talk, "edifier_scene")?.options)
+        assertEquals(null, talk.change(SettingChange.Choice("edifier_scene", "spatial_audio")))
+    }
+
+    @Test
+    fun sceneEchoDoesNotOverwriteTheSupportIndex() {
+        val talk = EdifierTalk(null)
+        talk.feed(reply(0xD8, ByteArray(28).also { it[17] = 0x40 }))
+        talk.feed(reply(0x08, byteArrayOf(0, 7, 0)))
+        assertEquals("classic", choice(talk, "edifier_scene_menu")?.value)
+        // The 09 echo is [scene, menu]: game with the classic menu, still supportIndex 7.
+        talk.feed(reply(0x09, byteArrayOf(1, 0)))
+        assertEquals("game", choice(talk, "edifier_scene")?.value)
+        assertEquals(listOf("music", "game", "sports", "vocal", "theatre"), choice(talk, "edifier_scene")?.options)
+        assertFalse("edifier_scene_menu" in keys(talk), "no menu under Game")
+        val back = talk.change(SettingChange.Choice("edifier_scene", "music"))
+        assertArrayEquals(byteArrayOf(0, 0), back?.first()?.payload, "the menu byte is preserved")
+    }
+
+    @Test
+    fun sceneMenusWriteWithReadback() {
+        val talk = EdifierTalk(null)
+        talk.feed(reply(0xD8, ByteArray(28).also { it[17] = 0x40 }))
+        talk.feed(reply(0x08, byteArrayOf(0, 11, 0)))
+        val bass = talk.change(SettingChange.Choice("edifier_scene_menu", "bass_boost"))
+        assertEquals(0x09, bass?.first()?.command)
+        assertArrayEquals(byteArrayOf(0, 1), bass?.first()?.payload)
+        assertEquals(0x08, bass?.get(1)?.command, "the menu write is read back")
+
+        val spatial = EdifierTalk(null)
+        spatial.feed(reply(0xD8, ByteArray(28).also { it[17] = 0x40 }))
+        spatial.feed(reply(0x08, byteArrayOf(2, 9, 1)))
+        assertEquals("head_tracking_follow", choice(spatial, "edifier_scene_menu")?.value)
+        val lock = spatial.change(SettingChange.Choice("edifier_scene_menu", "head_tracking_lock"))
+        assertArrayEquals(byteArrayOf(2, 0), lock?.first()?.payload)
+    }
+
+    @Test
+    fun sceneMenu1StaysReadOnlyAndPreserved() {
+        val talk = EdifierTalk(null)
+        talk.feed(reply(0xD8, ByteArray(28).also { it[17] = 0x40 }))
+        talk.feed(reply(0x08, byteArrayOf(0, 10, 3, 4)))
+        assertFalse("edifier_scene_menu" in keys(talk), "MENU1 is not offered")
+        val game = talk.change(SettingChange.Choice("edifier_scene", "game"))
+        assertArrayEquals(byteArrayOf(1, 3, 4), game?.first()?.payload, "the MENU1 bytes are preserved")
+        assertTrue(talk.allowed(game!!.first()))
+    }
+
+    @Test
+    fun hdCodecIsReadOnlyWhenLdacAlsoExists() {
+        val talk = EdifierTalk(null)
+        // LHDC and LDAC both present: payload[1] may be the LDAC value, so no HD row and no write.
+        talk.feed(reply(0xD8, ByteArray(28).also { it[18] = 0x06; it[22] = 0x01 }))
+        talk.feed(reply(0x91, byteArrayOf(2, 1)))
+        assertFalse("edifier_hd_codec" in keys(talk))
+        assertEquals(null, talk.change(SettingChange.Choice("edifier_hd_codec", "500k")))
+        assertFalse(talk.allowed(EdifierMessage(0x92, byteArrayOf(2, 2))), "the HD write stays closed")
+    }
+
+    @Test
+    fun renameLimitCountsUtf8Bytes() {
+        val talk = EdifierTalk(EdifierModels.fromName("EDIFIER W820NB Plus"))
+        talk.feed(reply(0xD8, fingerprint()))
+        talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
+        val fits = "é".repeat(12)
+        val tooLong = "é".repeat(13)
+        assertEquals(24, fits.encodeToByteArray().size)
+        assertNotNull(talk.change(SettingChange.Choice("edifier_rename", fits)), "24 UTF-8 bytes fit the limit")
+        assertEquals(null, talk.change(SettingChange.Choice("edifier_rename", tooLong)), "26 UTF-8 bytes do not, though 13 characters would")
+        assertFalse(talk.allowed(EdifierMessage(0xCA, tooLong.encodeToByteArray())))
+    }
+
+    @Test
+    fun ancPatchAppliesBySearchUuid() {
+        val talk = EdifierTalk(EdifierModels.fromUuids(listOf("0000cb00-0000-1000-8000-00805f9b34fb")))
+        talk.feed(reply(0xD8, ByteArray(28).also { it[0] = 0x01 }))
+        talk.feed(reply(0xCC, byteArrayOf(5)))
+        assertEquals("off", choice(talk, "edifier_anc")?.value, "ancIndex 26 value 5 is off")
+        assertTrue(choice(talk, "edifier_anc")?.options?.contains("anc_high") == true)
+    }
+
+    @Test
+    fun speakerGatesHideEarbudRows() {
+        val talk = EdifierTalk(EdifierModels.fromUuids(listOf("00008e00-0000-1000-8000-00805f9b34fb")))
+        val d8 = ByteArray(28).also { it[13] = 12; it[17] = 0x4D; it[18] = 0x10 }
+        talk.feed(reply(0xD8, d8))
+        talk.feed(reply(0x08, byteArrayOf(0, 1)))
+        talk.feed(reply(0xF7, byteArrayOf(1)))
+        talk.feed(reply(0xFB, byteArrayOf(1, 1)))
+        talk.feed(reply(0xFD, byteArrayOf(1, 9)))
+        talk.feed(reply(0x5C, byteArrayOf(1)))
+        talk.feed(reply(0xD5, byteArrayOf(3)))
+        val shown = keys(talk)
+        for (key in listOf("edifier_scene", "edifier_led", "edifier_tap_sensitivity", "edifier_wind_noise")) {
+            assertFalse(key in shown, "$key is not a speaker row")
+        }
+        assertEquals(listOf("music", "game", "movie"), choice(talk, "edifier_eq_preset")?.options, "the DIY preset is omitted on the M25")
+        assertEquals("custom", choice(talk, "edifier_eq_preset")?.value, "the held DIY preset still shows as the value")
+    }
+
+    @Test
+    fun s3000BatteryIsHiddenAndAtomLaceBatteryRounds() {
+        val speaker = EdifierTalk(EdifierModels.fromUuids(listOf("00006c00-0000-1000-8000-00805f9b34fb")))
+        speaker.feed(reply(0xD0, byteArrayOf(80)))
+        assertEquals(null, speaker.state.batteryLeft)
+
+        val lace = EdifierTalk(EdifierModels.fromUuids(listOf("00004e01-0000-1000-8000-00805f9b34fb")))
+        lace.feed(reply(0xD0, byteArrayOf(77)))
+        lace.feed(reply(0xC6, byteArrayOf(1, 0, 0)))
+        assertEquals(80, lace.state.batteryLeft, "firmware 1.0.0 rounds to the nearest ten")
+    }
+
+    @Test
+    fun timerReadsBigEndianSecondsAndWritesMinutes() {
+        val talk = EdifierTalk(null)
+        talk.feed(reply(0xD8, ByteArray(28).also { it[9] = 2 }))
+        talk.feed(reply(0xD3, byteArrayOf(0x07, 0x08)))
+        assertEquals("30", choice(talk, "edifier_timer")?.value, "1800 seconds read as 30 minutes")
+        assertEquals(listOf("off", "5", "15", "30", "60", "180"), choice(talk, "edifier_timer")?.options)
+        val write = talk.change(SettingChange.Choice("edifier_timer", "15"))
+        assertEquals(0xD1, write?.first()?.command)
+        assertArrayEquals(byteArrayOf(0, 15), write?.first()?.payload, "the write stays big-endian minutes")
+
+        val first = EdifierTalk(null)
+        first.feed(reply(0xD8, ByteArray(28).also { it[9] = 1 }))
+        first.feed(reply(0xD3, byteArrayOf(0, 10)))
+        assertEquals(listOf("off", "10", "20", "30", "60", "90"), choice(first, "edifier_timer")?.options)
+    }
+
+    @Test
+    fun phoneAudioDecodingIsOnlyARead() {
+        val talk = EdifierTalk(null)
+        assertTrue(talk.start().any { it.command == 104 }, "the diagnostic query is in the opening reads")
+        assertTrue(talk.allowed(EdifierMessage(104, byteArrayOf())))
+        assertFalse(talk.allowed(EdifierMessage(0x44, byteArrayOf(0))), "the custom EQ write is never sent")
+        assertFalse(talk.allowed(EdifierMessage(0x43, byteArrayOf())), "the custom EQ query is not sent either")
     }
 }

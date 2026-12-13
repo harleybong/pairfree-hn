@@ -56,6 +56,8 @@ class GattLink(
     private val lengthCharacteristic: UUID? = null,
     /** How long to wait after the link comes up before asking for the MTU. */
     private val mtuDelayMs: Long = 0,
+    /** The most bytes one write may hold ([io.github.omegadestroyer.pairfree.brands.GattSpec.maxWriteBytes]). */
+    private val maxWriteBytes: Int? = null,
 ) : GattChannel {
     /** The characteristic Sennheiser's pairing steps are written to, and the encrypted one whose read provokes the bond. */
     class Pairing(val characteristic: UUID, val encrypted: UUID)
@@ -471,8 +473,9 @@ class GattLink(
     override suspend fun send(frame: ByteArray): Unit = writeLock.withLock {
         val g = gatt ?: throw IOException("not connected")
         val w = write ?: throw IOException("not connected")
-        // With a length characteristic a frame goes out in pieces of that length, one write at a time and in order (Sony's app).
-        val pieces = if (lengthCharacteristic != null && frame.size > chunk) frame.toList().chunked(chunk).map { it.toByteArray() } else listOf(frame)
+        // With a length characteristic or a write ceiling a frame goes out in pieces, one write at a time and in order.
+        val limit = maxWriteBytes ?: if (lengthCharacteristic != null) chunk else null
+        val pieces = if (limit != null && frame.size > limit) frame.toList().chunked(limit).map { it.toByteArray() } else listOf(frame)
         for (piece in pieces) {
             while (written.tryReceive().isSuccess) Unit
             if (!writeWithResponse(g, w, piece)) throw IOException("write refused")

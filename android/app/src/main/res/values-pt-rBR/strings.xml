@@ -2735,6 +2735,9 @@
     <string name="row_edifier_ctl_photo">Foto</string>
     <string name="row_edifier_ctl_mode_switch">Alternar modo</string>
     <string name="row_edifier_scene">Cena</string>
+    <string name="row_edifier_scene_menu">Menu da cena</string>
+    <string name="row_edifier_scene_head_tracking_lock">Rastreamento de cabeça desligado</string>
+    <string name="row_edifier_scene_head_tracking_follow">Rastreamento de cabeça ligado</string>
     <string name="row_edifier_hd_codec">Codec HD</string>
     <string name="row_edifier_tap_sensitivity">Sensibilidade ao toque</string>
     <string name="row_edifier_hd_codec_body">Mudar a configuração do codec HD pode reconectar os fones. Continuar?</string>

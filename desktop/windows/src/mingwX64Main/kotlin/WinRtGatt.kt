@@ -280,7 +280,9 @@ internal class WinRtGattChannel(private val address: String, private val spec: G
 
     override suspend fun send(frame: ByteArray): Unit = writeLock.withLock {
         val w = write ?: throw IOException("not connected")
-        if (!w.write(frame, true)) throw IOException("write failed")
+        val limit = spec.maxWriteBytes
+        val pieces = if (limit != null && frame.size > limit) frame.toList().chunked(limit).map { it.toByteArray() } else listOf(frame)
+        for (piece in pieces) if (!w.write(piece, true)) throw IOException("write failed")
         log("send " + frame.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') })
     }
 

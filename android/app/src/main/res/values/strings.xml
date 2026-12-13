@@ -2783,6 +2783,9 @@
     <string name="row_edifier_scene_fm">FM</string>
     <string name="row_edifier_scene_game">Game</string>
     <string name="row_edifier_scene_game_off">Game mode off</string>
+    <string name="row_edifier_scene_head_tracking_follow">Head tracking on</string>
+    <string name="row_edifier_scene_head_tracking_lock">Head tracking off</string>
+    <string name="row_edifier_scene_menu">Scene menu</string>
     <string name="row_edifier_scene_movie">Movie</string>
     <string name="row_edifier_scene_music">Music</string>
     <string name="row_edifier_scene_spatial_audio">Spatial audio</string>

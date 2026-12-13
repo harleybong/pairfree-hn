@@ -17,9 +17,9 @@ import io.github.omegadestroyer.pairfree.protocol.widget.NoiseChoice
 import kotlinx.io.IOException
 
 /**
- * Edifier (Edifier Connect), written from the research in docs/edifier/. The whole app catalogue is recognised by search or service
- * UUID and by model name, and, as a fallback, by the brand word, so an unlisted product still gets what its D8 fingerprint offers.
- * Only the W820NB Plus has been tried on hardware.
+ * Edifier (Edifier Connect), written from the research in docs/edifier/. The 266 Bluetooth products of the app catalogue are
+ * recognised by search or service UUID and by model name, and, as a fallback, by the brand word, so an unlisted product still
+ * gets what its D8 fingerprint offers. The 3 USB-C products are catalogued only. Only the W820NB Plus has been tried on hardware.
  */
 object EdifierSpec : BrandSpec(Brand.EDIFIER) {
     override val officialApp = "Edifier Connect"
@@ -33,12 +33,15 @@ object EdifierSpec : BrandSpec(Brand.EDIFIER) {
     override val mayHaveNoise: Boolean get() = true
     override fun noiseOffline(device: Paired): List<NoiseChoice>? = null
 
-    private fun product(device: Paired): EdifierModel? = EdifierModels.ALL.firstOrNull { it.name == device.model } ?: EdifierModels.fromName(device.name)
+    private fun product(device: Paired): EdifierModel? =
+        (EdifierModels.ALL.firstOrNull { it.name == device.model } ?: EdifierModels.fromName(device.name))?.takeIf { it.transport != listOf("usb") }
 
     override fun paired(address: String, name: String, uuids: List<String>): Paired? {
         val known = EdifierModels.fromUuids(uuids) ?: EdifierModels.fromName(name)
         if (known == null && !name.contains("Edifier", ignoreCase = true)) return null
         if (known != null && known.transport == listOf("usb")) return null
+        // A USB-C product's name never pairs over Bluetooth, brand-word fallback included.
+        if (EdifierModels.ALL.any { it.transport == listOf("usb") && it.names.any { n -> n.equals(name.trim(), ignoreCase = true) } }) return null
         val spp = known?.sppUuid?.takeIf { it.isNotEmpty() } ?: EdifierServices.SPP_UUID
         return Paired(address, name, brand, spp, known?.name)
     }
@@ -56,7 +59,8 @@ object EdifierSpec : BrandSpec(Brand.EDIFIER) {
 
     /**
      * BLE GATT first (as mEDIFIER does on Android), on the model's own command service and characteristics, then the classic serial
-     * channel as a fallback where the product table lists one. The MTU asked for (64) covers the longest frame, a 35-character rename.
+     * channel as a fallback where the product table lists one. Writes go out in 20-byte pieces, as the app chunks them, so a
+     * long rename fits whatever MTU was agreed; the MTU asked for (64) covers the longest reply.
      */
     override suspend fun open(env: OpenEnv, device: Paired, driver: BrandDriver): ControlLink {
         val product = product(device)
@@ -67,7 +71,7 @@ object EdifierSpec : BrandSpec(Brand.EDIFIER) {
                 product?.readUuid?.takeIf { it.isNotEmpty() } ?: EdifierServices.NOTIFY_UUID,
                 product?.writeUuid?.takeIf { it.isNotEmpty() } ?: EdifierServices.WRITE_UUID,
                 64,
-            ))
+            ), maxWriteBytes = 20)
             suspend fun openGatt(target: LeTarget): ControlLink? = try {
                 env.hold(env.transport.gatt(target, spec, env.linkLog)).apply { connect() }
             } catch (e: IOException) {

@@ -73,6 +73,8 @@ class GattSpec(
     val lengthCharacteristic: String? = null,
     /** Wait this long after the link comes up before asking for the MTU (Sony's app sleeps 1 s, then 50 ms). */
     val mtuDelayMs: Long = 0,
+    /** A frame longer than this goes out in pieces of at most this many bytes, one write at a time (Edifier's app chunks to 20). */
+    val maxWriteBytes: Int? = null,
 )
 
 /** A GATT command channel, where each notification is one frame. */

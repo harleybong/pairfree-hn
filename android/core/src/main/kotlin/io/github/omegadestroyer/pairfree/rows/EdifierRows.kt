@@ -36,6 +36,7 @@ object EdifierRows {
             "edifier_prompt_volume" to "prompt_volume",
             "edifier_rename" to "row_edifier_rename",
             "edifier_scene" to "row_edifier_scene",
+            "edifier_scene_menu" to "row_edifier_scene_menu",
             "edifier_tap_sensitivity" to "row_edifier_tap_sensitivity",
             "edifier_timer" to "row_edifier_timer",
             "edifier_wind_noise" to "setting_wind_reduction",
@@ -148,6 +149,12 @@ object EdifierRows {
                 "theatre" to listOf("row_edifier_scene_theatre"),
                 "vocal" to listOf("row_edifier_scene_vocal"),
             ),
+            "t_edifier_scene_menu" to mapOf(
+                "bass_boost" to listOf("row_edifier_eq_bass_boost"),
+                "classic" to listOf("row_edifier_eq_classic"),
+                "head_tracking_follow" to listOf("row_edifier_scene_head_tracking_follow"),
+                "head_tracking_lock" to listOf("row_edifier_scene_head_tracking_lock"),
+            ),
             "t_edifier_timer" to mapOf(
                 "#" to listOf("jb_fixed_min({o})"),
                 "off" to listOf("action_off"),
@@ -176,6 +183,7 @@ object EdifierRows {
             "edifier_ldac" to "t_edifier_ldac",
             "edifier_lhdc" to "t_edifier_lhdc",
             "edifier_scene" to "t_edifier_scene",
+            "edifier_scene_menu" to "t_edifier_scene_menu",
             "edifier_timer" to "t_edifier_timer",
         ),
         levels = mapOf(
