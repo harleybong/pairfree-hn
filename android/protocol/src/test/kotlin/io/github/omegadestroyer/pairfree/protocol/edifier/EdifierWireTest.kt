@@ -182,7 +182,7 @@ class EdifierWireTest {
 
     @Test
     fun doesNotReapplyWithoutRememberedValues() {
-        val talk = EdifierTalk(null)
+        val talk = EdifierTalk(EdifierModels.fromName("EDIFIER W820NB Plus"), Remembered(null, null))
         talk.feed(reply(0xD8, fingerprint()))
         talk.feed(reply(0xC9, "EDIFIER W820NB Plus".encodeToByteArray()))
         talk.feed(reply(0xF0, byteArrayOf(0x0A, 0x00)))
