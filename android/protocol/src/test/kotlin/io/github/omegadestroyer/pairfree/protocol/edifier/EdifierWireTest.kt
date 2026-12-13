@@ -198,6 +198,27 @@ class EdifierWireTest {
     }
 
     @Test
+    fun controlTableHoldsOnlySimpleGestures() {
+        assertEquals(2, EdifierControl.groups(2).size)
+        assertTrue(EdifierControl.groups(17).isEmpty(), "a multi-select bitmask gesture stays unbuilt")
+        assertTrue(EdifierControl.groups(11).isEmpty(), "an external-data gesture stays unbuilt")
+    }
+
+    @Test
+    fun readsSceneHdCodecAndTap() {
+        val talk = EdifierTalk(null)
+        val d8 = ByteArray(28).also { it[17] = 0x48; it[22] = 0x01 }
+        talk.feed(reply(0xD8, d8))
+        talk.feed(reply(0x08, byteArrayOf(1, 7)))
+        talk.feed(reply(0x91, byteArrayOf(2, 1)))
+        talk.feed(reply(0xFD, byteArrayOf(2, 9)))
+        val keys = talk.groups.flatMap { it.settings }.map { it.key }
+        assertTrue("edifier_scene" in keys, "the scene choice is offered")
+        assertTrue("edifier_hd_codec" in keys, "the HD codec choice is offered")
+        assertTrue("edifier_tap_sensitivity" in keys, "the tap level is offered")
+    }
+
+    @Test
     fun reappliesTheNameAtMostOnce() {
         val talk = EdifierTalk(EdifierModels.fromName("EDIFIER W820NB Plus"), Remembered("My Plus", null))
         talk.feed(reply(0xD8, fingerprint()))

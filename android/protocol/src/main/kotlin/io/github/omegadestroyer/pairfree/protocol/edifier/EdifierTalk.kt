@@ -184,6 +184,15 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     private var led: Boolean? = null
     private var promptKey: Boolean? = null
     private var windNoise: Boolean? = null
+    private var sceneIndex: Int? = null
+    private var sceneValue: Int? = null
+    private var sceneMenu: Int? = null
+    private var hdIndex: Int? = null
+    private var hdValue: Int? = null
+    private var hdValue2: Int? = null
+    private var tapIndex: Int? = null
+    private var tapValue: Int? = null
+    private var tapSport: Int? = null
     private var firmware: String? = null
     private var deviceName: String? = null
     private var fingerprint: ByteArray? = null
@@ -240,6 +249,8 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         read(EdifierCommands.LED),
         read(EdifierCommands.PROMPT_KEY),
         read(EdifierCommands.WIND_NOISE),
+        read(EdifierCommands.HD_CODEC),
+        read(EdifierCommands.TAP_SENSITIVITY),
     )
 
     override fun poll(): List<EdifierMessage> =
@@ -312,6 +323,8 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         cmd(EdifierCommands.LED).set -> cmd(EdifierCommands.LED).get
         cmd(EdifierCommands.PROMPT_KEY).set -> cmd(EdifierCommands.PROMPT_KEY).get
         cmd(EdifierCommands.WIND_NOISE).set -> cmd(EdifierCommands.WIND_NOISE).get
+        cmd(EdifierCommands.HD_CODEC).set -> cmd(EdifierCommands.HD_CODEC).get
+        cmd(EdifierCommands.TAP_SENSITIVITY).set -> cmd(EdifierCommands.TAP_SENSITIVITY).get
         else -> command
     }
 
@@ -355,10 +368,10 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
                 if (v2 && payload.size >= 2) {
                     ancIndex = payload[0].u8()
                     noiseMode = payload[1].u8()
-                    if (payload.size >= 3) ambientLevel = payload[2].u8() - 6
+                    if (payload.size >= 3) ambientLevel = payload[2].u8()
                 } else {
                     noiseMode = payload[0].u8()
-                    if (payload.size >= 2) ambientLevel = payload[1].u8() - 6
+                    if (payload.size >= 2) ambientLevel = payload[1].u8()
                 }
                 publishShared()
             }
@@ -368,11 +381,14 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
             }
             cmd(EdifierCommands.EQ_PRESET).get ->
                 if (payload.isNotEmpty() && payload[0].u8() in 0..15) eqPreset = payload[0].u8()
-            cmd(EdifierCommands.GAME_MODE).get ->
-                if (payload.size == 1 && payload[0].u8() in 0..1) {
-                    gameMode = payload[0].u8() == 1
-                    publishShared()
-                }
+            cmd(EdifierCommands.GAME_MODE).get -> if (payload.isNotEmpty()) {
+                sceneValue = payload[0].u8()
+                if (payload.size >= 2) sceneIndex = payload[1].u8()
+                sceneMenu = if (payload.size >= 3) payload[2].u8() else null
+                gameMode = scenePairs.firstOrNull { it.first == sceneValue }?.second == "game" ||
+                    (sceneIndex == null && sceneValue == 1)
+                publishShared()
+            }
             cmd(EdifierCommands.LDAC).get ->
                 if (payload.size == 1 && payload[0].u8() in 0..2) ldac = payload[0].u8()
             cmd(EdifierCommands.PROMPT_VOLUME).get ->
@@ -410,6 +426,22 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
                 if (payload.size == 1 && payload[0].u8() in 0..1) promptKey = payload[0].u8() == 1
             cmd(EdifierCommands.WIND_NOISE).get ->
                 if (payload.size == 1 && payload[0].u8() in 0..1) windNoise = payload[0].u8() == 1
+            cmd(EdifierCommands.HD_CODEC).get -> if (payload.size >= 2) {
+                hdIndex = payload[0].u8()
+                hdValue = payload[1].u8()
+                hdValue2 = if (payload.size >= 3) payload[2].u8() else null
+            }
+            cmd(EdifierCommands.TAP_SENSITIVITY).get -> if (payload.isNotEmpty()) {
+                if (payload.size == 1) {
+                    tapIndex = null
+                    tapValue = payload[0].u8()
+                    tapSport = null
+                } else {
+                    tapIndex = payload[0].u8()
+                    tapValue = payload[1].u8()
+                    tapSport = if (payload.size >= 3) payload[2].u8() else null
+                }
+            }
             // The MAC (C8) and custom-EQ (68) replies are kept in `replies` for the device report; they need no row.
             // The D1/D2/CA/06/D6 replies are bare acknowledgements; their read-backs carry the value.
             else -> Unit
@@ -420,7 +452,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
      * Re-applies the name and button modes PairFree remembers for this device, once per connect, when the earbuds
      * report something else: they forget both on power-off, and the official app never re-applies them. Only when
      * different: renaming may reboot the earbuds, so the same name must never go out twice. The fingerprint must
-     * have arrived first (it gates both), and a write that never goes out is not retried this connect — the next
+     * have arrived first (it gates both), and a write that never goes out is not retried this connect: the next
      * one tries again. Called when the fingerprint, the name, or the button modes arrive, so an out-of-order reply
      * still triggers it once all three are known.
      */
@@ -474,6 +506,8 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     private val hasWear: Boolean get() = (d8(17) ?: 0) and 0x04 != 0
     private val hasLed: Boolean get() = (d8(17) ?: 0) and 0x01 != 0
     private val hasPromptKey: Boolean get() = (d8(17) ?: 0) and 0x02 != 0
+    private val hasHdCodec: Boolean get() = (d8(22) ?: 0) and 0x01 != 0
+    private val hasTap: Boolean get() = (d8(17) ?: 0) and 0x08 != 0
     private val hasAutoPowerOff: Boolean get() = (d8(8) ?: 0) > 0
     private val timerMaxMinutes: Int? get() = d8(9)?.takeIf { it > 0 }
     private val eqType: Int get() = d8(13) ?: 0
@@ -547,20 +581,66 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     private val eqPresetName: String? get() = eqPresetPairs.firstOrNull { it.first == eqPreset }?.second
 
     /** The noise options the ancIndex offers, as wire value to category (getANCBean in the app; 4, 30, 36 and 43 have none). */
-    private val ancPairs: List<Pair<Int, String>> get() = ANC_TABLE[ancIndex ?: (d8(0) ?: 0) and 0x0F] ?: LEGACY_ANC
+    /** The ancIndex in force: the app patches TWS1 Pro 2 and WH950NB to 26 whatever they report. */
+    private val effectiveAncIndex: Int get() =
+        if (model?.name == "TWS1 Pro 2" || model?.name == "WH950NB") 26 else ancIndex ?: (d8(0) ?: 0) and 0x0F
+    private val ancPairs: List<Pair<Int, String>> get() = ANC_TABLE[effectiveAncIndex] ?: LEGACY_ANC
+    /** The gain slider range for the current category, as display level to raw gain offset; discrete sliders carry the raw value. */
+    private val ancSlider: IntRange? get() = when {
+        ancCategory == "ambient" && ancIndex == null -> -3..3
+        ancCategory == "ambient" && effectiveAncIndex == 19 -> 1..3
+        ancCategory == "ambient" && effectiveAncIndex in listOf(29, 41) -> 1..4
+        ancCategory == "ambient" && effectiveAncIndex !in listOf(1, 2, 8, 10, 33, 34, 35, 40, 44) -> -3..3
+        ancCategory == "voice" && effectiveAncIndex in listOf(8, 14) -> -3..3
+        else -> null
+    }
+    private val ancLevel: Int? get() = ambientLevel?.let { raw ->
+        val range = ancSlider ?: return@let null
+        if (range.first >= 0) raw else raw - 6
+    }
     private val ancCategory: String? get() = if (hasAnc) ancPairs.firstOrNull { it.first == noiseMode }?.second else null
     private val ancOptions: List<String> get() = ancPairs.map { it.second }.distinct()
 
     private fun ancWrite(value: Int): EdifierMessage {
-        val ambient = ancPairs.firstOrNull { it.first == value }?.second == "ambient"
-        val gain = (ambientLevel ?: 0) + 6
+        val category = ancPairs.firstOrNull { it.first == value }?.second
+        val slider = (category == "ambient" && (ancIndex == null || effectiveAncIndex !in listOf(1, 2, 8, 10, 33, 34, 35, 40, 44))) ||
+            (category == "voice" && effectiveAncIndex in listOf(8, 14))
+        val gain = ambientLevel ?: if (effectiveAncIndex in listOf(19, 29, 41)) 2 else 6
         return if (framing == EdifierFraming.V2) {
-            val index = ancIndex ?: (d8(0) ?: 0) and 0x0F
-            if (ambient) write(EdifierCommands.NOISE_MODE, index, value, gain) else write(EdifierCommands.NOISE_MODE, index, value)
+            if (slider) write(EdifierCommands.NOISE_MODE, effectiveAncIndex, value, gain)
+            else write(EdifierCommands.NOISE_MODE, effectiveAncIndex, value)
         } else {
-            if (ambient) write(EdifierCommands.NOISE_MODE, value, gain) else write(EdifierCommands.NOISE_MODE, value)
+            if (slider) write(EdifierCommands.NOISE_MODE, value, gain) else write(EdifierCommands.NOISE_MODE, value)
         }
     }
+
+    /** The scene options the supportIndex offers, as wire value to row option (getSceneModeBean in the app). */
+    private val scenePairs: List<Pair<Int, String>> get() = when (sceneIndex) {
+        0 -> listOf(0 to "game_off", 1 to "game")
+        1, 9, 10 -> listOf(0 to "music", 1 to "game", 2 to "spatial_audio")
+        2 -> listOf(0 to "music", 1 to "game", 2 to "theatre")
+        3 -> listOf(0 to "music", 1 to "game", 2 to "spatial_audio")
+        4, 8 -> listOf(0 to "music", 1 to "spatial_sound")
+        5 -> listOf(0 to "bluetooth", 1 to "fm")
+        6, 12 -> listOf(0 to "music", 1 to "game", 2 to "spatial_sound")
+        7 -> listOf(0 to "music", 1 to "game", 2 to "sports", 3 to "vocal", 4 to "theatre")
+        11 -> listOf(0 to "music", 1 to "game", 2 to "sports", 3 to "vocal", 4 to "spatial_sound")
+        13 -> listOf(0 to "music", 1 to "game", 2 to "movie")
+        else -> emptyList()
+    }
+    private val sceneName: String? get() = scenePairs.firstOrNull { it.first == sceneValue }?.second
+
+    /** The HD codec options the index offers; only the LHDC indexes are decompiled, the LDAC ones stay read-only. */
+    private val hdPairs: List<Pair<Int, String>> get() = when (hdIndex) {
+        1, 5, 6, 7 -> listOf(0 to "off", 1 to "48k", 2 to "96k", 3 to "192k")
+        2 -> listOf(0 to "off", 1 to "400k", 2 to "500k", 3 to "900k")
+        3 -> listOf(0 to "off", 1 to "44_1_48k", 2 to "96k")
+        10 -> listOf(0 to "off", 1 to "48k", 2 to "96k")
+        11, 13 -> listOf(0 to "off", 1 to "44_1_48k", 2 to "96k", 3 to "192k")
+        else -> emptyList()
+    }
+    private val hdName: String? get() = hdPairs.firstOrNull { it.first == hdValue }?.second
+    private val tapMax: Int get() = if (tapIndex == 2) 15 else 31
 
     private val ldacOptions: List<String> get() = listOf("off", "48", "96")
     private val lhdcOptions: List<String> get() = listOf("off", "400", "560", "900")
@@ -570,14 +650,18 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     override val groups: List<SettingGroup> get() = buildList {
         val noise = mutableListOf<Setting>()
         if (ancCategory != null) noise.add(Setting.Choice("edifier_anc", ancCategory, ancOptions))
-        if (ancCategory == "ambient" && ambientLevel != null) {
-            noise.add(Setting.Level("edifier_ambient_level", ambientLevel!!, -3, 3))
+        val slider = ancSlider
+        val level = ancLevel
+        if (slider != null && level != null && level in slider) {
+            noise.add(Setting.Level("edifier_ambient_level", level, slider.first, slider.last))
         }
         if (noise.isNotEmpty()) add(SettingGroup("noise", SettingTab.HOME, noise))
         val sound = mutableListOf<Setting>()
         if (eqPreset != null && eqType > 0) sound.add(Setting.Choice("edifier_eq_preset", eqPresetName, eqPresetOptions))
         if (ldac != null && hasLdac) sound.add(Setting.Choice("edifier_ldac", ldacOptions[ldac!!], ldacOptions))
         if (lhdc != null && hasLhdc) sound.add(Setting.Choice("edifier_lhdc", lhdcOptions[lhdc!!], lhdcOptions))
+        if (sceneName != null && hasGameMode) sound.add(Setting.Choice("edifier_scene", sceneName, scenePairs.map { it.second }))
+        if (hdName != null && hasHdCodec) sound.add(Setting.Choice("edifier_hd_codec", hdName, hdPairs.map { it.second }))
         if (sound.isNotEmpty()) add(SettingGroup("sound_effects", SettingTab.SOUND, sound))
         val device = mutableListOf<Setting>()
         if (promptVolume != null && hasPromptVolume) device.add(Setting.Level("edifier_prompt_volume", promptVolume!!, 0, 15))
@@ -589,6 +673,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         if (led != null && hasLed) device.add(Setting.Toggle("edifier_led", led!!))
         if (promptKey != null && hasPromptKey) device.add(Setting.Toggle("edifier_prompt_key", promptKey!!))
         if (windNoise != null) device.add(Setting.Toggle("edifier_wind_noise", windNoise!!))
+        if (tapValue != null && hasTap && tapValue!! in 0..tapMax) device.add(Setting.Level("edifier_tap_sensitivity", tapValue!!, 0, tapMax))
         if (device.isNotEmpty()) add(SettingGroup("connection", SettingTab.DEVICE, device))
         if (model?.name?.startsWith("W820NB") != true) {
             val controls = EdifierControl.groups(d8(16) ?: 0).mapNotNull { group ->
@@ -609,7 +694,12 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
 
     override fun set(command: Command, value: Int): List<EdifierMessage>? {
         if (command == Command.GAME_MODE && gameMode != null && hasGameMode && value in 0..1) {
-            return listOf(write(EdifierCommands.GAME_MODE, value), read(EdifierCommands.GAME_MODE))
+            val pair = if (value == 1) scenePairs.firstOrNull { it.second == "game" }
+                else scenePairs.firstOrNull { it.second == "music" || it.second == "game_off" }
+            val target = pair?.first ?: value
+            val write = if (sceneMenu != null) write(EdifierCommands.GAME_MODE, target, sceneMenu!!)
+                else write(EdifierCommands.GAME_MODE, target)
+            return listOf(write, read(EdifierCommands.GAME_MODE))
         }
         if (command == Command.ANC_MODE && ancCategory != null && value in 0..2) {
             val wanted = listOf("off", "anc", "ambient")[value]
@@ -636,11 +726,11 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
             if (ancCategory == null) return null
             return listOf(ancWrite(pair.first), read(EdifierCommands.NOISE_MODE))
         }
-        if (change is SettingChange.Level && change.key == "edifier_ambient_level" && ancCategory == "ambient" && ambientLevel != null && change.value in -3..3) {
+        if (change is SettingChange.Level && change.key == "edifier_ambient_level" && ancSlider != null && change.value in ancSlider!!) {
             val value = noiseMode ?: return null
-            val gain = change.value + 6
+            val gain = if (ancSlider!!.first >= 0) change.value else change.value + 6
             val write = if (framing == EdifierFraming.V2) {
-                write(EdifierCommands.NOISE_MODE, ancIndex ?: (d8(0) ?: 0) and 0x0F, value, gain)
+                write(EdifierCommands.NOISE_MODE, effectiveAncIndex, value, gain)
             } else write(EdifierCommands.NOISE_MODE, value, gain)
             return listOf(write, read(EdifierCommands.NOISE_MODE))
         }
@@ -659,6 +749,29 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
             val index = lhdcOptions.indexOf(change.option)
             if (index < 0 || lhdc == null || !hasLhdc) return null
             return listOf(write(EdifierCommands.LHDC, index), read(EdifierCommands.LHDC))
+        }
+        if (change is SettingChange.Choice && change.key == "edifier_scene") {
+            val pair = scenePairs.firstOrNull { it.second == change.option } ?: return null
+            if (sceneName == null || !hasGameMode) return null
+            val write = if (sceneMenu != null) write(EdifierCommands.GAME_MODE, pair.first, sceneMenu!!)
+                else write(EdifierCommands.GAME_MODE, pair.first)
+            return listOf(write, read(EdifierCommands.GAME_MODE))
+        }
+        if (change is SettingChange.Choice && change.key == "edifier_hd_codec") {
+            val pair = hdPairs.firstOrNull { it.second == change.option } ?: return null
+            val index = hdIndex ?: return null
+            if (hdName == null || !hasHdCodec) return null
+            val write = if (hdValue2 != null) write(EdifierCommands.HD_CODEC, index, pair.first, hdValue2!!)
+                else write(EdifierCommands.HD_CODEC, index, pair.first)
+            return listOf(write, read(EdifierCommands.HD_CODEC))
+        }
+        if (change is SettingChange.Level && change.key == "edifier_tap_sensitivity" && tapValue != null && hasTap && change.value in 0..tapMax) {
+            val write = when {
+                tapIndex == null -> write(EdifierCommands.TAP_SENSITIVITY, change.value)
+                tapSport != null -> write(EdifierCommands.TAP_SENSITIVITY, tapIndex!!, change.value, tapSport!!)
+                else -> write(EdifierCommands.TAP_SENSITIVITY, tapIndex!!, change.value)
+            }
+            return listOf(write, read(EdifierCommands.TAP_SENSITIVITY))
         }
         if (change is SettingChange.Toggle && change.key == "edifier_led" && led != null && hasLed) {
             return listOf(write(EdifierCommands.LED, if (change.on) 1 else 0), read(EdifierCommands.LED))
@@ -742,12 +855,15 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         cmd(EdifierCommands.DEVICE_NAME).set -> message.payload.isNotEmpty()
         cmd(EdifierCommands.PROMPT_VOLUME).set -> message.payload.size == 1 && message.payload[0].u8() in 0..15
         cmd(EdifierCommands.AUTO_POWER_OFF).set -> message.payload.size == 1 && message.payload[0].u8() in 0..1
-        cmd(EdifierCommands.GAME_MODE).set, cmd(EdifierCommands.LDAC).set, cmd(EdifierCommands.EQ_PRESET).set,
+        cmd(EdifierCommands.LDAC).set, cmd(EdifierCommands.EQ_PRESET).set,
         cmd(EdifierCommands.LHDC).set, cmd(EdifierCommands.LED).set, cmd(EdifierCommands.PROMPT_KEY).set,
         cmd(EdifierCommands.WIND_NOISE).set ->
             message.payload.size == 1
         cmd(EdifierCommands.MULTIPOINT).set, cmd(EdifierCommands.WEAR_DETECTION).set ->
             message.payload.size == 2
+        cmd(EdifierCommands.GAME_MODE).set -> message.payload.size in 1..2
+        cmd(EdifierCommands.HD_CODEC).set, cmd(EdifierCommands.TAP_SENSITIVITY).set ->
+            message.payload.size in 1..3
         else -> message.payload.isEmpty()
     }
 
@@ -795,7 +911,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
             16 to listOf(1 to "anc_high", 2 to "anc_medium", 3 to "wind", 4 to "ambient", 5 to "off"),
             17 to listOf(1 to "anc_adaptive", 2 to "ambient", 3 to "off"),
             18 to listOf(1 to "anc_high", 2 to "anc_medium", 3 to "ambient", 4 to "off"),
-            19 to listOf(1 to "anc_high", 2 to "anc_medium", 3 to "anc", 4 to "ambient", 5 to "wind", 6 to "off"),
+            19 to listOf(1 to "anc_high", 2 to "anc_medium", 3 to "anc_low", 4 to "ambient", 5 to "wind", 6 to "off"),
             20 to listOf(1 to "anc_high", 2 to "anc", 3 to "ambient", 4 to "off"),
             21 to listOf(1 to "anc_medium", 2 to "ambient", 3 to "wind"),
             22 to listOf(1 to "anc_high", 2 to "anc", 3 to "wind", 4 to "ambient", 5 to "off"),
