@@ -714,7 +714,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         if (command == Command.ANC_MODE && ancCategory != null && value in 0..2) {
             val wanted = listOf("off", "anc", "ambient")[value]
             val pair = ancPairs.firstOrNull { it.second == wanted }
-                ?: if (value == 1) ancPairs.firstOrNull { it.second.startsWith("anc") } else null
+                ?: (if (value == 1) ancPairs.firstOrNull { it.second.startsWith("anc") } else null)
                 ?: return null
             return listOf(ancWrite(pair.first), read(EdifierCommands.NOISE_MODE))
         }
