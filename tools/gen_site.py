@@ -282,10 +282,10 @@ BRANDS = [
         does=[
             "Battery and firmware.",
             "Noise modes (normal, noise cancelling, ambient sound) and ambient sound volume.",
-            "Game mode, LDAC (off, 48 kHz, 96 kHz) and four EQ presets.",
+            "Game mode and scene modes, LDAC and LHDC where the model offers them, and the EQ presets its fingerprint lists.",
             "Prompt volume, shutdown timer, auto power-off, button modes and rename.",
         ],
-        notes="Edifier support is read from the Edifier Connect app. It has not been tried with PairFree on any product yet.",
+        notes="Edifier support is read from the Edifier Connect app. Of the 269 catalogued products, 266 are Bluetooth models and 3 are USB-C products catalogued only; only the W820NB Plus has been tried with PairFree on hardware, on Windows, and the other 265 Bluetooth models await a hardware test.",
     ),
 ]
 

@@ -21,7 +21,12 @@ def summary():
 def table():
     rows = []
     for row in models():
-        status = "Hardware tested" if row.get("tested") else "Awaiting hardware test"
+        if row.get("tested"):
+            status = "Hardware tested"
+        elif row.get("transport") == ["usb"]:
+            status = "Catalogued only (USB-C, no Bluetooth control)"
+        else:
+            status = "Awaiting hardware test"
         cells = (row["name"], ", ".join(row.get("transport") if isinstance(row.get("transport"), list) else [str(row.get("transport", ""))]), status)
         rows.append("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in cells) + "</tr>")
     headers = "<tr><th>Model</th><th>Control link</th><th>Status</th></tr>"

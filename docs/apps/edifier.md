@@ -15,7 +15,7 @@ Each model shows only the settings it has:
 
 - Battery and firmware.
 - Noise modes (normal, noise cancelling, ambient sound) and ambient sound volume.
-- Game mode, LDAC (off, 48 kHz, 96 kHz) and four EQ presets.
+- Game mode and scene modes, LDAC and LHDC where the model offers them, and the EQ presets its fingerprint lists.
 - Prompt volume, shutdown timer, auto power-off, button modes and rename.
 
 ## On Windows and Linux too
@@ -28,9 +28,9 @@ PairFree for Linux is the same program, drawn with GTK 4 and a system-tray icon.
 
 ## Edifier models
 
-PairFree knows 269 Edifier models. Models that have been tried on real earbuds: W820NB Plus.
+PairFree catalogues the Edifier table: 269 products are catalogued (150 earbuds, 74 headphones, 42 speakers and 3 USB-C products catalogued only); 266 have a Bluetooth control link with a unique search UUID, 237 resolve by a guessed Bluetooth name, 1 (the W820NB Plus, on Windows) has been tried on hardware and the other 265 Bluetooth models await a hardware test.
 
-Edifier support is read from the Edifier Connect app. It has not been tried with PairFree on any product yet.
+Edifier support is read from the Edifier Connect app. Only the W820NB Plus has been tried with PairFree on hardware, on Windows.
 
 If your model is not marked as tried, a device report from you adds it: see [how to help](https://github.com/Omega-Destroyer/PairFree#help-add-your-model).
 
@@ -110,8 +110,8 @@ If your model is not marked as tried, a device report from you adds it: see [how
 <tr><td>G30 BT</td><td>gatt, spp</td><td>Awaiting hardware test</td></tr>
 <tr><td>G5无线版</td><td>gatt, spp</td><td>Awaiting hardware test</td></tr>
 <tr><td>GX07</td><td>gatt, spp</td><td>Awaiting hardware test</td></tr>
-<tr><td>H180 Plus (Type C)</td><td>usb</td><td>Awaiting hardware test</td></tr>
-<tr><td>H230P Type-C</td><td>usb</td><td>Awaiting hardware test</td></tr>
+<tr><td>H180 Plus (Type C)</td><td>usb</td><td>Catalogued only (USB-C, no Bluetooth control)</td></tr>
+<tr><td>H230P Type-C</td><td>usb</td><td>Catalogued only (USB-C, no Bluetooth control)</td></tr>
 <tr><td>Halo 2.0 SE</td><td>gatt</td><td>Awaiting hardware test</td></tr>
 <tr><td>Halo Buds</td><td>gatt, spp</td><td>Awaiting hardware test</td></tr>
 <tr><td>Halo Nano</td><td>gatt</td><td>Awaiting hardware test</td></tr>
@@ -184,7 +184,7 @@ If your model is not marked as tried, a device report from you adds it: see [how
 <tr><td>NewSound Buds</td><td>gatt, spp</td><td>Awaiting hardware test</td></tr>
 <tr><td>NewSound Clip</td><td>gatt, spp</td><td>Awaiting hardware test</td></tr>
 <tr><td>NewSound Pro</td><td>gatt, spp</td><td>Awaiting hardware test</td></tr>
-<tr><td>P180 USB-C</td><td>usb</td><td>Awaiting hardware test</td></tr>
+<tr><td>P180 USB-C</td><td>usb</td><td>Catalogued only (USB-C, no Bluetooth control)</td></tr>
 <tr><td>QD35</td><td>gatt</td><td>Awaiting hardware test</td></tr>
 <tr><td>R1200BT</td><td>gatt</td><td>Awaiting hardware test</td></tr>
 <tr><td>R1700BT+</td><td>gatt</td><td>Awaiting hardware test</td></tr>

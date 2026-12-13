@@ -100,6 +100,15 @@ class EdifierCommands(unittest.TestCase):
         searches = [m["search_uuid"] for m in models if m["search_uuid"]]
         self.assertEqual(len(searches), len(set(searches)), "search UUIDs are unique")
         self.assertEqual(3, sum(1 for m in models if not m["service"]), "three USB-C products have no Bluetooth link")
+        self.assertEqual(266, sum(1 for m in models if m["transport"] != ["usb"]), "266 Bluetooth products")
+        self.assertEqual(265, sum(1 for m in models if m["transport"] != ["usb"] and not m.get("tested")),
+                         "265 Bluetooth models await a hardware test")
+        for m in models:
+            if m["transport"] == ["usb"]:
+                self.assertIn("catalogued only", m["evidence"], m["name"])
+        ids = [c["id"] for c in table["commands"]]
+        self.assertIn("phone_audio_decoding_query", ids, "decimal 104 is the phone audio decoding query")
+        self.assertNotIn("custom_eq", ids, "the real custom EQ (43 to 47) is not sent yet")
         tested = [m["name"] for m in models if m.get("tested")]
         self.assertEqual(["W820NB Plus"], tested, "only the Plus has been tried on hardware")
         for m in models:
@@ -120,6 +129,16 @@ class EdifierCommands(unittest.TestCase):
         for d in devices:
             self.assertEqual(d["name"] == "W820NB Plus", d["hardware_test"], d["name"])
             self.assertIn(d["verification"], ("apk", "capture"), d["name"])
+
+    def test_usb_is_catalogued_only_everywhere(self):
+        devices = {d["id"]: d for d in load("devices.json")["products"]}
+        for app_id in ("174", "537", "183"):
+            self.assertIn("Catalogued only", devices[app_id]["controls"], app_id)
+        gen = (ROOT / "tools/gen_edifier_table.py").read_text(encoding="utf-8")
+        self.assertIn("Catalogued only (USB-C, no Bluetooth control)", gen)
+        page = (ROOT / "docs/devices/edifier.md").read_text(encoding="utf-8")
+        self.assertEqual(3, page.count("Catalogued only (USB-C, no Bluetooth control)"))
+        self.assertIn("265 Bluetooth models await a hardware test", page)
 
     def test_services_match_kotlin(self):
         """The generated catalogue carries the services; EdifierTalk keeps only the shared constants."""
