@@ -523,7 +523,9 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     }
 
     /** The EQ presets the D8 EQ index offers, as wire value to row option (getEQBean in the app; all 65 indexes from getEQBean). */
-    private val eqPresetPairs: List<Pair<Int, String>> get() = when (eqType) {
+    private val eqPresetPairs: List<Pair<Int, String>> get() = eqPresetPairsA() ?: eqPresetPairsB() ?: eqPresetPairsC() ?: emptyList()
+
+    private fun eqPresetPairsA(): List<Pair<Int, String>>? = when (eqType) {
         1 -> listOf(0 to "classic", 1 to "pop", 2 to "classical", 3 to "rock")
         2 -> listOf(0 to "classic", 1 to "pop", 2 to "classical", 3 to "rock", 4 to "dance", 5 to "blues")
         3 -> listOf(0 to "classic", 1 to "pop", 2 to "rock")
@@ -541,6 +543,10 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         18 -> listOf(0 to "classic", 1 to "monitor", 2 to "game", 3 to "vocal", 4 to "custom")
         19 -> listOf(0 to "music", 1 to "monitor", 2 to "game", 3 to "movie", 4 to "custom")
         20 -> listOf(0 to "classic", 1 to "pop", 2 to "bass_boost")
+        else -> null
+    }
+
+    private fun eqPresetPairsB(): List<Pair<Int, String>>? = when (eqType) {
         21 -> listOf(0 to "movie", 1 to "music", 2 to "news", 3 to "game", 4 to "custom")
         22 -> listOf(0 to "original", 1 to "dynamic", 2 to "monitor", 3 to "custom")
         23 -> listOf(0 to "original", 1 to "dynamic", 2 to "electrostatic", 3 to "custom")
@@ -558,6 +564,10 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         35 -> listOf(0 to "classic", 1 to "pop", 2 to "classical", 3 to "rock", 4 to "movie", 5 to "custom")
         36 -> listOf(0 to "classic", 1 to "dynamic", 2 to "vocal", 3 to "bass_boost", 4 to "treble_boost")
         37 -> listOf(0 to "classic", 1 to "dynamic", 2 to "vocal", 3 to "bass_boost", 4 to "treble_boost", 5 to "custom")
+        else -> null
+    }
+
+    private fun eqPresetPairsC(): List<Pair<Int, String>>? = when (eqType) {
         38 -> listOf(0 to "concert", 1 to "theatre", 2 to "hifi_live")
         39 -> listOf(0 to "movie", 1 to "music", 2 to "news", 3 to "game")
         40 -> listOf(0 to "music", 1 to "party", 2 to "vocal", 3 to "movie", 4 to "game", 5 to "custom")
@@ -575,7 +585,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         61 -> listOf(0 to "classic", 1 to "pop", 2 to "classical", 3 to "rock", 4 to "movie", 5 to "custom")
         63 -> listOf(0 to "music", 1 to "party", 2 to "vocal", 3 to "game", 4 to "custom")
         65 -> listOf(0 to "music", 1 to "game", 2 to "movie", 3 to "virtual_surround")
-        else -> emptyList()
+        else -> null
     }
     private val eqPresetOptions: List<String> get() = eqPresetPairs.map { it.second }
     private val eqPresetName: String? get() = eqPresetPairs.firstOrNull { it.first == eqPreset }?.second
@@ -893,7 +903,9 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         val LEGACY_ANC: List<Pair<Int, String>> = listOf(1 to "off", 2 to "anc", 3 to "ambient")
 
         /** ancIndex to wire value and category, from getANCBean in Edifier Connect. Ambient carries a gain byte of 3..9. */
-        val ANC_TABLE: Map<Int, List<Pair<Int, String>>> = mapOf(
+        val ANC_TABLE: Map<Int, List<Pair<Int, String>>> = ancTableA() + ancTableB()
+
+        private fun ancTableA(): Map<Int, List<Pair<Int, String>>> = mapOf(
             1 to listOf(2 to "anc", 3 to "ambient"),
             2 to listOf(1 to "off", 2 to "ambient"),
             3 to listOf(2 to "anc", 3 to "ambient"),
@@ -914,6 +926,9 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
             19 to listOf(1 to "anc_high", 2 to "anc_medium", 3 to "anc_low", 4 to "ambient", 5 to "wind", 6 to "off"),
             20 to listOf(1 to "anc_high", 2 to "anc", 3 to "ambient", 4 to "off"),
             21 to listOf(1 to "anc_medium", 2 to "ambient", 3 to "wind"),
+        )
+
+        private fun ancTableB(): Map<Int, List<Pair<Int, String>>> = mapOf(
             22 to listOf(1 to "anc_high", 2 to "anc", 3 to "wind", 4 to "ambient", 5 to "off"),
             23 to listOf(1 to "anc", 2 to "ambient", 3 to "off"),
             24 to listOf(1 to "anc", 2 to "ambient", 3 to "wind"),

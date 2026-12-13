@@ -9,7 +9,7 @@ public class EdifierControlGroup(public val combine: Int, public val side: Strin
  */
 public object EdifierControl {
     private val table: Map<Int, List<EdifierControlGroup>> by lazy {
-        DATA.lineSequence().filter { it.isNotBlank() }.groupBy(
+        (DATA1 + DATA2 + DATA3).lineSequence().filter { it.isNotBlank() }.groupBy(
             { it.substringBefore('|').toInt() },
             { line ->
                 val parts = line.split('|')
@@ -22,7 +22,7 @@ public object EdifierControl {
 
     public fun groups(productIndex: Int): List<EdifierControlGroup> = table[productIndex].orEmpty()
 
-    private const val DATA: String = """
+    private const val DATA1: String = """
 1|1|left|1:monitor_mode_switch,2:play_pause,3:previous_track,4:volume_up,5:voice_assistant
 1|2|right|1:monitor_mode_switch,2:play_pause,3:next_track,4:volume_down,5:voice_assistant
 2|1|left|1:play_pause,2:previous_track,3:volume_up,4:voice_assistant
@@ -59,6 +59,9 @@ public object EdifierControl {
 13|4|right|1:previous_track,2:next_track,3:game_mode,4:volume_up,5:volume_down,6:voice_assistant
 13|9|right|1:previous_track,2:next_track,3:game_mode,4:volume_up,5:volume_down,6:voice_assistant
 14|1|left|1:play_pause,2:previous_track,3:next_track,4:game_mode,5:voice_assistant
+"""
+
+    private const val DATA2: String = """
 14|3|left|1:play_pause,2:previous_track,3:next_track,4:game_mode,5:voice_assistant
 14|2|right|1:play_pause,2:previous_track,3:next_track,4:game_mode,5:voice_assistant
 14|4|right|1:play_pause,2:previous_track,3:next_track,4:game_mode,5:voice_assistant
@@ -95,6 +98,9 @@ public object EdifierControl {
 46|4|right|1:none,2:play_pause,3:previous_track,4:next_track,5:volume_up,6:volume_down,7:noise_cancellation_mode,8:sound_modes,9:voice_assistant
 47|10|both|1:play_pause,2:bluetooth_2_4ghz_bluetooth_mode_switch,3:music_game_mode_switch
 47|5|both|1:play_pause,2:bluetooth_2_4ghz_bluetooth_mode_switch,3:music_game_mode_switch
+"""
+
+    private const val DATA3: String = """
 47|6|both|1:play_pause,2:bluetooth_2_4ghz_bluetooth_mode_switch,3:music_game_mode_switch
 50|1|left|2:play_pause,3:previous_track,4:next_track,5:volume_up,6:volume_down,7:game_mode,8:voice_assistant
 50|3|left|2:play_pause,3:previous_track,4:next_track,5:volume_up,6:volume_down,7:game_mode,8:voice_assistant
