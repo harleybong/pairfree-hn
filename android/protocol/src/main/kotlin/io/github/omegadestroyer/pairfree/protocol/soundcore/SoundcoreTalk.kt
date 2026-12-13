@@ -72,7 +72,7 @@ public class SoundcoreTalk(model: String) : SessionTalk<ByteArray>() {
         var changed = false
         var stateRefreshed = false
         for (packet in parser.feed(bytes)) guarded {
-            log?.invoke("recv $packet")
+            log?.let { it("recv $packet") }
             if (session.receive(packet)) changed = true
             if (packet.command == SoundcoreCommand.STATE) stateRefreshed = true
             // The first state that shows there are lists (two devices switched on, or a dongle): ask at once rather than at the next poll.

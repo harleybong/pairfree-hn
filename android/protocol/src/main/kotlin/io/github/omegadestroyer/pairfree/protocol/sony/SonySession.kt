@@ -54,7 +54,7 @@ public class SonySession(tableSet: Int, public val model: SonyModel? = null) : S
         val acks = ArrayList<Any>()
         val now = ArrayList<ByteArray>()
         for (message in parser.feed(bytes)) guarded {
-            log?.invoke("recv $message")
+            log?.let { it("recv $message") }
             if (message.dataType == SonyWire.ACK) {
                 if (link.acked(message)) acks += Unit
             } else {

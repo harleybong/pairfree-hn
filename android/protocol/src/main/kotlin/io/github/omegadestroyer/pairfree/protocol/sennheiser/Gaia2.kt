@@ -182,7 +182,7 @@ public class Gaia2Session(public val model: Gaia2Model, private val ble: Boolean
         val keys = mutableListOf<Any>()
         val framed = if (ble && bytes.size >= 4) byteArrayOf(0xFF.toByte(), 1, 0, (bytes.size - 4).toByte()) + bytes else bytes
         for (packet in parser.feed(framed)) guarded {
-            log?.invoke("recv ${packet.vendor.toString(16)}:${packet.command.toString(16)} ${packet.payload.joinToString("") { it.toHex2() }}")
+            log?.let { it("recv ${packet.vendor.toString(16)}:${packet.command.toString(16)} ${packet.payload.joinToString("") { it.toHex2() }}") }
             if (!packet.isResponse) return@guarded
             if (packet.key !in asked) return@guarded
             keys += packet.key

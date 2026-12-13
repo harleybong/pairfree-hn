@@ -15,6 +15,15 @@ public data class AppleModel(val name: String, val form: Form, val modelNumbers:
 
 /** Every AirPods and Beats model PairFree knows, and how a paired device is recognised as one. */
 public object AppleModels {
+    private val SPACE_PLUS = Regex("""\s+\+""")
+    private val SPACE = Regex("""\s+""")
+    private val b2pModels: List<Pair<AppleModel, String>> by lazy {
+        APPLE_MODELS.filter { it.b2p }.sortedByDescending { it.name.length }.map { it to normal(it.name) }
+    }
+    private val bcdModels: List<Pair<AppleModel, String>> by lazy {
+        APPLE_MODELS.filter { it.bcd }.sortedByDescending { it.name.length }.map { it to normal(it.name) }
+    }
+
     public val ALL: List<AppleModel> get() = APPLE_MODELS
 
     /** The model that reports [number] ("A3048"), or null. */
@@ -34,20 +43,20 @@ public object AppleModels {
      */
     public fun b2p(name: String?): AppleModel? {
         val n = normal(name ?: return null)
-        return APPLE_MODELS.filter { it.b2p }.sortedByDescending { it.name.length }.firstOrNull { n.contains(normal(it.name)) }
+        return b2pModels.firstOrNull { n.contains(it.second) }?.first
     }
 
     /** The older Beats that Apple's Beats app controls with the BCD protocol (docs/apple/B2P.md). */
     public fun bcd(name: String?): AppleModel? {
         val n = normal(name ?: return null)
-        return APPLE_MODELS.filter { it.bcd }.sortedByDescending { it.name.length }.firstOrNull { n.contains(normal(it.name)) }
+        return bcdModels.firstOrNull { n.contains(it.second) }?.first
     }
 
     /** A session for the Beats named [name], or null when it speaks neither B2P nor BCD. */
     public fun beatsSession(name: String?): BeatsControl? =
         b2p(name)?.let { BeatsSession(it) } ?: bcd(name)?.let { BcdSession(it) }
 
-    private fun normal(s: String) = s.lowercase().replace(Regex("""\s+\+"""), "+").replace(Regex("""\s+"""), " ").trim()
+    private fun normal(s: String) = s.lowercase().replace(SPACE_PLUS, "+").replace(SPACE, " ").trim()
 
     /** The screens' [Model] for a model name as PairFree shows it, with [form] for one PairFree does not know. */
     public fun model(name: String?, form: Form? = null): Model? {

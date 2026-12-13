@@ -8,14 +8,17 @@ import io.github.omegadestroyer.pairfree.protocol.Model
  * the GNP service rides the standard serial port, so the name is all there is to go by (docs/jabra/PROTOCOL.md). Those with a number in the name keep it exact:
  * "Jabra Elite 7 Pro" is not "Jabra Elite 7 Active".
  */
+private val SPACE = Regex("\\s+")
+private val lowerNames: List<String> by lazy { JabraModels.ALL.map { it.name.lowercase() } }
+
 public fun JabraModels.fromName(name: String): JabraModel? {
-    val n = name.trim().lowercase().replace(Regex("\\s+"), " ")
+    val n = name.trim().lowercase().replace(SPACE, " ")
     // A name that is the firmware's own, not the product's (issue #130: a Jabra Elite 8 Active Gen 2, definition `11866_pelican_refresh`, pairs as "PR Buds").
     // Only names a report has shown go here.
     if (n == "pr buds") return ALL.firstOrNull { it.name == "Jabra Elite 8 Active Gen 2" }
     // The longest product name the Bluetooth name starts with, as a whole word: "Jabra Elite Active 75t" is not "Jabra Elite 75t".
-    return ALL.filter { m ->
-        val p = m.name.lowercase()
+    return ALL.filterIndexed { i, _ ->
+        val p = lowerNames[i]
         n == p || (n.startsWith(p) && !n[p.length].isLetterOrDigit() && n[p.length] != '+')
     }.maxByOrNull { it.name.length }
 }

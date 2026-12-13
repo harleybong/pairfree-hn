@@ -73,7 +73,7 @@ public class JabraGaiaSession(public val model: JabraModel) : SessionTalk<Gaia3P
         var changed = false
         val keys = mutableListOf<Any>()
         for (packet in parser.feed(bytes)) guarded {
-            log?.invoke("recv $packet")
+            log?.let { it("recv $packet") }
             if (packet.isReply || packet.isError) keys += packet.key
             if (packet.isError) return@guarded
             if (packet.vendor == QUALCOMM) {

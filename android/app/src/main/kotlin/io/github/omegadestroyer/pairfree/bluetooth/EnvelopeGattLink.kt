@@ -276,7 +276,7 @@ class EnvelopeGattLink(
         }
         if (!started) throw IOException("gatt operation refused")
         val status = withTimeoutOrNull(OPERATION_MS) { done.receive() } ?: throw IOException("gatt operation not answered")
-        log?.invoke("${if (out.operation == GattEnvelope.READ) "read" else "send"} ${out.short.toString(16).padStart(4, '0')} ${out.value.joinToString("") { "%02x".format(it) }} (status $status)")
+        log?.let { it("${if (out.operation == GattEnvelope.READ) "read" else "send"} ${out.short.toString(16).padStart(4, '0')} ${out.value.joinToString("") { "%02x".format(it) }} (status $status)") }
         Unit
     }
 

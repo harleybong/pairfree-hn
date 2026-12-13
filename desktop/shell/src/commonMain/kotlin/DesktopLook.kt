@@ -61,14 +61,18 @@ private fun DesktopPalette.tones() = listOf(
  * The system's colours as a computer gives them: its accent colour and whether it is in dark mode. The tones a look asks for
  * (`system_accent1_200`: the accent's tonal scale at 200 of 1000, `neutral` the grey scale tinted by it) are worked out from it.
  */
+private val SYSTEM_TONE = Regex("system_(accent|neutral)([123])_(\\d+)")
+
 class SystemTones(private val accentArgb: Int) {
+    private val accentHsl: Triple<Float, Float, Float> by lazy { hsl(accentArgb) }
+
     /** [name] as an opaque colour. Tone 0 is white and 1000 black, as in Android's scales; accent2 and 3 are the accent less saturated. */
     fun resolve(name: String): Int {
-        val m = Regex("system_(accent|neutral)([123])_(\\d+)").matchEntire(name) ?: return accentArgb
+        val m = SYSTEM_TONE.matchEntire(name) ?: return accentArgb
         val kind = m.groupValues[1]
         val n = m.groupValues[2].toInt()
         val tone = m.groupValues[3].toInt().coerceIn(0, 1000)
-        val (h, s, _) = hsl(accentArgb)
+        val (h, s, _) = accentHsl
         val saturation = when {
             kind == "neutral" -> if (n == 1) 0.06f else 0.12f
             n == 1 -> s.coerceAtLeast(0.45f)

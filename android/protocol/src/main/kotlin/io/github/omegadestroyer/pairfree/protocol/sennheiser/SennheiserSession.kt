@@ -134,7 +134,7 @@ public class SennheiserSession(public val model: SennheiserModel?, private val b
         val keys = mutableListOf<Any>()
         val framed = if (ble && bytes.size >= 4) byteArrayOf(0xFF.toByte(), 3, 0, (bytes.size - 4).toByte()) + bytes else bytes
         for (packet in parser.feed(framed)) guarded {
-            log?.invoke("recv $packet")
+            log?.let { it("recv $packet") }
             if (packet.key !in asked && !packet.isNotification) return@guarded
             if (packet.isReply || packet.isError) keys += packet.key
             if (packet.vendor == SennheiserWire.VENDOR && packet.feature == FEATURE_USER_EQ) {

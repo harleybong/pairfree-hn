@@ -222,7 +222,7 @@ public class JabraSession(public val model: JabraModel) : SessionTalk<JabraPacke
         var changed = false
         val answers = mutableListOf<Any>()
         for (packet in parser.feed(bytes)) guarded {
-            log?.invoke("recv $packet")
+            log?.let { it("recv $packet") }
             when {
                 packet.main == NACK -> answers += "seq:${packet.sequence}"
                 packet.isReply || packet.isEvent -> {

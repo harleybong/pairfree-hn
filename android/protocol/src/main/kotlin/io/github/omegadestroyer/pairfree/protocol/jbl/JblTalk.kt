@@ -36,7 +36,7 @@ public class JblTalk(model: JblModel, private val notifications: Boolean, mtu: I
         var changed = false
         val frames = parser.feed(bytes, newMessage = notifications)
         for (frame in frames) guarded {
-            log?.invoke("recv $frame")
+            log?.let { it("recv $frame") }
             if (session.receive(frame)) changed = true
         }
         return Fed(changed, frames)

@@ -29,7 +29,7 @@ public class BoseTalk(public val session: BoseSession = BoseSession()) : Session
         var changed = false
         val packets = parser.feed(bytes)
         for (packet in packets) guarded {
-            log?.invoke("recv $packet")
+            log?.let { it("recv $packet") }
             if (session.receive(packet)) changed = true
         }
         return Fed(changed, packets)

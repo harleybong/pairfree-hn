@@ -26,7 +26,7 @@ public class AppleTalk : SessionTalk<ByteArray>() {
 
     override fun feed(bytes: ByteArray): Fed {
         // The information packet carries serial numbers: keep them out of the log.
-        log?.invoke(if (AapPacket.parse(bytes)?.opcode == AppleOpcode.INFORMATION) "recv information (${bytes.size} bytes)" else "recv ${bytes.hexLine()}")
+        log?.let { it(if (AapPacket.parse(bytes)?.opcode == AppleOpcode.INFORMATION) "recv information (${bytes.size} bytes)" else "recv ${bytes.hexLine()}") }
         return Fed(session.receive(bytes))
     }
 }
@@ -51,7 +51,7 @@ public class BeatsTalk(public val session: BeatsControl) : SessionTalk<ByteArray
         val (frames, rest) = session.split(pending + bytes)
         pending = rest
         for (raw in frames) guarded {
-            log?.invoke("recv ${raw.hexLine()}")
+            log?.let { it("recv ${raw.hexLine()}") }
             if (session.receiveBytes(raw)) changed = true
             now += session.outgoing
         }

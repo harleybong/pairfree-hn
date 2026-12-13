@@ -101,7 +101,7 @@ public class Conversation<M>(
                         }
                         if (pacing.closeWhenUnanswered) {
                             // The two sides' sequence numbers are in doubt: the channel closes and opens again.
-                            log?.invoke("no acknowledgement for ${talk.describe(message) ?: message}")
+                            log?.let { it("no acknowledgement for ${talk.describe(message) ?: message}") }
                             wire.close()
                             break
                         }

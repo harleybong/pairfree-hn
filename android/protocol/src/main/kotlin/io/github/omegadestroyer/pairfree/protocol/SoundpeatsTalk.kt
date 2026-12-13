@@ -49,7 +49,7 @@ public class SoundpeatsTalk(
     override fun feed(bytes: ByteArray): Fed {
         val frames = parser.feed(bytes)
         for (frame in frames) guarded {
-            log?.invoke("recv ${frame.summary()}")
+            log?.let { it("recv ${frame.summary()}") }
             Replies.commandFor(frame)?.let { replies = replies + (it to frame.payload) }
             state = state.update(frame)
         }

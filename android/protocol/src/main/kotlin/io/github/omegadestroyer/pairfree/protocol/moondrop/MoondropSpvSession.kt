@@ -120,7 +120,7 @@ public class MoondropSpvSession(public val model: MoondropModel?) : SessionTalk<
         if ((b[2].toInt() and 0xFF) == MoondropSpvCommands.PEQ) return Fed(onBand(b), listOf(MoondropSpvCommands.PEQ))
         var changed = false
         guarded {
-            log?.invoke("recv ${b.hexLine()}")
+            log?.let { it("recv ${b.hexLine()}") }
             val command = b[2].toInt() and 0xFF
             var body = b.copyOfRange(4, b.size)
             // Some replies carry a leading FF placeholder when another byte follows (wi4.W).

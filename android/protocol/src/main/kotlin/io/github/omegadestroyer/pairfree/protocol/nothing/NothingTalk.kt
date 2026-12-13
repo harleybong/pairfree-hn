@@ -36,7 +36,7 @@ public class NothingTalk(hint: NothingModel?) : SessionTalk<NothingFrame>() {
         var changed = false
         val frames = parser.feed(bytes)
         for (frame in frames) guarded {
-            log?.invoke("recv $frame")
+            log?.let { it("recv $frame") }
             if (session.receive(frame)) changed = true
         }
         return Fed(changed, frames)

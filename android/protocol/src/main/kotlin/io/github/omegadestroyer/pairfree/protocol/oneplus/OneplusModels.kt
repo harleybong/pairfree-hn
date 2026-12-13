@@ -49,6 +49,12 @@ public data class OneplusModel(
 )
 
 public object OneplusModels {
+    private val NON_WORD = Regex("""[^a-z0-9+]+""")
+    private val nameMatches: List<Triple<String, String, OneplusModel>> by lazy {
+        ALL.flatMap { m -> m.names.map { it to m } }.sortedByDescending { it.first.length }
+            .map { Triple(it.first, normal(it.first), it.second) }
+    }
+
     public val ALL: List<OneplusModel> get() = ONEPLUS_MODELS
 
     /** The model for a product id the earbuds reported (case does not matter), preferring a listed model over a hidden one. */
@@ -57,10 +63,9 @@ public object OneplusModels {
     /** The model whose catalog name is the whole Bluetooth [name] or the name with the owner's part around it, longest name first. */
     public fun fromName(name: String?): OneplusModel? {
         val n = normal(name ?: return null)
-        val matches = ALL.flatMap { m -> m.names.map { it to m } }.sortedByDescending { it.first.length }
-        return matches.firstOrNull { name.equals(it.first, ignoreCase = true) }?.second
-            ?: matches.firstOrNull { n == normal(it.first) }?.second
-            ?: matches.firstOrNull { n.contains(normal(it.first)) }?.second
+        return nameMatches.firstOrNull { name.equals(it.first, ignoreCase = true) }?.third
+            ?: nameMatches.firstOrNull { n == it.second }?.third
+            ?: nameMatches.firstOrNull { n.contains(it.second) }?.third
     }
 
     /** The screens' [Model] for [name], or null when no catalog model has it. */
@@ -68,5 +73,5 @@ public object OneplusModels {
         io.github.omegadestroyer.pairfree.protocol.Model(it.name, listOf(it.name), if (it.brand == "OPPO") "OPPO" else "OnePlus", fitKeepsAnc = true, form = io.github.omegadestroyer.pairfree.protocol.Form.EARBUDS)
     }
 
-    private fun normal(s: String) = s.lowercase().replace(Regex("""[^a-z0-9+]+"""), " ").trim()
+    private fun normal(s: String) = s.lowercase().replace(NON_WORD, " ").trim()
 }

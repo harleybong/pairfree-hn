@@ -30,14 +30,18 @@ public object AvneraModels {
         AvneraModel("JBL Everest Elite 150NC", "1003", smartButton = true, autoOff = true, accessory = true),
     )
 
+    private val SPACE = Regex("\\s+")
+    private val upperNames: List<Triple<AvneraModel, String, String>> by lazy {
+        ALL.map { m -> val upper = m.name.uppercase(); Triple(m, upper, upper.removePrefix("JBL ")) }
+    }
+
     /** By the Bluetooth name: the model's name, with or without the "JBL" and in any case, and the Everest's "Elite" and the "NC" as the app's list has them. */
     public fun fromName(name: String): AvneraModel? {
-        val n = name.trim().uppercase().replace("-", " ").replace(Regex("\\s+"), " ")
+        val n = name.trim().uppercase().replace("-", " ").replace(SPACE, " ")
         if (!n.contains("EVEREST") && !n.contains("REFLECT AWARE")) return null
-        return ALL.firstOrNull { m ->
-            val key = m.name.uppercase().removePrefix("JBL ")
-            n == m.name.uppercase() || n == key || n.contains(key)
-        }
+        return upperNames.firstOrNull { (_, upper, key) ->
+            n == upper || n == key || n.contains(key)
+        }?.first
     }
 
     public fun model(name: String): Model? = fromName(name)?.let { Model(it.name, listOf(it.name), "JBL", form = Form.HEADPHONES) }
@@ -147,7 +151,7 @@ public class AvneraTalk(public val model: AvneraModel) : SessionTalk<AvneraPacke
         var changed = false
         val packets = reader.feed(bytes)
         for (p in packets) guarded {
-            log?.invoke("recv $p")
+            log?.let { it("recv $p") }
             val b = p.buffer ?: return@guarded
             if (p.status != 0 || p.opcode != AvneraPacket.READ && p.opcode != AvneraPacket.WRITE) return@guarded
             known[p.key] = b

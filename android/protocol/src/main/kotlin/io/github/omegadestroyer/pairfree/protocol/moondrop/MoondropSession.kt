@@ -166,7 +166,7 @@ public class MoondropSession(public val model: MoondropModel?, private val ble: 
         val packets = reader.feed(bytes)
         framesRead += packets.size
         for (packet in packets) guarded {
-            log?.invoke("recv $packet")
+            log?.let { it("recv $packet") }
             if (packet.vendor == MoondropWire.NEGOTIATION_VENDOR) {
                 if (packet.word == (MoondropWire.NEGOTIATION_WORD or ACK)) {
                     keys += keyOf(packet.vendor, packet.word)

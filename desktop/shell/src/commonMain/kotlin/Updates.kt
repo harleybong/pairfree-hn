@@ -82,15 +82,20 @@ object Sha256 {
     fun digest(data: ByteArray): ByteArray {
         val h = IntArray(8) { fraction(kotlin.math.sqrt(primes[it].toDouble())) }
         val bitLength = data.size.toLong() * 8
-        val padded = ByteArray(((data.size + 8) / 64 + 1) * 64)
-        data.copyInto(padded)
-        padded[data.size] = 0x80.toByte()
-        for (i in 0 until 8) padded[padded.size - 1 - i] = (bitLength ushr (8 * i)).toByte()
+        // The whole blocks are hashed where they lie; only the padding tail is built, so a
+        // downloaded program is not copied into a second array of its own size to be checked.
+        val fullBlocks = data.size / 64
+        val tail = ByteArray(if (data.size % 64 < 56) 64 else 128)
+        data.copyInto(tail, 0, fullBlocks * 64, data.size)
+        tail[data.size % 64] = 0x80.toByte()
+        for (i in 0 until 8) tail[tail.size - 1 - i] = (bitLength ushr (8 * i)).toByte()
         val w = IntArray(64)
-        for (block in 0 until padded.size / 64) {
+        for (block in 0 until fullBlocks + tail.size / 64) {
+            val source = if (block < fullBlocks) data else tail
+            val base = if (block < fullBlocks) block * 64 else (block - fullBlocks) * 64
             for (i in 0 until 16) {
-                val o = block * 64 + i * 4
-                w[i] = ((padded[o].toInt() and 0xFF) shl 24) or ((padded[o + 1].toInt() and 0xFF) shl 16) or ((padded[o + 2].toInt() and 0xFF) shl 8) or (padded[o + 3].toInt() and 0xFF)
+                val o = base + i * 4
+                w[i] = ((source[o].toInt() and 0xFF) shl 24) or ((source[o + 1].toInt() and 0xFF) shl 16) or ((source[o + 2].toInt() and 0xFF) shl 8) or (source[o + 3].toInt() and 0xFF)
             }
             for (i in 16 until 64) {
                 val s0 = rotr(w[i - 15], 7) xor rotr(w[i - 15], 18) xor (w[i - 15] ushr 3)

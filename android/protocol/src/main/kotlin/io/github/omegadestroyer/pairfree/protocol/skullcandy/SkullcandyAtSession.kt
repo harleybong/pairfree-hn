@@ -81,7 +81,7 @@ public class SkullcandyAtSession(public val product: SkullcandyProduct) : Sessio
             val text = buffer.substring(0, end)
             buffer.deleteRange(0, end)
             val reply = SkullcandyAt.parse(text)
-            log?.invoke("reply ${reply.lines} ok=${reply.ok} error=${reply.error}")
+            log?.let { it("reply ${reply.lines} ok=${reply.ok} error=${reply.error}") }
             guarded {
                 val line = pending
                 if (line != null) replies[line] = reply.lines.joinToString(" | ").encodeToByteArray()

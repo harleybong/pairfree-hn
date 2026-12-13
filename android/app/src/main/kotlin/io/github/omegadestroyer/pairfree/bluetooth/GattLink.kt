@@ -480,7 +480,7 @@ class GattLink(
             if (status != BluetoothGatt.GATT_SUCCESS) throw IOException("write failed (status $status)")
         }
         sentBytes += frame.size
-        log?.invoke("send ${frame.joinToString("") { "%02x".format(it) }}")
+        log?.let { it("send ${frame.joinToString("") { "%02x".format(it) }}") }
         Unit
     }
 

@@ -31,7 +31,7 @@ public class QcyTalk(public val session: QcyControl) : SessionTalk<ByteArray>() 
     override fun change(change: SettingChange): List<ByteArray>? = session.change(change)
 
     override fun feed(bytes: ByteArray): Fed {
-        log?.invoke("recv ${bytes.hexLine()}")
+        log?.let { it("recv ${bytes.hexLine()}") }
         return Fed(session.receive(bytes))
     }
 }

@@ -59,7 +59,7 @@ class AppleLink @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT) const
             socket.outputStream.write(frame)
             socket.outputStream.flush()
         }
-        log?.invoke("send ${frame.joinToString("") { "%02x".format(it) }}")
+        log?.let { it("send ${frame.joinToString("") { "%02x".format(it) }}") }
     }
 
     override fun reads(): Flow<ByteArray> = flow {

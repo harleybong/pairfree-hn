@@ -53,11 +53,18 @@ public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE
  * Two brands claiming a device at any step leave it out rather than guess.
  */
 public object Identify {
+    private val WORD_SPLIT = Regex("[^A-Z0-9+]+")
+    private val notOursWords: List<List<String>> by lazy { IdentifyTables.NOT_OURS.map(::words) }
+    private val brandWords: Map<String, List<String>> by lazy {
+        IdentifyTables.BRAND_WORDS.mapValues { (_, words) -> words.map { it.uppercase() } }
+    }
+
     public fun maker(name: String, uuids: List<String>): Maker? {
         val n = name.trim()
         val words = words(n)
-        if (IdentifyTables.NOT_OURS.any { phrase -> containsPhrase(words, words(phrase)) }) return null
-        val byService = Maker.entries.filter { hasOwnService(it, uuids) }
+        if (notOursWords.any { phrase -> containsPhrase(words, phrase) }) return null
+        val serviceUuids = uuids.map { it.lowercase() }
+        val byService = Maker.entries.filter { hasOwnService(it, serviceUuids) }
         // Two brands' services on one device (a user's "Nothing Ear" listed Nothing's and another brand's, issue #30) are told apart by the name, never guessed.
         val only = byService.singleOrNull()
         if (only != null && only != Maker.ONEPLUS) return only
@@ -68,7 +75,7 @@ public object Identify {
 
     /** Steps 3 and 4 over [candidates]: a brand word of the name, else the name as a model name; null when neither says. */
     private fun byName(candidates: List<Maker>, name: String, words: List<String>): Claim? =
-        single(candidates.filter { m -> IdentifyTables.BRAND_WORDS.getValue(m.name).any { w -> w.uppercase() in words } })
+        single(candidates.filter { m -> brandWords.getValue(m.name).any { w -> w in words } })
             ?: single(candidates.filter { modelName(it, name) })
 
     /** The one maker in [makers]; null inside when two or more claim it (left out), and no result when none does. */
@@ -80,8 +87,7 @@ public object Identify {
 
     private class Claim(val value: Maker?)
 
-    private fun hasOwnService(m: Maker, uuids: List<String>): Boolean {
-        val list = uuids.map { it.lowercase() }
+    private fun hasOwnService(m: Maker, list: List<String>): Boolean {
         return when (m) {
             Maker.SOUNDCORE -> list.any(SoundcoreModels::isVendorService)
             Maker.EDIFIER -> list.any(EdifierServices::isVendorService)
@@ -128,7 +134,7 @@ public object Identify {
     }
 
     /** The name's words, upper case: letters, digits and +, split at anything else. */
-    private fun words(s: String): List<String> = s.uppercase().split(Regex("[^A-Z0-9+]+")).filter { it.isNotEmpty() }
+    private fun words(s: String): List<String> = s.uppercase().split(WORD_SPLIT).filter { it.isNotEmpty() }
 
     private fun containsPhrase(words: List<String>, phrase: List<String>): Boolean =
         phrase.isNotEmpty() && (0..words.size - phrase.size).any { i -> phrase.indices.all { words[i + it] == phrase[it] } }

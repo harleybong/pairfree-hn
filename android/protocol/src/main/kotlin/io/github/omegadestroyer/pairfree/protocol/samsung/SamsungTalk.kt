@@ -29,7 +29,7 @@ public class SamsungTalk(public val session: SamsungSession) : SessionTalk<ByteA
         var changed = false
         val now = ArrayList<ByteArray>()
         for (packet in parser.feed(bytes)) guarded {
-            log?.invoke("recv $packet")
+            log?.let { it("recv $packet") }
             if (session.receive(packet)) changed = true
             now += session.frames(session.takeOutbox())
         }

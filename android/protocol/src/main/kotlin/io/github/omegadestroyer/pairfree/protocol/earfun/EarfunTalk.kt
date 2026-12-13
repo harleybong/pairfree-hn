@@ -30,7 +30,7 @@ public class EarfunTalk(model: EarfunModel) : SessionTalk<ByteArray>() {
     override fun change(change: SettingChange): List<ByteArray>? = session.change(change)
 
     override fun feed(bytes: ByteArray): Fed {
-        log?.invoke("recv ${bytes.hexLine()}")
+        log?.let { it("recv ${bytes.hexLine()}") }
         val fed = session.feed(bytes)
         return Fed(fed.changed, fed.replies)
     }
