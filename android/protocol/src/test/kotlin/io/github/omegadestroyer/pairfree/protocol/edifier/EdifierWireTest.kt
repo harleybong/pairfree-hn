@@ -187,7 +187,7 @@ class EdifierWireTest {
     @Test
     fun readsAncIndexFromV2Reply() {
         val talk = EdifierTalk(null)
-        val d8 = ByteArray(28).also { it[0] = 0x10 }
+        val d8 = ByteArray(28).also { it[0] = 0x11 }
         talk.feed(reply(0xD8, d8))
         // v2 reply: BB EC CC 0002 10 01 CRC, ancIndex 16 value 1 = ANC high
         val body = byteArrayOf(0xBB.toByte(), 0xEC.toByte(), 0xCC.toByte(), 0, 2, 16, 1)

@@ -497,7 +497,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
 
     // The D8 fingerprint (docs/edifier/PROTOCOL.md section 5.1): every feature is gated on its flags, and nothing is offered before it arrives.
     private fun d8(index: Int): Int? = fingerprint?.getOrNull(index)?.u8()
-    private val hasAnc: Boolean get() = (d8(0) ?: 0) and 0x0F > 0
+    private val hasAnc: Boolean get() = (d8(0) ?: 0) and 0x0F > 0 || ancIndex != null
     private val hasPromptVolume: Boolean get() = (d8(17) ?: 0) and 0x10 != 0
     private val hasGameMode: Boolean get() = (d8(17) ?: 0) and 0x40 != 0
     private val hasLdac: Boolean get() = (d8(18) ?: 0) and 0x04 != 0
