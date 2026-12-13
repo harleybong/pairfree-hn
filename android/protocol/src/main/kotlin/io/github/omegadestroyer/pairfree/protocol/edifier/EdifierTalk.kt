@@ -17,27 +17,21 @@ internal fun ByteArray.hex(): String = joinToString("") { it.toHex2() }
 
 /**
  * Edifier's GATT services and the brand's own serial service, from the app's product table (data/edifier/commands.json).
- * Every W820NB variant uses the same notify/write characteristics; only the service differs per model.
+ * Almost every product uses the same notify/write characteristics; only the service differs per model, and 13 old
+ * Qualcomm-chip models carry their own read/write pair.
  */
 public object EdifierServices {
-    /** The classic serial service the family uses (the base W820NB's own table entry leaves it blank, so the SPP fallback is unconfirmed for that model). */
+    /** The classic serial service most of the catalogue uses; a product whose table entry leaves it blank has no SPP fallback. */
     public const val SPP_UUID: String = "EDF00000-EDFE-DFED-FEDF-EDFEDFEDFEDF"
-    /** The notify characteristic every W820NB variant uses, whatever its service. */
+    /** The notify characteristic almost every product uses, whatever its service. */
     public const val NOTIFY_UUID: String = "48090001-1a48-11e9-ab14-d663bd873d93"
-    /** The write characteristic every W820NB variant uses, whatever its service. */
+    /** The write characteristic almost every product uses, whatever its service. */
     public const val WRITE_UUID: String = "48090002-1a48-11e9-ab14-d663bd873d93"
     /** The tail every Edifier command service ends with (`4809????-1a48-...`). */
     public const val SERVICE_SUFFIX: String = "-1a48-11e9-ab14-d663bd873d93"
 
-    /** The command service of each model in the table, from the app's product table (data/edifier/commands.json `models[].service`). */
-    public val SERVICES: Map<String, String> = mapOf(
-        "W820NB Plus" to "4809a501-1a48-11e9-ab14-d663bd873d93",
-        "W820NB" to "48093801-1a48-11e9-ab14-d663bd873d93",
-        "W820NB Double Gold" to "48097901-1a48-11e9-ab14-d663bd873d93",
-    )
-
-    /** The command service of [model], or null when the model is not in the table (an unlisted model still gets the generic fallback). */
-    public fun serviceOf(model: EdifierModel?): String? = model?.let { SERVICES[it.name] }
+    /** The command service of [model], or null when the model is unknown or USB-only. */
+    public fun serviceOf(model: EdifierModel?): String? = model?.service?.takeIf { it.isNotEmpty() }
 
     /** True when [uuid] is a service only Edifier's devices list: a command service of the `4809????` pattern, or the brand's serial service. */
     public fun isVendorService(uuid: String): Boolean =
@@ -158,11 +152,11 @@ internal class EdifierParser {
 }
 
 /**
- * One Edifier conversation (docs/edifier/PROTOCOL.md): the legacy serial protocol over BLE GATT or classic SPP, for the W820NB family.
- * Settings become writable after the matching read answers, and only where the D8 fingerprint says the model has them: the Plus's own D8 has
- * never been read, so nothing here assumes a fixed feature set. The framing is negotiated by trying v1 (the capture proves it for the family),
- * then v2 plaintext, then v2 XOR; the first valid reply locks it, and the battery reply tells v2 plaintext from v2 XOR (a percent over 100
- * that decrypts to one). Not tried on any device.
+ * One Edifier conversation (docs/edifier/PROTOCOL.md): the Edifier Connect command stack over BLE GATT or classic SPP, for every
+ * product in the app's table. Settings become writable after the matching read answers, and only where the D8 fingerprint says the
+ * model has them, so nothing here assumes a fixed feature set. The framing is negotiated by trying v1, then v2 plaintext, then v2
+ * XOR; the first valid reply locks it, and the battery reply tells v2 plaintext from v2 XOR (a percent over 100 that decrypts to
+ * one). Only the W820NB Plus has been tried on hardware.
  */
 public class EdifierTalk(model: EdifierModel?, private val desired: EdifierDesired? = null) : SessionTalk<EdifierMessage>() {
     private val parser = EdifierParser()

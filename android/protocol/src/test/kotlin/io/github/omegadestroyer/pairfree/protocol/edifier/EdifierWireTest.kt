@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** The wire of the Edifier session, against the frames of the mEDIFIER capture (data/edifier/vectors.json). Not tried on any device. */
+/** The wire of the Edifier session, against the frames of the mEDIFIER capture (data/edifier/vectors.json). Only the W820NB Plus has been tried on hardware. */
 class EdifierWireTest {
     private fun hex(s: String): ByteArray = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
@@ -35,6 +35,18 @@ class EdifierWireTest {
         override fun buttons(): Int? = buttons
         override fun saveName(name: String) { this.name = name }
         override fun saveButtons(mask: Int) { buttons = mask }
+    }
+
+    @Test
+    fun catalogueHoldsEveryConnectProduct() {
+        assertEquals(269, EdifierModels.ALL.size)
+        assertEquals(listOf("W820NB Plus"), EdifierModels.ALL.filter { it.tested }.map { it.name })
+        assertEquals("W820NB Plus", EdifierModels.fromUuids(listOf("0000a500-0000-1000-8000-00805f9b34fb"))?.name)
+        assertEquals("W860NB Pro", EdifierModels.fromName("EDIFIER W860NB Pro")?.name)
+        // A shared name never decides the model alone; the search UUID does.
+        assertEquals(null, EdifierModels.fromName("EDIFIER NeoBuds Pro"))
+        assertEquals(118, EdifierModels.fromUuids(listOf("00003300-0000-1000-8000-00805f9b34fb"))?.appId)
+        assertEquals(3, EdifierModels.ALL.count { it.transport == listOf("usb") })
     }
 
     @Test

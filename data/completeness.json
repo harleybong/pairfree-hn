@@ -4097,10 +4097,10 @@
       "models": [
         "W820NB Plus"
       ],
-      "status": "open",
+      "status": "needs-report",
       "what": "The Plus's framing version (v1 legacy or v2 BES) and encryption (plaintext or XOR 0xA5) are unknown: only the real device's advertisement bytes (manufacturer ID 2016, last byte = encryption, second-to-last = version) or a live capture settles them. The session negotiates by trial (v1, then v2 plaintext, then v2 XOR) in the meantime.",
       "reported": "docs/edifier/PROTOCOL.md section 10, 2026-12-09/10",
-      "needs": "A first connection to a real W820NB Plus, or a BLE advertisement capture of it.",
+      "needs": "A device report or BLE advertisement capture from a real W820NB Plus; the Windows program already controls one, so this is confirmation, not a blocker.",
       "read": [
         "Edifier Connect 8.4.28 BLEManager.java (the negotiation rule)"
       ],
@@ -4219,12 +4219,12 @@
       "id": "edifier-bluetooth-names",
       "brand": "edifier",
       "models": [
-        "W820NB Plus, W820NB, W820NB Double Gold"
+        "All 269 Edifier Connect products"
       ],
-      "status": "open",
-      "what": "The Bluetooth names are guesses (EDIFIER W820NB Plus, EDIFIER W820NB): the app's product table has no Bluetooth name field. The service UUIDs are the reliable identifiers.",
+      "status": "needs-report",
+      "what": "The Bluetooth names are guesses from the product names: the app product table has no Bluetooth name field. Search and service UUIDs are the reliable identifiers, and a shared or generic name never decides the model alone.",
       "reported": "docs/edifier/PROTOCOL.md section 7, 2026-12-09/10",
-      "needs": "The advertised names from a real scan of each model.",
+      "needs": "The advertised name from a real scan of each model.",
       "read": [
         "Edifier Connect 8.4.28 product table (no name field)"
       ],
@@ -4234,16 +4234,20 @@
       "id": "edifier-other-products",
       "brand": "edifier",
       "models": [
-        "All other Edifier products (269 in the app's table)"
+        "All 269 Edifier Connect products"
       ],
-      "status": "open",
-      "what": "Only the W820NB family was researched. The app's table holds 269 products across several protocols (including Qualcomm-based variants); they are out of scope for this pass.",
+      "status": "needs-report",
+      "what": "The whole Edifier Connect catalogue is in data/edifier/commands.json and the session speaks the one command stack the app uses, with framing negotiated and features gated by D8. Only the W820NB Plus has been tried on hardware; every other model needs a device report to confirm its D8 bytes, advertised name and feature set.",
       "reported": "docs/edifier/PROTOCOL.md section 1, 2026-12-09/10",
-      "needs": "Research per product family, starting from the app's table and captures.",
+      "needs": "A device report from a real unit of each model, starting with the ones users own.",
       "read": [
+        "Edifier Connect 8.4.28 decompiled command stack (CommandManager, CommandIndex, D8Bean)",
         "Edifier Connect 8.4.28 product table (269 products)"
       ],
-      "evidence": []
+      "evidence": [
+        "data/edifier/commands.json holds all 269 products with search and service UUIDs",
+        "docs/devices/edifier.md lists every model and its test status"
+      ]
     },
     {
       "id": "edifier-connex",

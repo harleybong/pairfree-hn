@@ -3318,9 +3318,94 @@ abstract class GenerateBrandTables : DefaultTask() {
     }
 }
 
-val generateEdifierTables = tasks.register<GenerateBrandTables>("generateEdifierTables") {
+/** Writes Edifier's wire constants, commands and the full 269-product catalogue from data/edifier/commands.json. */
+abstract class GenerateEdifierTables : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val commandsJson: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        @Suppress("UNCHECKED_CAST")
+        val data = JsonSlurper().parse(commandsJson.get().asFile) as Map<String, Any?>
+        fun str(v: Any?) = "\"" + ((v as String?) ?: "").replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+        fun num(v: Any?) = (v as Number).toInt()
+        @Suppress("UNCHECKED_CAST")
+        val wire = (data["wire"] as Map<String, Any?>?) ?: emptyMap()
+        @Suppress("UNCHECKED_CAST")
+        val features = (data["features"] as Map<String, Any?>?) ?: emptyMap()
+        @Suppress("UNCHECKED_CAST")
+        val commands = (data["commands"] as List<Map<String, Any?>>?) ?: emptyList()
+        @Suppress("UNCHECKED_CAST")
+        val models = (data["models"] as List<Map<String, Any?>>?) ?: emptyList()
+        val out = StringBuilder()
+        out.appendLine("// Generated from data/edifier/commands.json by the generateEdifierTables task. Do not edit.")
+        out.appendLine("package io.github.omegadestroyer.pairfree.protocol.edifier")
+        out.appendLine()
+        out.appendLine("public object EdifierWire {")
+        for ((k, v) in wire) out.appendLine(if (v is String) "    public const val ${k.uppercase()}: String = ${str(v)}" else "    public const val ${k.uppercase()}: Int = ${num(v)}")
+        for ((k, v) in features) out.appendLine("    public const val FEATURE_${k.uppercase()}: Int = ${num(v)}")
+        out.appendLine("}")
+        out.appendLine()
+        out.appendLine("/** One command: [get] is the read's number (or the only one), [set] the write's, [notification] the number the change is notified with. */")
+        out.appendLine("public class EdifierCommand(public val id: String, public val feature: Int, public val get: Int, public val set: Int?, public val notification: Int?)")
+        out.appendLine()
+        out.appendLine("public object EdifierCommands {")
+        out.appendLine("    public val ALL: List<EdifierCommand> = listOf(")
+        for (c in commands) {
+            val f = c["feature"]
+            val feature = if (f is String) num(features.getValue(f)) else num(f ?: 0)
+            out.appendLine("        EdifierCommand(${str(c["id"])}, $feature, ${num(c["command"])}, ${c["set"]?.let { num(it).toString() } ?: "null"}, ${c["notification"]?.let { num(it).toString() } ?: "null"}),")
+        }
+        out.appendLine("    )")
+        for (c in commands) out.appendLine("    public const val ${(c["id"] as String).uppercase().replace(Regex("[^A-Z0-9]"), "_")}: String = ${str(c["id"])}")
+        out.appendLine("}")
+        out.appendLine()
+        out.appendLine("/** One product of the Edifier Connect table. The Bluetooth [names] are guesses; [searchUuid] and [service] identify it. */")
+        out.appendLine("public class EdifierModel(public val appId: Int, public val name: String, public val names: List<String>, public val transport: List<String>, public val chip: String, public val kind: String, public val tws: Boolean, public val service: String, public val searchUuid: String, public val readUuid: String, public val writeUuid: String, public val sppUuid: String, public val find: Boolean, public val tested: Boolean)")
+        out.appendLine()
+        out.appendLine("public object EdifierModels {")
+        val groups = models.chunked(20)
+        for ((gi, group) in groups.withIndex()) {
+            out.appendLine("    private fun group$gi(): List<EdifierModel> = listOf(")
+            for (m in group) {
+                @Suppress("UNCHECKED_CAST")
+                val names = ((m["bluetooth_names"] as List<String>?) ?: listOf(m["name"] as String)).joinToString(", ", "listOf(", ")") { str(it) }
+                @Suppress("UNCHECKED_CAST")
+                val transport = ((m["transport"] as List<String>?) ?: emptyList()).joinToString(", ", "listOf(", ")") { str(it) }
+                out.appendLine("        EdifierModel(${num(m["app_id"])}, ${str(m["name"])}, $names, $transport, ${str(m["chip"])}, ${str(m["kind"])}, ${m["tws"] == true}, ${str(m["service"])}, ${str(m["search_uuid"])}, ${str(m["read_uuid"])}, ${str(m["write_uuid"])}, ${str(m["spp_uuid"])}, ${m["find"] == true}, ${m["tested"] == true}),")
+            }
+            out.appendLine("    )")
+        }
+        out.appendLine("    public val ALL: List<EdifierModel> = " + groups.indices.joinToString(" + ") { "group$it()" })
+        out.appendLine()
+        out.appendLine("    /** The one product whose Bluetooth name is [name], or null when the name is shared or too generic to decide. */")
+        out.appendLine("    public fun fromName(name: String): EdifierModel? {")
+        out.appendLine("        val n = name.trim()")
+        out.appendLine("        val hits = ALL.filter { m -> m.names.any { it.equals(n, ignoreCase = true) } }")
+        out.appendLine("        if (hits.size != 1) return null")
+        out.appendLine("        val distinctive = n.contains(\"edifier\", ignoreCase = true) || (n.length >= 6 && n.any { it.isDigit() }) || n.count { it == ' ' } >= 1 && n.length >= 8")
+        out.appendLine("        return if (distinctive) hits[0] else null")
+        out.appendLine("    }")
+        out.appendLine()
+        out.appendLine("    /** The product whose search or service UUID is in [uuids]; the search UUID decides first, a shared service only when it is unique. */")
+        out.appendLine("    public fun fromUuids(uuids: List<String>): EdifierModel? {")
+        out.appendLine("        val list = uuids.map { it.lowercase() }")
+        out.appendLine("        ALL.firstOrNull { it.searchUuid.isNotEmpty() && it.searchUuid in list }?.let { return it }")
+        out.appendLine("        val byService = ALL.filter { it.service.isNotEmpty() && it.service in list }")
+        out.appendLine("        return byService.singleOrNull()")
+        out.appendLine("    }")
+        out.appendLine("}")
+        val dir = outputDir.get().asFile.resolve("io/github/omegadestroyer/pairfree/protocol/edifier")
+        dir.mkdirs()
+        dir.resolve("EdifierTables.kt").writeText(out.toString())
+    }
+}
+
+val generateEdifierTables = tasks.register<GenerateEdifierTables>("generateEdifierTables") {
     commandsJson = rootProject.layout.projectDirectory.file("../data/edifier/commands.json")
-    brandClass = "Edifier"
-    packageName = "io.github.omegadestroyer.pairfree.protocol.edifier"
     outputDir = layout.buildDirectory.dir("generated/edifier")
 }

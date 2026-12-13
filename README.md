@@ -7,7 +7,7 @@
 - **Brazilian Portuguese.** The whole app in pt-BR, on Android and on Windows.
 - **Soundcore P31i game mode, with multipoint and LDAC at the same time.** The official Soundcore app turns multipoint and LDAC off when game mode is on; here all three stay on together. Tried on real earbuds.
 - **QCY MeloBuds A30 game mode.** The A30's game mode is wired up (added, not yet tried on real earbuds).
-- **Edifier, including the W820NB Plus.** Battery, noise control, EQ presets, game mode, LDAC, renaming and button modes. The Windows program was tried with a real W820NB Plus. The fork also remembers the name and button modes you set and re-applies them when the headphones connect: the official app lets them fall back to the defaults when the headphones are switched off.
+- **Edifier, the whole Edifier Connect catalogue.** All 269 products in the app table are known by their UUIDs, with battery, noise control, EQ presets, game mode, LDAC and LHDC, multipoint, renaming and button modes where each model offers them. The Windows program was tried with a real W820NB Plus; the other models await a hardware test. The fork also remembers the name and button modes you set and re-applies them when the headphones connect: the official app lets them fall back to the defaults when the headphones are switched off.
 - **A Windows installer.** The original's Windows program has no installer; this fork ships `pairfreehn-v<version>-setup.exe`, an option to start with Windows, and keeps its settings in `%APPDATA%\PairFree\PairFree.toml` instead of next to the program, so they survive in Program Files.
 - **Android battery and RAM.** The status notification and the device screen poll less often when nothing is changing.
 - **Updates from this fork.** Android and Windows check this fork's releases for updates, not the original's. On Android the check runs only when you tap it, and the new APK is handed to the system installer. On Windows a download is installed only after its signature checks against this fork's own release key.
@@ -161,8 +161,8 @@ comes from the brands' own apps, other open-source projects and the reports of p
 | [Dell Audio](docs/devices/dell.md) | 9 | EB525 |
 | [Fairphone](docs/devices/fairbuds.md) | 5 | — |
 | [Moondrop](docs/devices/moondrop.md) | 80 | — |
-| [Edifier](docs/devices/edifier.md) | 3 | — |
-| **Total: 23 brands** | **1142** | **44 tried** |
+| [Edifier](docs/devices/edifier.md) | 269 | W820NB Plus |
+| **Total: 23 brands** | **1408** | **45 tried** |
 <!-- devices-summary:end -->
 
 ## Coming next

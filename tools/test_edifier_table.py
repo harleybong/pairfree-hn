@@ -77,8 +77,8 @@ class EdifierCommands(unittest.TestCase):
         self.assertEqual(len(gets), len(set(gets)), "get numbers are unique")
         self.assertEqual(len(sets), len(set(sets)), "set numbers are unique")
         self.assertFalse(set(gets) & set(sets), "no number is both a get and a set")
-        self.assertEqual({"07", "C2", "CD", "CE", "CF"}, set(table.get("never", {})),
-                         "the never-send commands are 07 reset, C2 playback, CD disconnect, CE power off, CF re-pair")
+        self.assertTrue({"07", "C2", "CD", "CE", "CF"} <= set(table.get("never", {})),
+                        "the never-send commands include 07 reset, C2 playback, CD disconnect, CE power off, CF re-pair")
         never_numbers = {int(k, 16) for k in table.get("never", {})}
         for c in table["commands"]:
             self.assertNotIn(c["command"], never_numbers, c["id"])
@@ -95,12 +95,18 @@ class EdifierCommands(unittest.TestCase):
     def test_models(self):
         table = load("commands.json")
         models = table["models"]
-        self.assertEqual(3, len(models))
+        self.assertEqual(269, len(models), "the whole Edifier Connect product table")
+        self.assertEqual(269, len({m["app_id"] for m in models}), "one entry per app product id")
+        searches = [m["search_uuid"] for m in models if m["search_uuid"]]
+        self.assertEqual(len(searches), len(set(searches)), "search UUIDs are unique")
+        self.assertEqual(3, sum(1 for m in models if not m["service"]), "three USB-C products have no Bluetooth link")
+        tested = [m["name"] for m in models if m.get("tested")]
+        self.assertEqual(["W820NB Plus"], tested, "only the Plus has been tried on hardware")
         for m in models:
-            self.assertTrue(re.fullmatch(r"4809[0-9a-f]{4}-1a48-11e9-ab14-d663bd873d93", m["service"]), m["name"])
+            if m["service"]:
+                self.assertTrue(re.fullmatch(r"4809[0-9a-f]{4}-1a48-11e9-ab14-d663bd873d93", m["service"]), m["name"])
             self.assertTrue(m["bluetooth_names"], m["name"])
-            self.assertIn("search_uuid", m)
-            self.assertFalse(m.get("tested", False), m["name"])
+            self.assertIn(m["kind"], ("earbuds", "headphones", "speaker", "usb"), m["name"])
         plus = next(m for m in models if m["name"] == "W820NB Plus")
         self.assertEqual("4809a501-1a48-11e9-ab14-d663bd873d93", plus["service"])
         self.assertEqual("0000a500-0000-1000-8000-00805f9b34fb", plus["search_uuid"])
@@ -108,18 +114,20 @@ class EdifierCommands(unittest.TestCase):
     def test_devices_match_commands(self):
         devices = load("devices.json")["products"]
         table = load("commands.json")
+        self.assertEqual(len(table["models"]), len(devices))
         self.assertEqual({m["name"] for m in table["models"]}, {d["name"] for d in devices})
+        self.assertEqual({str(m["app_id"]) for m in table["models"]}, {d["id"] for d in devices})
         for d in devices:
-            self.assertFalse(d["hardware_test"], d["name"])
+            self.assertEqual(d["name"] == "W820NB Plus", d["hardware_test"], d["name"])
             self.assertIn(d["verification"], ("apk", "capture"), d["name"])
 
     def test_services_match_kotlin(self):
-        """EdifierServices.SERVICES in EdifierTalk.kt must hold the same services as commands.json."""
+        """The generated catalogue carries the services; EdifierTalk keeps only the shared constants."""
         talk = (ROOT / "android/protocol/src/main/kotlin/io/github/omegadestroyer/pairfree/protocol/edifier/EdifierTalk.kt").read_text(encoding="utf-8")
-        table = load("commands.json")
-        for m in table["models"]:
-            self.assertIn(m["service"], talk, m["name"])
         self.assertIn("EDF00000-EDFE-DFED-FEDF-EDFEDFEDFEDF", talk)
+        self.assertIn("48090001-1a48-11e9-ab14-d663bd873d93", talk)
+        gradle = (ROOT / "android/protocol/tables.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn("class GenerateEdifierTables", gradle)
 
 
 if __name__ == "__main__":

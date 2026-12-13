@@ -17,8 +17,9 @@ import io.github.omegadestroyer.pairfree.protocol.widget.NoiseChoice
 import kotlinx.io.IOException
 
 /**
- * Edifier (Edifier Connect), written from the research in docs/edifier/. Recognised by the model names of the app's tables and, as a fallback,
- * by the brand word, so an unlisted product still gets what its features offer. Not tried on any device.
+ * Edifier (Edifier Connect), written from the research in docs/edifier/. The whole app catalogue is recognised by search or service
+ * UUID and by model name, and, as a fallback, by the brand word, so an unlisted product still gets what its D8 fingerprint offers.
+ * Only the W820NB Plus has been tried on hardware.
  */
 object EdifierSpec : BrandSpec(Brand.EDIFIER) {
     override val officialApp = "Edifier Connect"
@@ -35,26 +36,38 @@ object EdifierSpec : BrandSpec(Brand.EDIFIER) {
     private fun product(device: Paired): EdifierModel? = EdifierModels.ALL.firstOrNull { it.name == device.model } ?: EdifierModels.fromName(device.name)
 
     override fun paired(address: String, name: String, uuids: List<String>): Paired? {
-        val known = EdifierModels.fromName(name)
+        val known = EdifierModels.fromUuids(uuids) ?: EdifierModels.fromName(name)
         if (known == null && !name.contains("Edifier", ignoreCase = true)) return null
-        return Paired(address, name, brand, EdifierServices.SPP_UUID, known?.name)
+        if (known != null && known.transport == listOf("usb")) return null
+        val spp = known?.sppUuid?.takeIf { it.isNotEmpty() } ?: EdifierServices.SPP_UUID
+        return Paired(address, name, brand, spp, known?.name)
     }
 
     override fun model(device: Paired, state: EarbudState): Model? =
-        product(device)?.let { Model(it.name, it.names, "Edifier", form = Form.HEADPHONES) }
+        product(device)?.let {
+            Model(it.name, it.names, "Edifier", form = when (it.kind) {
+                "earbuds" -> Form.EARBUDS
+                "speaker" -> Form.SPEAKER
+                else -> Form.HEADPHONES
+            })
+        }
 
     override fun driver(device: Paired, host: DriverHost): BrandDriver = EdifierDriver(host, device, product(device))
 
     /**
-     * BLE GATT first (as mEDIFIER does on Android), on the model's own command service, then the classic serial channel as a fallback.
-     * The MTU asked for (64) covers the longest frame, a 30-character rename; the app itself chunks to 20 bytes, so a smaller negotiated
-     * MTU would need session-level chunking instead (docs/edifier/PROTOCOL.md, open items).
+     * BLE GATT first (as mEDIFIER does on Android), on the model's own command service and characteristics, then the classic serial
+     * channel as a fallback where the product table lists one. The MTU asked for (64) covers the longest frame, a 35-character rename.
      */
     override suspend fun open(env: OpenEnv, device: Paired, driver: BrandDriver): ControlLink {
         val product = product(device)
         val service = EdifierServices.serviceOf(product)
         if (env.transport.hasLe && service != null) {
-            val spec = GattSpec(GattUuids(service, EdifierServices.NOTIFY_UUID, EdifierServices.WRITE_UUID, 64))
+            val spec = GattSpec(GattUuids(
+                service,
+                product?.readUuid?.takeIf { it.isNotEmpty() } ?: EdifierServices.NOTIFY_UUID,
+                product?.writeUuid?.takeIf { it.isNotEmpty() } ?: EdifierServices.WRITE_UUID,
+                64,
+            ))
             suspend fun openGatt(target: LeTarget): ControlLink? = try {
                 env.hold(env.transport.gatt(target, spec, env.linkLog)).apply { connect() }
             } catch (e: IOException) {
@@ -67,6 +80,7 @@ object EdifierSpec : BrandSpec(Brand.EDIFIER) {
                 if (found != null) openGatt(found)?.let { return it }
             }
         }
+        if (product != null && product.sppUuid.isEmpty()) throw IOException("Edifier GATT service unavailable and this model has no serial link")
         return super.open(env, device, driver)
     }
 }
