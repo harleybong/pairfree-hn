@@ -51,7 +51,7 @@ AA  command  length  payload
 - **AA** starts every frame (`CmdBase.HEADER_COMMAND`, 170). There is no checksum.
 - **length** is one byte, the payload's, except for command `06` (feature records, section
   4.6), whose length is two bytes, low byte first (`Command3`). The custom EQ write (`41`) adds
-  a packet count after a one-byte length; PairFree does not send it.
+  a packet count after a one-byte length; PairFree sends it too (`JblEq.write41`: the length, the number of parts, each part led by its index, then the closing frame).
 - A reply comes back under its own number for some commands (`11` → `12`, `21` → `22`) and
   under the same number for the rest (`25`, `91`, `06`).
 - A write is acknowledged with `AA 00 len <command> <status>` (`HandleParse`, `RET_DEV_ACK`).
@@ -153,8 +153,20 @@ TalkThru (`CmdGen.genSetANCModes`, `HandleParse` case 23). JblTray recorded, on 
 | off | `AA 91 01 13` |
 
 The reply (`12`, and JblTray saw `10` too) has the same pairs; the mode whose value is not 0 is
-on, none means off. Sub-commands `20` to `22` set and read the noise cancelling level and
-sub-modes `00` to `02` other modes; PairFree does not use them yet.
+on, none means off. Sub-commands `20` to `22` set, read and answer advanced noise cancelling (sections 4.7 and 4.17).
+Sub-command `00` writes and `01` reads the noise cancelling mode, answered by `02` and the mode (`CmdGen.genSetANCSubModes` and `genReqANCSubModes`, `HandleParse` case 23;
+`ANCSubModes`: 0 off, 1 sports, 2 everyday, 3 travel, 4 active, 5 adaptive): `AA 91 02 00 <mode>` and `AA 91 01 01`. JBL's app uses it on the Tour One (`AscCardForAncMode`, the one
+dashboard file that names that card: its two choices are True Adaptive NC, 5, and Everyday, 2, the off mode showing as Everyday), and PairFree offers it there as the row "Noise cancelling
+mode" (`anc_style`, 2026-12-11; tests in `JblGapsTest`). Never tried on earbuds.
+
+The old Home screen's other modes (2026-12-12, `jbl-anc-sports-and-submodes`; `JblSubModeTest`) come from the product list's `dashboardModel.ancSubMode`, four flags for Everyday, Travel, Active and True Adaptive NC: the Club Pro+ and the
+UA Project Rock have Everyday and Active, the Live Pro+ Everyday, Travel and Active, the Tour One Everyday and True Adaptive NC (above). `ln.r`'s click first turns noise cancelling on when it is off (`ln.r.w`), then writes the mode, and PairFree
+does the same (`devices.json` `anc_sub_modes`, the row `jbl_anc_style`). How the mode is written depends on the control class:
+
+- The Harman models (Live Pro+, UA Project Rock; `BesSdkControl.setANCSubModes`): command 91's sub-command 00, `AA 91 02 00 <mode>` (4 Active, 3 Travel, 2 Everyday), read with `AA 91 01 01`; the earbuds' 1, the sports flag, and 0, off, show as Active and Everyday as the pop-up does (`ln.r.o`). The UA Project Rock's sports switch (`ln.e0`) is the same write, Active 4 or off 0 (the registry's earlier "3 or 0" was wrong: `ln.g0.a` numbers ACTIVE 4). The BES noise write never carries the sports flag (`BesDeviceStatusControl.setAncSetting`).
+- The Club Pro+ (`ClubProControl.setANCSubModes`, on Airoha's chips): noise cancelling on with the sports filter for Active, the plain filter for Everyday, the level -10 dB or -15 dB. The filter is the noise write's (`AirohaDeviceStatusControl.convertToAirohaAncIndex`: filter 1 with the sports flag is Airoha's filter 2); on the AB1568 and AB158x the gain is disabled and the write is `0E06 00 0A 02 00`, on the AB1562 `00 0A 02 01 01`, on the AB155x `00 0A 02` and then the gain command `0E06 00 0F <hundredths of a dB, low byte first>` (`MmiStageSetAncPassThruGain`, -1000 or -1500). The earbuds' filter 2 is read as Active. Which chip the Club Pro+ has is not known; each is written as its own code does.
+
+The Live Free NC+, Reflect Mini NC and Reflect Aero have the same `setANCSubModes` code but no `ancSubMode` flags (no pop-up), so JBL's app never offers it for them (checked: the product list's `dashboardModel` entries of all four models, `ln.r` and `NormalDashControl.openANCPopup`).
 
 ### 4.5 The older noise commands: `31`, `32`
 
@@ -274,14 +286,17 @@ The noise cycle is `0B` (noise cancelling and ambient sound) or the one the tap 
 `0B`, `0C`, `0D`); headphones and the Endurance Peak 3 start with `0D` (Ambient Aware and off),
 `gesture_noise` in `devices.json`. The hold is `A1` while the earbuds' voice assistant is the phone's
 default (`AppUtils.isDefaultMultiAi`); with Google Assistant or Alexa chosen in JBL's app, the
-playback set holds for that assistant instead. PairFree does not read that choice and always writes
-`A1`. The read names a side's set by its tap action, else its hold (`CustomGesture.generateName`).
+playback set holds for that assistant instead (Google Assistant 164, Alexa 166, Xiaowei 168; the other sets hold nothing then; `xp.p.b`). PairFree reads the choice from the
+whole status (the byte after the EQ preset: 01 Google Assistant, 02 Alexa, 03 and 04 Xiaowei, DF the phone's own, `HandleParse.parseMultiAI`) and writes the hold the app writes
+(`JblExtras.holdAction`, 2026-12-11; tests in `JblGapsTest`), `A1` until the status is read. The newer page's sets (section 4.9.1) carry their own holds in the dashboard files and are
+written as they are. The read names a side's set by its tap action, else its hold (`CustomGesture.generateName`).
 The other gesture pages: `GestureUi4Card` (section 4.9.1); the customized button page
 of 23 protocol 4 models is section 6.1. `HeadLive670GestureCard` and `HeadLive770GestureCard` (Live 670NC, 770NC,
 675NC and 775NC) open this same page for the left channel alone, so those headphones get these sets, starting the
-noise set at `0D` as headphones do. Not covered yet: `HeadTourOneGestureCard` (the Tour One's class reads gestures but
-has no write; what it sets is tap and hold on the touch panel, `AA 79 03 00 01` and the function, from the customize
-controls page) and `HeadQuantumGestureCard` (the Quantum 360 and 910 headsets' touch panel page, `wp.k`). Touch sensitivity (protocol 4 features `4033` and `4034`) sits on the
+noise set at `0D` as headphones do. `HeadTourOneGestureCard` is the Tour One's function button (left: voice assistant or sound modes, command `78`) and touch panel (right: voice
+assistant, ambient sound control or TalkThru, command `79`), both built (section 4.18; the card observes `getTouchPanelControl` and the function control and has no other write), and
+`HeadQuantumGestureCard` (`wp.k`) is the Quantum headsets' dials and microphone button, built (section 4.18; the Quantum 910 family's own writes are refused by the Airoha SDK
+itself). Touch sensitivity (protocol 4 features `4033` and `4034`) sits on the
 customized-button page, whose levels come from the same server resources, so it is left out too.
 
 ### 4.9.1 The newer gesture page (`GestureUi4Card`)
@@ -301,6 +316,13 @@ right; actions as section 4.9, play or pause alone being 8), writing only the ge
 
 `devices.json` keeps the sets as `ui4_gestures`. Not tried on any of them.
 
+### 4.9.2 The older gesture variant (Live 300TWS)
+
+`Live300TwsSdkControl` writes touch controls with `ProtocolVersion.VERSION_OLD` (2026-12-12, `jbl-old-bes-gestures`; `JblOldGestureTest`): one frame a gesture, `AA 71 03 <enable> <gesture> <action>` (`CmdGen.genSetGestureControlOld71`; the enable byte is 1, the gesture's byte as in section 4.9, the action JBL's id), and `getGestureStatus` asks four gestures one at a time, `AA 72 01 <gesture>`, answered `AA 73 03 <enable> <gesture> <action>`
+(`BesDeviceStatusControl` cases 14 and 15; the gesture ids the app names are 17, 18, 4 and 8, which `getGestureType` turns into the left and right forward swipes, 02 and 04, and the right double and triple tap, 0A and 0B). The page is the settings page (`em.o`, `AppUtils.setCommandAiRoHaGesture`) with the sets Playback (tap 8, double 5, triple 6), Ambient (the Live 300TWS' tap is Ambient Aware, 3; double tap 4; the right side writes its triple tap before its double tap),
+Volume (1, 2), Voice assistant and None, each with the hold (161 while the phone's assistant is the choice, else 0), written in the order the code builds them. The voice assistant is on one earbud at a time: when the other side has it, that side goes to playback (the right) or noise control (the left) in the same write. The reads tell the app nothing of the sets (it keeps its own record, and reads neither tap), so the rows show the set last written in the connection and, for the right earbud, what its double tap says (5 playback, 4 ambient, 2 volume).
+The other nine older BES models inherit the batch write (VERSION_NEW) and have no old variant. Never tried on earbuds.
+
 ### 4.10 Adaptive noise cancelling and auto compensation: `91`
 
 Two of the noise card's "customize" entries (`AdaptiveAncCard`, `AutoCompensationCard`), each a
@@ -312,8 +334,8 @@ AA 91 <length> 22 (<type> <value>)...    reply
 AA 91 03 20 <type> <0 or 1>    write one
 ```
 
-Types: `01` adaptive noise cancelling, `08` auto compensation (and, not offered by PairFree, `04`
-the manual level, `05` leakage and `06` ear canal compensation, `A1` the Ambient Aware level). JBL's
+Types: `01` adaptive noise cancelling, `08` auto compensation, `04` the manual level, `A1` the Ambient Aware level (section 4.17), `05` leakage and `06` ear canal compensation (section 4.17;
+the Harman models only). JBL's
 app writes one type at a time. Protocol 4 has them as features `27` (AdaptiveANC) and `32`
 (AutoCompensation), the status bit and level 127.
 
@@ -356,7 +378,11 @@ Live Beam 3 (the fit checks), the Tune Flex and Tune Flex 2 (the ear tips) and e
   Bluetooth address as six bytes, 194 its language): ids 1 to 17 are the pages the case's screen can show (ambient sound control, equalizer, speak to chat, 3D spatial sound,
   low volume EQ, VoiceAware, auto play and pause, Silent Now, earbuds in the case, timer, lock screen wallpaper, notifications, find my buds, flashlight, music playback, volume,
   screen brightness), each 1 for shown and 0 for hidden (`ChargingCaseFeatureCmd.toBytesSet`, whose list form writes each page's id with `pageDisplay`). A write is `00` and the pairs.
-  `03` launches the case's firmware update and is never sent.
+  `03` launches the case's firmware update and is never sent. The pages' ids go on past 17 in the app (`FeatureShortcut`): 18 ear tips sound settings, 19 24-hour time, 20 audio source, 21 case clock, with
+  the page's order and whether it may be configured coming from the protocol 4 case configs (`DeviceInfoFeature5.Case*PageConfig`). On the Airoha LE Audio class (`TourPro3LeControl`) the app reads the pages
+  twice, as the 0081 struct and as this frame passed through `0093` (`AA A4 01 01`), and writes the list form (`AA A4 00` and the id and value pairs) through `0093` when the page list is set, the struct otherwise;
+  PairFree sends the passthrough read on those models only, keeps the answer in the device report (`race.0093.a4`, the case's address blanked) and writes the pages as the struct, reading `0081` back after each
+  change (`JblHarmanKitRace.readBack`). Which of pages 18 to 21 a case lists is for a report to show.
 - **The clock** (`A7`). JBL's app sends it on every connection to every model (`gn/p0.java` on `CONNECT_STATUS`), and the control class decides: the BES models write
   `00 01 hh mm ss weekday day month yearLo yearHi` with the phone's local time (weekday 0 is Sunday; `SyncTimeToDeviceCmd.toBytesSet(long)`), and so does PairFree, once, when the
   channel opens, on the models whose config has the `SyncTimeCard`. The display format (`02` and 1 for 12 hours, 2 for 24 hours, the variant with the format) belongs to the models that
@@ -500,6 +526,19 @@ Read from `CmdGen`, `HandleParse` (cases 19 and 20), `FunctionButtonFragment`, `
 
 Read from `AirohaDeviceStatusControl` (`setAdvanceAnc`, `execFlow` cases 33 to 35), `AncStageSetEnvironmentDetectionStatus`, `AncStageGetEnvironmentDetectionStatus`, `AncStageGetFullAdaptiveAncStatus` and `AncStageSetFullAdaptiveAncStatus` (2026-11-24). The Live Buds 3 and Tour Pro 3's adaptive switch is the environment detection status: RACE `0E17` with the type 3 and 0 or 1 (a read sends the type 3 and the action 2; the answer repeats the type and holds the status). The leakage and ear canal switches of the customize page are not sent on the Airoha models: the two flows of `setAdvanceAnc` take only the adaptive, auto compensation, manual level and Ambient Aware entries. Auto compensation is `setFullAdaptiveAncStatus`, which the card's switch calls as `setFullAdaptiveAncStatus(1, AirohaFullAdaptiveAncInfo(1, 1, 2, 8, 0))` on every model but the 20D8 and 20D9 (`execFlow` case 34). `doSetFullAdaptiveAncStatus` turns the info's mode 1 into the stage's mode 10 and the filter 1 stays 1; `AncStageSetFullAdaptiveAncStatus` then sends RACE `0E06` (the same id as the noise control command) with 15 bytes: a zero, 10, the filter, 5, 1, 0, the mode (10), the power saving mode (1), 0, the passive rate (8) and the active rate (2), and zeros. A read is `0E26` with `00 0D 00 00`; the answer holds the type (13) and the mode at bArr[7] and bArr[8], which the app turns into on when the mode is not 0 (`FullAdaptiveAncListener.onRead`). Off is, on the Live Buds 3 (and the 20D4 and 20D5), a plain noise cancelling write (filter 1, mode 0: `setAncSetting`), on the Tour Pro 3 and the rest RACE id `0095` (`RACE_SET_AUTO_COMPENSATION_OFF`, `MmiStage_SetAutoCompensationOff`) with one zero byte, answered by the status byte and the state. The 20D8 and 20D9 use their own `MmiStage_SetAutoCompensationStatus` (RACE `0E13`), which PairFree has no model for. PairFree reads it again after each write. Never tried on earbuds.
 
+### 4.20 The voice assistant
+
+2026-12-12 (`jbl-voice-assistant-choice`; `JblAssistantTest`). The page of the dashboards' `VoiceAssistantCard` and `VoiceAssistantLeAudioCard` (`gs.m`, twin `gs.e`) offers the phone's own assistant, Google Assistant and Alexa (Alexa is left out of the Tune 245NC, Live 775NC, Tune 775NC and 777NC, Endurance Peak 3 and Tune Flex, and of the Tune Beam and Tune Buds until their firmware is newer than 2.0.0 and 4.0.0, `js.a`; Xiaowei is the Chinese-market choice and
+is shown only when the earbuds report it). The choice is `EnumMultiAIStatus` through `CmdBase.values_multi_ai`: 00 off, 01 Google Assistant, 02 Alexa, 03 and 04 Xiaowei, DF the phone's own. `onOK` writes, in this order: the touch sets' holds, the hot word mode, then the choice (`gn.n.L1`, `setMultiAIStatus`), and asks for it again (`Z`, `getMultiAIStatus`).
+
+- **The choice** on the Harman models (BES and protocol 3): `AA 34 01 <value>`, read as status type 35 (`AA 21 01 35`, answered `AA 22 02 35 <value>`, `HandleParse.parseMultiAI`), which the whole status carries too (its sixth byte).
+- **The holds** (`gs.m` onOK, `sp.a.b`, `xp.p.e`; `JblAssistant.rewrite`): with the phone's own assistant both sides' sets are written again (a side is named by its tap, else by its hold, `sp.a.f`): playback (10, 5, 6, 161), noise control (the tap kept, 4, the triple tap 14 on the Quantum TWS, 161), volume (1, 2, 14 or 0, 161), play/pause (8, 5, 6, 161), voice assistant (160, 0, 0, 161), anything else four zeros; with another assistant only the sides on the playback set are written, with the hold 164 Google Assistant,
+  166 Alexa, 168 Xiaowei, and the other sets keep theirs. A side of the sports set, or one nothing is known of, PairFree leaves alone (JBL's code would write zeros). The headphones with a customized gesture page in the product list (Live 670NC, 675NC, 770NC; `xp.p.j() && isHeadBand()`) write the right side's playback set instead: gestures 2, 4, 8 and 50 as 10, 5, 6 and the hold. One batch write (`AA 77`) on the Harman models.
+- **The hot word** (`AppUtils.isSupportHotwordMode`, not Airoha; the Tour One, Reflect Flow Pro, Tour One M2, Live 670NC, 675NC, 770NC, Live Flex, Live Pro 2 and Tour Pro 2): Alexa turns it on, `AA 92 03 00 02 01` (`generateSetHotwordModeCmd`: 00, the assistant's number, the status), read with `AA 92 01 01`, answered `AA 92 03 <sub> <assistant> <status>`. The Alexa page has a switch for it (`gs.m.onCheckedChanged`), which PairFree shows while Alexa is the assistant.
+- **The Airoha models** (Live Free 2, Reflect Aero, Quantum TWS, Tune 670NC, 770NC, 775NC, 777NC; `AirohaDeviceStatusControl` flow 13, `AirohaMmiMgr.setVaIndex` and `getVaIndex`): one byte in NV key `F2EA`, 0 Alexa, 1 Google Assistant, 2 Xiaowei, FF the phone's own (`convertToAirohaAiIndex` and `convertToHarmanAiIndex`), written with `0A01` (to the other earbud first through the relay, as the PEQ's) and reloaded with `0A09`, the read `0A00` on both earbuds counting only when they agree. The touch sets go first, through the key maps as the gesture page writes them (the second long press 5 and 6 as 0). The AB1562's adapter has none (`AirohaAB1562DeviceStatusControl.setMultiAIStatus`: "not implement"), so the row is not shown on that chip. NV key writes are exactly JBL's (owner, 2026-11-04).
+
+Still open in the registry (`jbl-voice-assistant-other-pages`): the older BES models' own page (`VoiceAssistantFragment`, reached from `em.o`'s voice assistant set) and the protocol 4 models, whose `General4Control.setMultiAIStatus` writes the feature `MultiAI` but whose dashboards carry only a `Hotword` flag. Never tried on earbuds.
+
 ### 4.15 The LE Audio switch
 
 Read from JBL Headphones 5.37.10 (2026-11-24): `LeAudioCard`, `GetSetFeatureCmd`, `General4Control.setFeatures`, `TourPro3LeControl`, `Tune770ncControl` and `AirohaDeviceStatusControl.writeHmCommand`. The card calls `BaseControl.setFeatures({1: on})` after a dialog that says the earbuds restart their link. On the Harman models that is command `B1` (`GetSetFeatureCmd`): a read is `00` and, for each key, the key and `00`; a write `01`, the key, the size 1 and the value; the answer (`aab1`) holds the sub-command and then key, size and value. Key 1 is the LE Audio switch (`LEAudioStatus`), 2 Auracast and 4 accidental touch prevention. On protocol 4 it is feature 2976 (`LEAudioUniCastStatus`), a status bit and level byte. On the Airoha models the `B1` frame goes inside the passthrough `0093` (`MmiStage_SendHmCmd`), as the clock does; PairFree lets through only a read or a write of key 1. The Tune 670NC has the card but its control class does nothing for `setFeatures`, so it gets no row. PairFree shows the row once the earbuds answer the read, instead of the app's per-model capability table (`qm.c`'s `le_audio_unicast`). Never tried on earbuds.
@@ -514,8 +553,7 @@ where `HomeActivity` asks for it; noise cancelling where the product has a `dash
 shows it; Ambient Aware and TalkThru otherwise); auto power-off by `autoOffType` (0 one byte, 1 the timer); pause when
 taken off where `SettingActivity` shows it (Live 300TWS, Live Pro, Tour Pro TWS, UA Project Rock); Smart Audio & Video
 and Find My Buds by `smartAudioVideo` and `hasFindMyBuds`; the EQ as the Club One's (`setEQPreset` is command `40`,
-`setEQSetting` the `41` transfer). PairFree shows each setting once the device answers its read. Their gestures,
-written in the older variant of the gesture command, are not covered.
+`setEQSetting` the `41` transfer). PairFree shows each setting once the device answers its read. The Live 300TWS writes its gestures in the older variant of the gesture command (`AA 71`, `AA 72` and `AA 73`, section 4.9.2).
 
 `devices.json` gives each model's:
 
@@ -618,8 +656,9 @@ device.
 - **Mode 2** (Tune 530/535/730/735/520BT2, Tune 680/780/785NC, Sense Pro, Soundgear Clips, Junior
   Free, Endurance Pace, Run 3 and Peak 4): the app waits for the earbuds to report PairingStatus
   (feature `46`) = 1, which arrives on `...0001` as a normal frame, before it treats the link as
-  up. It never bonds itself, so this reflects the ordinary Bluetooth pairing. PairFree does not
-  block on it: its reads simply go unanswered until the earbuds are ready, as for any brand.
+  up. It never bonds itself, so this reflects the ordinary Bluetooth pairing. PairFree opens a device Android already bonded, which reports 1; the app's own use of the status is the
+  scan flow's: on 0 it sends a volume key press to start the bond and gives up after 30 s (`gn/f0` `T`), a step PairFree has no counterpart for because it never connects to a device that
+  is not paired; checked: `gn/f0.java` (the only place the status is acted on), `gn/l0.java` (where the feature is read) and `DeviceInfoFeature5.PairingStatus` (one byte, no other use).
 - **Mode 3** (Live Beam, Buds and Flex 4): the app subscribes `...0003`, writes the checksum of
   this phone's Bluetooth name (CRC-16/ARC, section 3) as feature `7` to `...0003`, waits up to 1 s
   for the earbuds to echo it, then carries on regardless. PairFree writes the checksum and carries
@@ -680,7 +719,7 @@ through `gi.c` (`gi.a` for the LE Audio classes, the same SDK). Their commands a
 Airoha's serial UUID in PairFree 0.3.2 and, by the user, worked throughout (`data/jbl/reports/20F1_v8.1.5.txt`,
 GitHub issue #4). Every read PairFree sends on connecting answered with status 0: the chip, both earbuds' battery
 and the case's, the firmware, noise control, Smart Audio & Video, balance, the config keys and JBL's extras. 0.3.2
-did not yet read the model name (NV `1003`); whether it answers is still to see.
+asked for no model name; PairFree reads it now (NV `1003`, and the other chips' keys, in the table of section 10), and no report has shown a Live Buds 3's answer to it.
 
 **LE Audio.** For the LE Audio models JBL's app picks the link by how the phone is connected (`gi.a.w`,
 `hh.g`): with the earbuds on the phone's LE Audio profile it opens Airoha's LE service on the LE Audio device's
@@ -708,6 +747,25 @@ Connection `BLE`: service `5052494D-2DAB-0341-6972-6F6861424C45`; PairFree write
 `43484152-2DAB-3241-6972-6F6861424C45` and takes notifications from `43484152-2DAB-3141-6972-6F6861424C45`, asking
 for a 517-byte MTU (`GattLinkParam`). The LE side is found as in section 3.
 
+**The opening sequence** (read 2026-12-11 in `GattController` of Airoha's `liblinker` and in `BleDevice`, issues #96, #247, #325, #327): after the link is up both JBL's BES code and Airoha's SDK
+**discover the services first** (`BleDevice.onConnectionStateChange`, after a 2M PHY request; `GattController.init`: `discoverServices`, then the connection priority `1` (high), then the MTU, then
+the descriptor write), and only after the discovery ask for the high connection priority and the MTU (512 on the BES models, 517 on Airoha's). PairFree did the MTU first; the JBL models now
+(`GattSpec.discoverFirst`) follow the apps' order. Airoha's tasks time out after 5 s and are repeated twice (`GattTask`: `TimeoutMs` 5000, `MaxRetryCount` 2; the connect task 10 s); a status 133 is retried
+(Skullcandy's `n3`, up to three times). PairFree's `GattLink` now gives the link 10 s and the rest of the opening (discovery, the MTU, the subscription) 15 s from the moment the link is up, asks for
+the discovery again after 5 s of silence (twice, the second time after a refresh of Android's cache) and retries a status 133 for every brand; before, one 10 s budget covered all of it, which the reports of
+issues #140 and #327 show running out on phones where the link took seconds to come up or Android never called back after the discovery. The scan for the LE side (`JblFinder`) falls back to a scan with no
+filters when the filtered one fails (JBL's `qi.n.F`, "fallbackToUnfilteredScan") or shows no Harman advert in 4 s, and logs how many Harman adverts it saw. None of this has been seen to cure a phone: the
+Xiaomi reports (#96, #140, #325, #327) show a link that comes up and goes silent, or never comes up, and no recording of the vendor's app exists for them.
+
+**The LE Audio classes (read 2026-12-11, issue #247).** The Tune 670NC, 770NC and the Tour Pro 3 (`le_audio` in `devices.json`; the product list's `@lea`) are found by JBL's app in one of two ways (`hh.g.n`): in the
+phone's A2DP-connected list (`PROTOCOL_SPP`, the serial link of `gi.a.w`) or in the LE Audio profile's connected devices, group by group (`PROTOCOL_LEA`, `gi.a.w` sets the LE address of the lead earbud, then of the other,
+and `AirohaConnector` opens `GattLinkParam`'s defaults: Airoha's service, transport LE, connection priority high, MTU 517). PairFree opens Airoha's LE service when the pairing is LE-only or the LE Audio profile has the
+earbuds connected at the paired address (`Transport.leAudioConnected`, as for Sony), else the serial link, and for these models Airoha's LE service on the paired address last. The report of issue #247 (Tune 770NC,
+Galaxy S25 Ultra, Android 17) shows a classic-only pairing whose services are the standard ones and `fe010000-1234-5678-abcd-00805f9b34fb`, not `0099-AABBCCDDEEFF`: the serial link on `0099` fails, so JBL's app,
+which builds the same link for a classic pairing, would fail the same way unless the phone connects the earbuds over LE Audio. No vendor app names `fe010000-...` (searched in JBL 5.37.10 and the other Airoha apps read); it is
+also in other cheap Airoha-based earbuds' service lists. PairFree tries it first when the pair lists it and not `0099`, and after `0099` when both are listed. That RACE runs over it is an inference, marked as such in the
+connection report (each serial try is a line).
+
 **Which transport (read in 5.37.10 on 2026-12-03, issue #171).** The product list's `connectType` does not decide it for the Airoha models whose control class is in `com.harman.cmdctrl.imp.control.u3.airoha` (Vibe Beam 2, Wave Beam 2, Endurance Race 2, Tune 775NC and 777NC, Quantum 910, 910P and 910X): the app finds them through the phone's A2DP-connected list, `gi.c.t` sets `PROTOCOL_SPP` unconditionally, and `AirohaConnector` builds a serial link on `...0099-AABBCCDDEEFF` at the paired classic address with a secure RFCOMM socket; its LE scan handlers (`gn.f0.onFound`, `onFoundLEADevice`) return early for an Airoha device ("isAirohaDevice"), so it never opens GATT to them. `data/jbl/devices.json` therefore says `BT` for these eight models, though the product list says `BLE`; before 0.23.1 PairFree followed the list and tried GATT on the classic address and on a scanned one, which gave a Vibe Beam 2 no answer (issue #171). The LE service is kept for earbuds paired as LE-only (LE Audio, above). No user has tried these earbuds with the serial route yet. The Tune 670NC and 770NC (`20B5`, `20B6`, `20B7`, `20B8`) say `BT` too since issue #247 (read 2026-12-06): their product list entries name `com.harman.cmdctrl.imp.control.u3.lea.Tune670ncControl` and `...lea.Tune770ncControl` in both `cmdCtrlList` and `leaCtrl` (`AppTool.getControlInfo` takes `cmdCtrlList`'s first entry, and `leaCtrl` only for `PROTOCOL_LEA`), so the `u3.airoha` classes of the same name are used by the 775NC and 777NC alone. `LeaAhBaseControl.connect` hands the device to `gi.a.w`, which for any protocol but `PROTOCOL_LEA` sets `PROTOCOL_SPP` on the classic address and opens Airoha's SDK connector (`AirohaHmSDK` for AB155x), the same serial link as above; only a device paired over LE Audio goes to the LE address, which PairFree already covers with Airoha's LE service on an LE-only pairing. Before this PairFree tried GATT on the classic address and a scan, and a Tune 770NC paired classic-only (services 1101, 110B, 110E, 111E and fe010000-1234-5678-abcd-00805f9b34fb) gave no answer (issue #247).
 
 **Opening** (`AirohaConnector`, `AirohaDeviceConnector`, the control classes' `getAllCommands`):
@@ -717,9 +775,9 @@ for a 517-byte MTU (`GattLinkParam`). The LE side is found as in section 3.
 | Chip name | `0A00` NV key `1002`, 1000 bytes | the name in ASCII |
 | Push of changes on | `0006` `01` | status |
 | Which earbud PairFree talks to (the agent) | `0CD4` | status, 1 when it is the right one |
-| Firmware | `1C07` `00` | status, role, length, the version in ASCII |
+| Firmware | `1C07` `00`; on the AB1562 `1C07` `01 FF` (one recipient, everyone; `MmiStageGetFwVersion`) | status, role, length, the version in ASCII; on the AB1562 status, 1, role, length, the version (the Wave Beam 2 answered `1C07` `00` with 18 bytes of binary data, issue #317) |
 | Battery | `0CD6` `00` agent, `01` the other earbud | status, role, level (indication) |
-| Case battery | `000B` | status, level; 0 or less unknown (indication) |
+| Case battery | `000B` | status, level; 0 or less unknown (`GET_BOX_BATTERY`, `box_battery` is a signed byte: the Wave Beam 2's `00 FF` is unknown, which JBL's app treats the same; indication `0067` when the case reports) |
 | Noise control | `0901` module `0005` | module, status, filter, gain (two bytes) |
 | Model name, once the chip is known | NV key `F500` (AB155x, AB1568) or `1003` (AB1568 v3, AB158x), 100 bytes; the AB1562 `1C09` `01 FF` | 20 bytes, then the model name: on JBL's models the product id ("20F1"); the AB1562's answer holds it at byte 29 of its data, after the address |
 
@@ -738,16 +796,16 @@ or `MT283…` the AB158x; anything else the AB155x. What differs:
 
 | | AB155x | AB1562 | AB1568, AB158x |
 |---|---|---|---|
-| Noise on | `0E06` `00 0A` filter | `00 0A` filter, mode, `01` | `00 0A` filter, mode |
+| Noise on | `0E06` `00 0A` filter | `00 0A` filter, mode, `01` (mode 1 for noise cancelling, 4 for a passthrough: `AirohaAB1562DeviceStatusControl` SET_ANC) | `00 0A` filter, mode (0 for noise cancelling, 4 for a passthrough) |
 | Noise off | `0E06` `00 0B` | `00 0B 01` | `00 0B` |
 | Ambient Aware, TalkThru filters | 5, 6 | 9, 10 | 9, 10 |
 | Auto power-off | NV key `F2F1` (on, minutes); write `0007` on, `00`, minutes (two bytes) | as AB155x | config `0001`: on (two bytes), seconds (two bytes) |
 | Pause when taken off | NV key `F2F0`; write `000A` on | as AB155x | config `0002`: on |
-| The other earbud's battery | `0CD6` `01` | relayed (`0D01`), so PairFree shows the agent's alone | `0CD6` `01` |
+| The other earbud's battery | `0CD6` `01` | relayed: `0D01` with the destination `0D00` gave (the entry of type 5) and the frame `0CD6` `00` (`MmiStageTwsGetBatteryRelay`); the answer is a `0D01` indication holding the other earbud's own `0CD6` answer | `0CD6` `01` |
 
 Filters: 0 off, 1 noise cancelling (2 with the sports mode some cards offer), then the passthroughs (Ambient
-Aware, TalkThru). The mode is 0 for noise cancelling and 4 for a passthrough (`SDKAncSettings`,
-`AirohaDeviceStatusControl.convertToAirohaAncIndex`). Until the chip is known PairFree sends no noise,
+Aware, TalkThru). The mode is 0 for noise cancelling and 4 for a passthrough on the AB155x, AB1568 and AB158x adapter (`AirohaDeviceStatusControl`, `SDKAncSettings`) and 1 and 4 on the AB1562's own
+adapter (`AirohaAB1562DeviceStatusControl`, which sets mode 1 for filters up to 1): PairFree sent 0 to the AB1562 until 0.24.1, and a Wave Beam 2 dropped its link on it (issue #317). Until the chip is known PairFree sends no noise,
 auto power-off or pause write.
 
 **Other settings.** Each a JBL command id of its own unless said, read with no payload; the values are the
@@ -769,7 +827,7 @@ ones Harman's commands carry (section 4.8), which JBL's adapter passes through:
 | Find My Buds | | | `2C01` blink, ring, earbud (0 left, 1 right): `00 01` to ring, `00 00` to stop |
 
 JBL's voice prompt switch picks spoken prompts or tones (`MmiStage_SetVpLanguageIndex`); it never turns prompts
-off (`0900` module `0001`), so PairFree does not either. The sound effect has no off on these models. The
+off (`0900` module `0001`), so PairFree offers no off for it either. The sound effect has no off on these models. The
 models without a dash4 config (the Club Pro+, Reflect Mini NC and Live Free NC+) get noise control from the
 product list's ANC flag and Smart Audio & Video, voice prompts, VoiceAware and auto power-off from their class;
 PairFree shows each only once the earbuds answer its read.
@@ -779,11 +837,12 @@ Airoha models take them as an update flow (`AirohaOTATask`, `MultiLangVoicePromp
 `VoiceFileVersion` (`DeviceInfoFeature5`). blocked: a language pack is a firmware-class transfer whose file comes from JBL's servers (hard rules: no server contact, no firmware traffic);
 checked: JBL Headphones 5.37.10, `General4Control`, `HandleParse`, the Airoha adapter classes, and no screen that lets the user choose a file of their own.
 
-**Touch controls** (section 10.1) are covered on the models whose page JBL's app has. **Not covered yet:** the noise cancelling and Ambient Aware level
-(`0E06` `00 1E` and the level, which JBL's app sends only with the mode on, and reads back only from
-indications), adaptive noise cancelling and auto compensation (separate flows per product id through Airoha's
-ANC manager), PSAP, PersoniFi, the Live Buds 3's smart case settings, Auracast, the voice assistant and the EQ
-(section 9), and the Tour Pro 3's smart case (its own firmware and settings, `CaseOtaControl`).
+**Touch controls** (section 10.1) are covered on the models whose page JBL's app has. Built on these models since this table was written: the noise cancelling and Ambient Aware level
+(section 4.17: `0E06` `00 1E` and the level, which JBL's app sends only with the mode on), adaptive noise cancelling and auto compensation (section 4.19, separate flows per product id
+through Airoha's ANC manager), PSAP, PersoniFi, the smart case's settings (section 4.13), and the EQ (section 11). No dashboard file of an Airoha model names an Auracast card (checked
+for all 20 models of `data/jbl/devices.json`'s Airoha family). The voice assistant choice of the Live Free 2, Reflect Aero, Quantum TWS, Tune 670NC, 770NC, 775NC and 777NC (their
+`VoiceAssistantCard` and `VoiceAssistantLeAudioCard`) is open in `data/completeness.json` (`jbl-voice-assistant-choice`). The case's own firmware (`CaseOtaControl`) is a firmware update and
+is never sent.
 
 **Never sent** (`commands.json` `airoha.never_send`): analytics `0010`, `0011`, `0016`; dongle pairing and
 switching `0030`, `0031`; connecting, deleting and listing paired devices `0056`, `0057`, `0067`; the charging
@@ -987,8 +1046,10 @@ that fails ends it:
    subset, or one past the end), and `0901` module 0 to read it back.
 
 Headphones (Airoha's `HEADSET`) skip the relays and step 3. Airoha's SDK also has an NV reclaim stage for the AB1562;
-its manager never queues it, and PairFree does not send it. PairFree does not read the curve back yet (the SDK reads
-the group and the UI data), so it keeps the choice on the phone, as for the older BES classes.
+its manager never queues it (checked: no code outside `PeqStageReclaimNvkeyRelay` names `PeqStageReclaimNvkey`), so PairFree sends none. The SDK reads the curve back (`AirohaPEQControl.getRunningEQSetting`, `GetUiDataThread`), and PairFree does too (2026-12-12, `jbl-airoha-peq-readback`; `JblPeqReadTest`):
+the audio path and subset as in step 5, the group in use with `0901` module 0 (a 1-based position in the subset), and for a custom group (a record whose coefficient key is custom slot 0 to 3) its UI data (`EF00` plus the slot, five header bytes and ten bands of 18 bytes: enabled, type, frequency, gain, bandwidth and Q in hundredths) and its extra data (`EF10` plus the slot: category, payload id, sample rate, band count, master gain in hundredths, 18 bytes).
+A group outside the custom slots is a preset by its position, which is Airoha's category (JBL's moved up one). On the chips that keep every curve in slot 0 the extra data's category says what is in it: 1 to 100 a preset (JBL's less one), 101 to 104 a curve of the user's own, shown with the bands and the master gain. The read follows the first battery poll (its answers are NV key data that name no key, so it waits until the connection's reads are answered)
+and gives way to a write of the user's; the Sound tab follows it (`JblEqSpec.reports`).
 
 ### 11.3 Airoha's PEQ on protocol 4
 
