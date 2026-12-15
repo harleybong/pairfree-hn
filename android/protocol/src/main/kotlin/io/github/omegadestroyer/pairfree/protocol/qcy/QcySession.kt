@@ -495,8 +495,8 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
         return listOf(out)
     }
 
-    /** The off byte of a switch: 00 where the model's panel writes it so (its `sub_items`; `zero_off` in data/qcy/devices.json), else QCY's 02. */
-    private fun offByte(item: Int): Byte = if (model?.zeroOff?.contains(item) == true) 0.toByte() else OFF_VALUE
+    /** The off byte of a switch: 00 where the model's panel writes it so (its `sub_items`; `zero_off` in data/qcy/devices.json) and always for gameModePro, else QCY's 02. */
+    private fun offByte(item: Int): Byte = if (item == QcyItem.GAME_MODE_PRO || model?.zeroOff?.contains(item) == true) 0.toByte() else OFF_VALUE
 
     /** Turns a switch item on (01) or off ([offByte]), as QCY's app sends the bytes of the model's control panel (`SingleSwitchItemView`, `sub_items`). */
     private fun switch(item: Int, on: Boolean): ByteArray {
