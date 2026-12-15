@@ -75,6 +75,11 @@ class GattSpec(
     val mtuDelayMs: Long = 0,
     /** A frame longer than this goes out in pieces of at most this many bytes, one write at a time (Edifier's app chunks to 20). */
     val maxWriteBytes: Int? = null,
+    /**
+     * Discover the services as soon as the link is up, then ask for the high connection priority and the MTU (JBL's app, `BleDevice` for the BES models, Airoha's
+     * `GattController.init` for the Airoha ones), instead of the MTU first.
+     */
+    val discoverFirst: Boolean = false,
 )
 
 /** A GATT command channel, where each notification is one frame. */
@@ -122,6 +127,9 @@ interface Transport {
 
     /** True when the device paired at [address] is an LE-only device (JBL's Airoha models paired over LE Audio). */
     fun isLeOnly(address: String): Boolean
+
+    /** The services the system lists for the device paired at [address] (lower case UUIDs), or null where it cannot say. */
+    fun serviceUuids(address: String): List<String>? = null
 
     /** True when the phone has the earbuds at [address] connected on the LE Audio profile, false when not, null when that cannot be told (also on systems without the profile). */
     fun leAudioConnected(address: String): Boolean? = null
