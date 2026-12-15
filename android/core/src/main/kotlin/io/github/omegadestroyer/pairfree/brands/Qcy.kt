@@ -25,6 +25,8 @@ import io.github.omegadestroyer.pairfree.protocol.qcy.QcyTalk
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyWire
 import io.github.omegadestroyer.pairfree.protocol.widget.NoiseChoice
 import io.github.omegadestroyer.pairfree.protocol.widget.Sub
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.io.IOException
 
 /** QCY (docs/qcy/PROTOCOL.md), and SOUNDPEATS' QCY-built models, which come here from [SoundpeatsSpec] with `soldAs`. */
@@ -54,29 +56,92 @@ object QcySpec : BrandSpec(Brand.QCY) {
      * QCY earbuds over Bluetooth LE (docs/qcy/PROTOCOL.md section 2): a scan finds their advert, which names
      * the model and the LE side to connect to. A scan that already found them is used again on a reconnect.
      * Models on JieLi's chips take their settings through JieLi's service (section 6), the others QCY's own.
+     *
+     * Earbuds that have stopped advertising, as the MeloBuds A30 does after it restarts for game mode while
+     * its audio keeps working, are reached the way QCY's app reaches them: the LE side remembered from the
+     * last advert is tried directly, and when that does not answer either, the classic serial channel is
+     * opened for a moment without writing anything (the app's "nudge", section 2) and the scan runs again.
+     * A remembered LE side that does not answer is forgotten, so a stale address is never tried twice.
      */
     override suspend fun open(env: OpenEnv, device: Paired, driver: BrandDriver): ControlLink {
         driver as QcyDriver
         val transport = env.transport
         if (!transport.hasLe) throw IOException("no context for Bluetooth LE")
-        val found = driver.found ?: run {
-            if (!transport.mayScan) throw ScanNotAllowed()
-            env.note("scanning for QCY's advert")
-            // SOUNDPEATS' QCY-built models advertise under SOUNDPEATS' company id.
-            val company = if (device.soldAs == Brand.SOUNDPEATS) CapsuleWire.COMPANY else QcyWire.COMPANY
-            transport.findQcy(company, device.address, env.linkLog) ?: throw NotFound()
+        // SOUNDPEATS' QCY-built models advertise under SOUNDPEATS' company id.
+        val company = if (device.soldAs == Brand.SOUNDPEATS) CapsuleWire.COMPANY else QcyWire.COMPANY
+        var failure: IOException? = null
+        // What an earlier scan found, on a reconnect: no scan, and no scan permission, needed for it.
+        driver.found?.let { cached ->
+            try {
+                return connectFound(env, driver, cached)
+            } catch (e: IOException) {
+                // The LE side's address can change, and QCY's app takes it from the latest advert: scan again below.
+                driver.found = null
+                if (cached.remembered) transport.forgetQcy(device.address)
+                failure = e
+            }
         }
+        if (!transport.mayScan) throw ScanNotAllowed()
+        repeat(2) { round ->
+            env.note("scanning for QCY's advert")
+            val found = transport.findQcy(company, device.address, env.linkLog)
+            if (found != null) {
+                try {
+                    return connectFound(env, driver, found)
+                } catch (e: IOException) {
+                    driver.found = null
+                    if (found.remembered) transport.forgetQcy(device.address)
+                    failure = e
+                }
+            }
+            if (round == 0) nudge(env, device)
+        }
+        throw failure ?: NotFound()
+    }
+
+    /** Opens the LE channel to what a scan, or the memory of one, found. */
+    private suspend fun connectFound(env: OpenEnv, driver: QcyDriver, found: QcyFound): ControlLink {
         driver.found = found
         val jieli = QcyModels.of(found.advert.vendorId)?.protocol.let { it == QcyProtocol.JIELI || it == QcyProtocol.JIELI_CUSTOM }
         val service = if (jieli) JieliWire.SERVICE else QcyWire.SERVICE
         env.note("LE (GATT) service $service")
-        return try {
-            env.hold(transport.envelopeGatt(found.target, service, env.linkLog)).apply { connect() }
-        } catch (e: Throwable) {
-            // The LE side's address can change, and QCY's app takes it from the latest advert: the next try scans again.
-            driver.found = null
+        return env.hold(env.transport.envelopeGatt(found.target, service, env.linkLog)).apply { connect() }
+    }
+
+    /**
+     * QCY's app, when earbuds are classic-connected but not BLE-connected, opens the classic serial
+     * channel for a few seconds and writes nothing (docs/qcy/PROTOCOL.md section 2). Earbuds that have
+     * stopped advertising answer with an advert again after it, so the scan that follows finds them.
+     * A nudge that cannot open is only noted: the scan still runs.
+     */
+    private suspend fun nudge(env: OpenEnv, device: Paired) {
+        env.note("opening the classic serial channel for a moment, as QCY's app does, then scanning again")
+        val link = try {
+            env.hold(env.transport.serial(device.address, SPP_UUID, env.linkLog))
+        } catch (e: CancellationException) {
             throw e
+        } catch (e: Exception) {
+            env.note("the classic serial channel could not be made: ${e.message}")
+            return
         }
+        try {
+            link.connect()
+            delay(nudgeMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            env.note("the classic serial channel did not open: ${e.message}")
+        } finally {
+            link.close()
+        }
+    }
+
+    /** How long the classic serial channel stays open in [nudge]; QCY's app holds it for 5 s. Tests shorten it. */
+    internal var nudgeMs: Long = 5_000L
+
+    private companion object {
+        /** The standard serial service QCY's app opens for its nudge (docs/qcy/PROTOCOL.md section 2). */
+        const val SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb"
     }
 
     override fun noiseOffline(device: Paired): List<NoiseChoice>? =

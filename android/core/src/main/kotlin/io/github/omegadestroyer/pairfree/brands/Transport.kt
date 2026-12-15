@@ -88,8 +88,8 @@ interface GattChannel : ControlLink {
     val mtu: Int
 }
 
-/** QCY earbuds as a scan found them: their LE side, and the advert that names the model. */
-class QcyFound(val target: LeTarget, val advert: QcyAdvert)
+/** QCY earbuds as a scan found them: their LE side, and the advert that names the model. [remembered] when no advert came and the LE side is the one remembered from an earlier advert of this pair. */
+class QcyFound(val target: LeTarget, val advert: QcyAdvert, val remembered: Boolean = false)
 
 /** The local date and time as the system shows them; [weekday] is 0 for Sunday. */
 class LocalTime(val year: Int, val month: Int, val day: Int, val weekday: Int, val hour: Int, val minute: Int, val second: Int, val twentyFourHour: Boolean = true)
@@ -162,6 +162,9 @@ interface Transport {
 
     /** Scans for the advert of QCY earbuds paired at [address], sent under [company]'s id (docs/qcy/PROTOCOL.md section 2). */
     suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound?
+
+    /** Forgets the LE side remembered for QCY earbuds paired at [address], after it did not answer; the next find scans again. */
+    fun forgetQcy(address: String) = Unit
 
     /** Scans for a Sennheiser product paired at [address] that advertises one of [names] (docs/sennheiser/PROTOCOL.md section 6). */
     suspend fun findSennheiser(names: List<String>, address: String, log: (String) -> Unit): LeTarget?

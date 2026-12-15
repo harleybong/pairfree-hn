@@ -29,8 +29,8 @@ class QcyFinder(
     private val company: Int = QcyWire.COMPANY,
     private val memory: QcyLeMemory? = null,
 ) {
-    /** The earbuds' LE side and their advert. */
-    data class Found(val device: BluetoothDevice, val advert: QcyAdvert)
+    /** The earbuds' LE side and their advert; [remembered] when no advert came and the LE side is the remembered one. */
+    data class Found(val device: BluetoothDevice, val advert: QcyAdvert, val remembered: Boolean = false)
 
     /**
      * Finds the earbuds by advert, repeating the scan once when nothing answers, as QCY's app restarts
@@ -52,7 +52,7 @@ class QcyFinder(
         if (remembered != null) {
             log?.invoke("no advert, trying the remembered LE address of this pair")
             val advert = QcyAdvert(remembered.vendorId, address, address, null, null, null)
-            return Found(adapter.getRemoteDevice(remembered.leAddress), advert)
+            return Found(adapter.getRemoteDevice(remembered.leAddress), advert, remembered = true)
         }
         return null
     }
@@ -142,6 +142,11 @@ class QcyLeMemory(private val prefs: SharedPreferences) {
     fun save(classicAddress: String, leAddress: String, vendorId: Int) {
         val value = QcyLeMemoryCodec.encode(classicAddress, leAddress, vendorId) ?: return
         prefs.edit { putString(QcyLeMemoryCodec.key(classicAddress), value) }
+    }
+
+    /** Drops the entry for [classicAddress] after the remembered LE side did not answer, so it is not tried again. */
+    fun forget(classicAddress: String) {
+        prefs.edit { remove(QcyLeMemoryCodec.key(classicAddress)) }
     }
 }
 

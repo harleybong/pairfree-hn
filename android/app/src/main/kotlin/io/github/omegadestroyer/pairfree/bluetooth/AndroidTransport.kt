@@ -134,7 +134,11 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
         adapter?.let { JblFinder(it, log).find(model, address) }?.let(::Target)
 
     override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound? =
-        adapter?.let { QcyFinder(it, log, company, qcyMemory).find(address) }?.let { QcyFound(Target(it.device), it.advert) }
+        adapter?.let { QcyFinder(it, log, company, qcyMemory).find(address) }?.let { QcyFound(Target(it.device), it.advert, it.remembered) }
+
+    override fun forgetQcy(address: String) {
+        qcyMemory?.forget(address)
+    }
 
     override suspend fun findSennheiser(names: List<String>, address: String, log: (String) -> Unit): LeTarget? =
         adapter?.let { SennheiserFinder(it, log).find(names, address) }?.let(::Target)

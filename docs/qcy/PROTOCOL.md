@@ -60,10 +60,18 @@ earbuds by scanning (`BleScanManager`):
   | 19, 18, 20, 23, 22, 21 | the other's; all zero means the same |
 
 - **Connecting:** QCY's app connects over LE to the device that sent the advert, which is not the
-  classic address. PairFree does the same: it scans for at most 10 s for an advert carrying the paired
-  address (either earbud's), then connects to that device. Scanning needs `BLUETOOTH_SCAN`, which the
-  owner allowed for QCY on 2026-10-18, as for JBL. It is asked for only when a QCY device is opened,
-  declared `neverForLocation`, and the scan ends when the earbuds are found.
+  classic address. PairFree does the same: it scans for an advert carrying the paired address (either
+  earbud's), then connects to that device. Scanning needs `BLUETOOTH_SCAN`, which the owner allowed
+  for QCY on 2026-10-18, as for JBL. It is asked for only when a QCY device is opened, declared
+  `neverForLocation`, and the scan ends when the earbuds are found. Earbuds that have stopped
+  advertising, as the MeloBuds A30 (`8076`) does after it restarts for game mode while its audio
+  keeps working and QCY Audio still connects (owner's report, 2026-12-15), are reached by the LE
+  side remembered from the last advert with a battery, kept per paired address; a remembered side
+  that does not answer is forgotten. When neither an advert nor the remembered side answers,
+  PairFree opens the classic serial channel (`00001101`) for 5 s without writing anything, as
+  QCY's app does when earbuds are classic-connected but not BLE-connected, and scans again. Clearing
+  the app's data also made the A30 connect once, which is the same state being reset by hand: the
+  channel the status notification holds is dropped and the earbuds advertise again.
 - **Which advert (2026-11-20, issue #67):** QCY's app takes the LE side's address only from an advert that carries
   an earbud's battery (`EarphoneListManager.updateDeviceBleMac` skips `Devicebind.isNoBattery()`, both earbuds 0 or
   over 100), and keeps the latest one. PairFree takes an advert with a battery, one without only when no other came
@@ -310,4 +318,4 @@ confirmation on the models with the timer (owner, 2026-11-03).
 
 ## How QCY's app reaches a JieLi model such as the C50i (read 2026-12-03, issue #131)
 
-Read in QCY 4.0.7 (`BleScanManager`, `QCYConnectManager`, `JLDeviceImpl`, `BluetoothSPPManager`, `JLOTAPresenter`; 4.2.1 is packed with 360 Jiagu, checked: its decompile holds only the loader stub): the app connects every JieLi model over Bluetooth LE GATT after scanning an advert under company id 0x521C (21020), service `0000A002`, never over SPP for control. It scans without a break and restarts the scan about every 20 s, and its LE address is always the scanned device's. SPP appears only in two places: JieLi OTA (it first sends the RCSP opcode `0B` over LE, then opens RFCOMM on `00001101`; firmware traffic, never sent here) and a short "nudge" (when the earbuds are classic-connected but not BLE-connected for 10 s the app opens RFCOMM on `1101` for 5 s, writing nothing for JieLi; purpose inferred). The C50i (0x807A) is a `jieli_custom` model in the app's own rule. A C50i that advertises nothing under that company id cannot be reached by QCY's app either, so PairFree's scan is already the app's route. Since 0.23.1 the scan lasts up to 20 s and the connection report says what it saw: how many adverts under QCY's company id, from how many senders, their sizes and vendor ids, and that none carried the paired address, so the next report tells apart "no adverts" from "adverts of another address". Not built, and why: connecting LE on the classic address and RCSP over SPP have no source in the app (the app never does either), and the nudge's purpose is a guess; each waits for a report that shows the earbuds' adverts.
+Read in QCY 4.0.7 (`BleScanManager`, `QCYConnectManager`, `JLDeviceImpl`, `BluetoothSPPManager`, `JLOTAPresenter`; 4.2.1 is packed with 360 Jiagu, checked: its decompile holds only the loader stub): the app connects every JieLi model over Bluetooth LE GATT after scanning an advert under company id 0x521C (21020), service `0000A002`, never over SPP for control. It scans without a break and restarts the scan about every 20 s, and its LE address is always the scanned device's. SPP appears only in two places: JieLi OTA (it first sends the RCSP opcode `0B` over LE, then opens RFCOMM on `00001101`; firmware traffic, never sent here) and a short "nudge" (when the earbuds are classic-connected but not BLE-connected for 10 s the app opens RFCOMM on `1101` for 5 s, writing nothing for JieLi; purpose inferred). The C50i (0x807A) is a `jieli_custom` model in the app's own rule. A C50i that advertises nothing under that company id cannot be reached by QCY's app either, so PairFree's scan is already the app's route. Since 0.23.1 the scan lasts up to 20 s and the connection report says what it saw: how many adverts under QCY's company id, from how many senders, their sizes and vendor ids, and that none carried the paired address, so the next report tells apart "no adverts" from "adverts of another address". Not built, and why: connecting LE on the classic address and RCSP over SPP have no source in the app (the app never does either). The nudge is built since the MeloBuds A30 report of 2026-12-15 (no advert at all for 20 s, audio working, QCY Audio connecting, and clearing PairFree's data making it connect once): when no advert and no remembered LE side answers, PairFree opens RFCOMM on `00001101` for 5 s, writes nothing, and scans again.
