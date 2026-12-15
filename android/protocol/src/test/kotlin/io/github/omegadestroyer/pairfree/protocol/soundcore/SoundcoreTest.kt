@@ -1014,13 +1014,13 @@ class SoundcoreEqualizerTest {
             val expected = when {
                 spec.model == "A3936" -> "hardware"
                 // Users' recordings of the Soundcore app, rebuilt in SoundcoreSleepA20Test.
-                spec.model == "A6611" || spec.model == "A3004" -> "recording"
+                spec.model == "A6611" || spec.model == "A3004" || spec.model == "A3012" -> "recording"
                 spec.model in tested -> "openscq30_tests"
                 else -> null
             }
             assertEquals(expected, spec.checked, spec.model)
         }
-        assertEquals(14, SoundcoreEqSpec.ALL.count { it.checked != null })
+        assertEquals(15, SoundcoreEqSpec.ALL.count { it.checked != null })
     }
 
     @Test
@@ -1423,8 +1423,15 @@ class SoundcoreSleepA20Test {
         assertEquals("play_pause", action(TouchSide.RIGHT, TouchPress.DOUBLE))
         assertEquals("volume_down", action(TouchSide.LEFT, TouchPress.TRIPLE))
         assertEquals("volume_up", action(TouchSide.RIGHT, TouchPress.TRIPLE))
-        assertNull(touch.touchTone, "not confirmed on the A20, so not offered")
-        assertTrue(!touch.canReset)
+        // Read from the app's own parser (A6611AnalysisService.e1, Soundcore 5.0.35), not seen changing in a recording.
+        assertEquals(true, touch.touchTone, "byte 75")
+        assertEquals(false, state.flag("low_battery_prompt"), "byte 76")
+        assertEquals(0, state.byte("listening_mode"), "byte 65, Bluetooth")
+        assertEquals(0, state.byte("default_listening_mode"), "byte 66")
+        assertEquals(0, state.byte("auto_power_off_prompt"), "byte 124")
+        assertEquals(1, state.byte("listening_mode_prompt"), "byte 125")
+        assertEquals(90, state.batteryCase, "byte 126")
+        assertTrue(touch.canReset, "the shared Controls screen's reset footer (04 82)")
     }
 
     @Test
@@ -1476,6 +1483,47 @@ class SoundcoreSleepA20Test {
         }
     }
 
+    /**
+     * GitHub issue #337: an H30i's every EQ write from the Soundcore app, each preset as the Q20i's (the A3005's set, Bass Booster as 7E 7E,
+     * which the app's `A3012CmdService.q6` writes) and the custom curves' flat, raised and lowered bands, with its switch writes.
+     */
+    @Test
+    fun rebuildsTheH30isRecordedEqAndSwitchWrites() {
+        val h30i = vectors.getValue("a3012_recording").jsonObject
+        val spec = SoundcoreEqSpec.of("A3012")!!
+        assertEquals("recording", spec.checked)
+        val state = SoundcoreState.parse(SoundcoreLayout.of("A3012")!!, h30i.str("state").hexBytes())!!
+        assertEquals("01.24", state.firmware)
+        val held = SoundcoreEqualizer.read(spec, state)!!
+        assertEquals(SoundcoreEq.CUSTOM_PRESET, held.preset, "a custom curve, as the user left it")
+        assertEquals(7, held.channels.single()!![0], "the first band 0.7 dB up")
+        val steps = h30i.getValue("eq").jsonArray.map { it.jsonObject }
+        assertEquals(43, steps.size)
+        for (step in steps) {
+            val target = step["preset"]?.let { SoundcoreEqualizer.forPreset(spec, spec.preset(it.jsonPrimitive.content)!!) }
+                ?: SoundcoreEqualizer.forCustom(spec, ints(step, "bands"))!!
+            val packets = SoundcoreEqualizer.write(spec, state, target).map { "%04x".format(it.command) to it.body.hex() }
+            assertEquals(listOf("0283" to step.str("body")), packets, step.toString())
+        }
+        // What the earbuds hold after each preset is read back as that preset, the Bass Booster by its 7E 7E.
+        for (step in steps.filter { it["preset"] != null }) {
+            val reply = state.with("equalizer", step.str("body").hexBytes().copyOfRange(0, 12))
+            assertEquals(step.str("preset"), SoundcoreEqScreen.preset(spec, SoundcoreEqualizer.read(spec, reply)!!)!!.key)
+        }
+        val session = SoundcoreSession("A3012")
+        assertTrue(session.receive(SoundcorePacket(SoundcoreCommand.STATE, h30i.str("state").hexBytes())))
+        val rows = session.groups.flatMap { it.settings }.associateBy { it.key }
+        assertEquals(Setting.Toggle("sc_low_battery_prompt", true), rows["sc_low_battery_prompt"])
+        val writes = h30i.getValue("switch_writes").jsonArray.map { it.jsonObject }
+        val made = listOf(false, true).map { on -> session.change(SettingChange.Toggle("sc_low_battery_prompt", on))!!.single() }
+            .map { "%04x".format(it.command) to it.body.hex() }
+        assertEquals(writes.take(2).map { it.str("command") to it.str("body") }, made)
+        assertEquals(
+            writes.drop(2).map { SoundcorePacket.build(0x0b84, it.str("body").hexBytes()).hex() },
+            listOf(1, 0).map { session.set(Command.MULTIPOINT, it)!!.hex() },
+        )
+    }
+
     @Test
     fun rebuildsTheRecordedTouchWrites() {
         val steps = rec.getValue("buttons").jsonArray.map { it.jsonObject }
@@ -1499,7 +1547,7 @@ class SoundcoreSleepA20Test {
     fun theSleepTimerIsABrandRow() {
         val session = SoundcoreSession("A6611")
         session.receive(SoundcorePacket(SoundcoreCommand.STATE, rec.str("state").hexBytes()))
-        val row = session.groups.single { it.key == "sleep" }.settings.single() as Setting.Choice
+        val row = session.groups.single { it.key == "sleep" }.settings.first { it.key == "sleep_timer" } as Setting.Choice
         assertEquals("sleep_timer", row.key)
         assertEquals("off", row.value, "02 78 00 01: off, 120 minutes kept")
         assertEquals("30", row.options[1])
@@ -1508,7 +1556,7 @@ class SoundcoreSleepA20Test {
             val packets = session.change(SettingChange.Choice("sleep_timer", step.str("option")))!!
             assertEquals(step.frames(), packets.map { SoundcorePacket.build(it.command, it.body).hex() }, step.toString())
         }
-        assertEquals("off", (session.groups.single { it.key == "sleep" }.settings.single() as Setting.Choice).value)
+        assertEquals("off", (session.groups.single { it.key == "sleep" }.settings.first { it.key == "sleep_timer" } as Setting.Choice).value)
         assertNull(SoundcoreSession("A3936").also { it.receive(SoundcorePacket(SoundcoreCommand.STATE, vectors.getValue("a3936_state").jsonObject.str("body").hexBytes())) }.groups.firstOrNull { it.key == "sleep" }, "the A40 has no sleep timer")
     }
 
@@ -1532,7 +1580,8 @@ class SoundcoreSleepA20Test {
         assertEquals("1095" to "01", "%04x".format(start.command) to start.body.hex())
         assertEquals("109e", "%04x".format(session.change(SettingChange.Toggle("sleep_auto_power_off_prompt", true))!!.single().command))
         assertNull(session.change(SettingChange.Toggle("sleep_noise_canceling_x", true)))
-        assertNull(SoundcoreSession("A6611").also { it.receive(SoundcorePacket(SoundcoreCommand.STATE, rec.str("state").hexBytes())) }.groups.singleOrNull { it.key == "sleep_sound" }, "the A20 has none of these")
+        val a20 = SoundcoreSession("A6611").also { it.receive(SoundcorePacket(SoundcoreCommand.STATE, rec.str("state").hexBytes())) }.groups.singleOrNull { it.key == "sleep_sound" }
+        assertEquals(listOf("sleep_listening_mode"), a20?.settings?.map { it.key }, "the A20 has the listening mode (01 A9) and no noise cancelling")
     }
 
     @Test

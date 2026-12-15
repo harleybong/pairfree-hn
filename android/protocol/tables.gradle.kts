@@ -325,6 +325,15 @@ abstract class GenerateSoundcoreTables : DefaultTask() {
             @Suppress("UNCHECKED_CAST")
             val gaming = ((d["commands"] as Map<String, Any?>?)?.get("gaming_mode") as String?)?.let { "0x$it" }
                 ?: "SoundcoreCommand.GAMING_MODE"
+            // The other per-model command numbers, by the state field they write (a6611: auto_power_off_prompt).
+            @Suppress("UNCHECKED_CAST")
+            val commandFor = ((d["commands"] as Map<String, Any?>?) ?: emptyMap()).filterKeys { it != "gaming_mode" }
+                .entries.joinToString(", ", ", commandFor = mapOf(", ")") { (k, v) -> "${str(k)} to 0x${v as String}" }
+                .let { if (it.endsWith("mapOf()")) "" else it }
+            @Suppress("UNCHECKED_CAST")
+            val nameServices = ((d["name_services"] as Map<String, Any?>?) ?: emptyMap())
+                .entries.joinToString(", ", ", nameServices = mapOf(", ")") { (k, v) -> "${str(k)} to ${str(v)}" }
+                .let { if (it.endsWith("mapOf()")) "" else it }
             @Suppress("UNCHECKED_CAST")
             val minFirmware = (d["min_firmware"] as Map<String, Any?>? ?: emptyMap())
                 .entries.joinToString(", ", "mapOf(", ")") { (k, v) -> "${str(k)} to ${str(v)}" }
@@ -360,7 +369,7 @@ abstract class GenerateSoundcoreTables : DefaultTask() {
             val stateCommand = (d["state_command"] as String?)?.let { hex ->
                 ", stateCommand = SoundcoreCommand.${(commands.first { it["command"] == hex }["id"] as String).uppercase()}"
             } ?: ""
-            layoutLines += "        SoundcoreLayout(${str(d["model"])}, $fields, ${scale("earbuds")}, ${scale("case")}, $checksum, $uuid, $gaming, $minFirmware, $features, $vendorIds$tlv$tlvPrivate$stateCommand$singleBattery),"
+            layoutLines += "        SoundcoreLayout(${str(d["model"])}, $fields, ${scale("earbuds")}, ${scale("case")}, $checksum, $uuid, $gaming, $minFirmware, $features, $vendorIds$tlv$tlvPrivate$stateCommand$singleBattery$commandFor$nameServices),"
         }
         val chunks = layoutLines.chunked(12)
         chunks.forEachIndexed { i, lines ->
@@ -1070,7 +1079,10 @@ abstract class GenerateJblTables : DefaultTask() {
                     "extras = $extras, smartAudioVideo = $sav, besSmartSwitch = ${d["smart_switch"] == "bes"}, findStatus = ${d["find"] == "status"}, effects = $effects, gestureNoise = ${(d["gesture_noise"] as Number?)?.toInt() ?: 11}, " +
                     "racePush = ${d["push_status"] != false}, names = ${(d["names"] as List<*>? ?: emptyList<Any>()).joinToString(", ", "listOf(", ")") { str(it) }}, eq = $eq, " +
                     "airohaGestures = ${d["airoha_gestures"]?.let { str(it) } ?: "null"}, gestureUll = ${d["gesture_ull"] == true}, " +
-                    "p5Gestures = ${d["p5_gestures"]?.let { str(it) } ?: "null"}, ui4Gestures = ${ui4(d["ui4_gestures"])}),",
+                    "p5Gestures = ${d["p5_gestures"]?.let { str(it) } ?: "null"}, ui4Gestures = ${ui4(d["ui4_gestures"])}, leAudio = ${d["le_audio"] == true}, " +
+                    "ancSubModes = ${(d["anc_sub_modes"] as List<*>? ?: emptyList<Any>()).joinToString(", ", "listOf(", ")") { str(it) }}, " +
+                    "assistants = ${(d["assistants"] as List<*>? ?: emptyList<Any>()).joinToString(", ", "listOf(", ")") { str(it) }}, alexaAfter = ${d["alexa_after"]?.let { str(it) } ?: "null"}, " +
+                    "assistantHeadband = ${d["assistant_headband"] == true}, hotword = ${d["hotword"] == true}),",
             )
         }
         out.appendLine(")")
@@ -3113,6 +3125,12 @@ abstract class GenerateMoondropTables : DefaultTask() {
         val legacyGestures = legacy.getValue("gestures") as Map<String, Any?>
         out.appendLine("    public val LEGACY_EARS: Map<Int, String> = mapOf(${legacyEars.entries.joinToString(", ") { "${it.key} to ${str(it.value)}" }})")
         out.appendLine("    public val LEGACY_GESTURES: Map<Int, String> = mapOf(${legacyGestures.entries.joinToString(", ") { "${it.key} to ${str(it.value)}" }})")
+        out.appendLine("    /** The byte of a legacy action that has no gesture. */")
+        out.appendLine("    public const val LEGACY_NONE: Int = ${num(legacy.getValue("none"))}")
+        @Suppress("UNCHECKED_CAST")
+        val legacyOff = legacy.getValue("unavailable") as Map<String, List<String>>
+        out.appendLine("    /** The legacy actions the app offers no row for, by product name. */")
+        out.appendLine("    public val LEGACY_UNAVAILABLE: Map<String, List<String>> = mapOf(${legacyOff.entries.joinToString(", ") { e -> "${str(e.key)} to listOf(${e.value.joinToString(", ") { str(it) }})" }})")
         out.appendLine("    /** DAC gain index to level, by the model's table. */")
         out.appendLine("    public val DAC_GAIN: Map<String, Map<Int, String>> = mapOf(")
         for ((k, v) in dac) {
