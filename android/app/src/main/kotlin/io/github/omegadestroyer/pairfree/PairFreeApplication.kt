@@ -116,6 +116,9 @@ class Hub(private val app: Application) {
     private var notificationHolds = false
     private var widgetHolds = false
 
+    /** Whether the screens are on view: the status notification does not retry over a failure they are showing. */
+    val screensAreVisible: Boolean get() = screensVisible
+
     /** The screens are on view, or not: they need the channel only while they are. */
     fun screens(visible: Boolean) {
         screensVisible = visible

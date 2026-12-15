@@ -67,9 +67,13 @@ earbuds by scanning (`BleScanManager`):
   advertising, as the MeloBuds A30 (`8076`) does after it restarts for game mode while its audio
   keeps working and QCY Audio still connects (owner's report, 2026-12-15), are reached by the LE
   side remembered from the last advert with a battery, kept per paired address; a remembered side
-  that does not answer is forgotten. When neither an advert nor the remembered side answers,
-  PairFree opens the classic serial channel (`00001101`) for 5 s without writing anything, as
-  QCY's app does when earbuds are classic-connected but not BLE-connected, and scans again. Clearing
+  that does not answer is forgotten. It gets one connection, not the four a scanned device gets:
+  on the owner's A30 the four took 63 s over a side that was gone (report, 2026-12-15). When
+  neither an advert nor the remembered side answers, PairFree opens the classic serial channel
+  (`00001101`) for 5 s without writing anything, one secure socket with discovery cancelled
+  first, as QCY's app opens it (`SppController.connect` with secure true), and scans once more.
+  On that A30 the socket was refused all the same, so the whole opening is bounded to about a
+  minute and then fails with its report, instead of the 124 s the report showed. Clearing
   the app's data also made the A30 connect once, which is the same state being reset by hand: the
   channel the status notification holds is dropped and the earbuds advertise again.
 - **Which advert (2026-11-20, issue #67):** QCY's app takes the LE side's address only from an advert that carries

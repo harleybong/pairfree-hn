@@ -31,7 +31,8 @@ import kotlinx.io.IOException
 
 /** QCY (docs/qcy/PROTOCOL.md), and SOUNDPEATS' QCY-built models, which come here from [SoundpeatsSpec] with `soldAs`. */
 object QcySpec : BrandSpec(Brand.QCY) {
-    override val officialApp = "QCY"
+    override val officialApp = "QCY"
+
 
     override val rows get() = io.github.omegadestroyer.pairfree.rows.QcyRows.data
 
@@ -84,7 +85,7 @@ object QcySpec : BrandSpec(Brand.QCY) {
         if (!transport.mayScan) throw ScanNotAllowed()
         repeat(2) { round ->
             env.note("scanning for QCY's advert")
-            val found = transport.findQcy(company, device.address, env.linkLog)
+            val found = transport.findQcy(company, device.address, env.linkLog, cycles = if (round == 0) 2 else 1)
             if (found != null) {
                 try {
                     return connectFound(env, driver, found)
@@ -105,7 +106,9 @@ object QcySpec : BrandSpec(Brand.QCY) {
         val jieli = QcyModels.of(found.advert.vendorId)?.protocol.let { it == QcyProtocol.JIELI || it == QcyProtocol.JIELI_CUSTOM }
         val service = if (jieli) JieliWire.SERVICE else QcyWire.SERVICE
         env.note("LE (GATT) service $service")
-        return env.hold(env.transport.envelopeGatt(found.target, service, env.linkLog)).apply { connect() }
+        // A remembered side gets one connection, not the official app's four: on the MeloBuds A30 the
+        // four took 63 s over a side that was gone, and the scan and nudge still had to run after it.
+        return env.hold(env.transport.envelopeGatt(found.target, service, env.linkLog, attempts = if (found.remembered) 1 else 4)).apply { connect() }
     }
 
     /**
@@ -117,7 +120,9 @@ object QcySpec : BrandSpec(Brand.QCY) {
     private suspend fun nudge(env: OpenEnv, device: Paired) {
         env.note("opening the classic serial channel for a moment, as QCY's app does, then scanning again")
         val link = try {
-            env.hold(env.transport.serial(device.address, SPP_UUID, env.linkLog))
+            // One secure socket, as QCY's app opens it (SppController.connect with secure true): the
+            // insecure and direct-channel tries only added dead time on the A30, which refused all three.
+            env.hold(env.transport.serial(device.address, SPP_UUID, env.linkLog, attempts = 1))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

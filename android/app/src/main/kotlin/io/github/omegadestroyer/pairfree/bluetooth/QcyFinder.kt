@@ -39,9 +39,9 @@ class QcyFinder(
      * of this same pair is tried directly, as QCY's app reconnects to the address it knows.
      */
     @RequiresPermission(allOf = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT])
-    suspend fun find(address: String): Found? {
+    suspend fun find(address: String, maxCycles: Int = SCAN_CYCLES): Found? {
         val remembered = memory?.load(address)
-        val cycles = if (remembered == null) SCAN_CYCLES else 1
+        val cycles = if (remembered == null) maxCycles.coerceAtLeast(1) else 1
         repeat(cycles) { cycle ->
             scanOnce(address)?.let { found ->
                 if (found.advert.hasBattery) memory?.save(address, found.device.address, found.advert.vendorId)

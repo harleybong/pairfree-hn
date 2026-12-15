@@ -144,7 +144,8 @@ interface Transport {
     fun at(address: String): LeTarget
 
     /** The classic serial channel (RFCOMM) to the service [uuid] of the device at [address]. */
-    fun serial(address: String, uuid: String, log: (String) -> Unit): ControlLink
+    /** [attempts] socket tries: the full set for a control channel, one for a nudge that only has to wake the earbuds. */
+    fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int = 3): ControlLink
 
     /** A wired device's USB control channel, identified by its local device key. */
     fun usb(address: String): ControlLink = throw IOException("USB control is unavailable on this system")
@@ -152,7 +153,8 @@ interface Transport {
     fun gatt(target: LeTarget, spec: GattSpec, log: (String) -> Unit): GattChannel
 
     /** QCY's kind of channel: a service whose characteristics are each read, written and notified on their own ([io.github.omegadestroyer.pairfree.protocol.GattEnvelope]). */
-    fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit): ControlLink
+    /** [attempts] connections: the official app's retries for a device a scan just saw, one for a remembered side that may be gone. */
+    fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int = 4): ControlLink
 
     /** The AirPods' channel (classic L2CAP), where [opensAppleChannel]. */
     fun appleChannel(address: String, log: (String) -> Unit): ControlLink
@@ -161,7 +163,8 @@ interface Transport {
     suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget?
 
     /** Scans for the advert of QCY earbuds paired at [address], sent under [company]'s id (docs/qcy/PROTOCOL.md section 2). */
-    suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound?
+    /** At most [cycles] scans of the finder's length; a rescan after a nudge needs only one. */
+    suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int = 2): QcyFound?
 
     /** Forgets the LE side remembered for QCY earbuds paired at [address], after it did not answer; the next find scans again. */
     fun forgetQcy(address: String) = Unit

@@ -43,6 +43,8 @@ class EnvelopeGattLink(
     private val device: BluetoothDevice,
     private val service: UUID,
     private val log: ((String) -> Unit)? = null,
+    /** Connections to try: [ATTEMPTS] for a device a scan just saw, one for a remembered side that may be gone. */
+    private val attempts: Int = ATTEMPTS,
 ) : ControlLink {
     /** One connection attempt: each step completes its deferred, and a drop fails all of them. */
     private class Attempt {
@@ -167,11 +169,11 @@ class EnvelopeGattLink(
     override suspend fun connect() {
         try {
             var last = IOException("no answer over LE")
-            for (n in 1..ATTEMPTS) {
+            for (n in 1..attempts) {
                 if (closed) throw IOException("closed")
                 if (n > 1) {
                     delay(RETRY_MS)
-                    log?.invoke("LE connection, attempt $n of $ATTEMPTS")
+                    log?.invoke("LE connection, attempt $n of $attempts")
                 }
                 try {
                     once()

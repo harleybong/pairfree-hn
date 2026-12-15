@@ -1,6 +1,7 @@
 package io.github.omegadestroyer.pairfree.bluetooth
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import android.os.SystemClock
@@ -37,6 +38,10 @@ class SppLink @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT) constru
     /** Gets one line per frame sent or received, when set. */
     private val log: ((String) -> Unit)? = null,
     private val uuid: String = Wire.SPP_UUID,
+    /** Socket tries: three for a control channel, one secure socket for a nudge (QCY's app opens only that). */
+    private val attempts: Int = 3,
+    /** Discovery is cancelled before connecting, as QCY's app does (`SppController`): it slows the socket down. */
+    private val adapter: BluetoothAdapter? = null,
 ) : ControlLink {
     @Volatile
     private var socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(UUID.fromString(uuid))
@@ -54,7 +59,7 @@ class SppLink @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT) constru
         // selectConnectionMethod); a phone's stack that cannot find or open the service record by its UUID may still open one of those.
         // PairFree does the same, the direct one only for the standard serial UUID (channel 1) and Nothing's service (channel 15).
         var failure: IOException? = null
-        for (attempt in 1..3) {
+        for (attempt in 1..attempts) {
             if (closed) break
             val tried = try {
                 when (attempt) {
@@ -68,6 +73,7 @@ class SppLink @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT) constru
             } ?: continue
             socket = tried
             try {
+                try { adapter?.cancelDiscovery() } catch (_: SecurityException) { }
                 tried.connect()
                 if (attempt > 1) log?.invoke("opened on socket attempt $attempt")
                 if (uuid.equals(BoseService.BMAP, ignoreCase = true) && !speaksBmap(tried)) findBmapChannel(tried)
@@ -79,7 +85,7 @@ class SppLink @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT) constru
                     tried.close()
                 } catch (_: IOException) {
                 }
-                if (attempt < 3) delay(RETRY_GAP_MS)
+                if (attempt < attempts) delay(RETRY_GAP_MS)
             }
         }
         // A socket that did not open is closed here, as GattLink does: a retry makes a new link and drops this one.

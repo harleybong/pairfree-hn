@@ -76,6 +76,7 @@
 <string name="no_paired">Nenhum fone compatível pareado. Pareie os fones nas configurações de Bluetooth primeiro.</string>
 <string name="bluetooth_off">O Bluetooth está desligado.</string>
 <string name="bluetooth_settings">Configurações de Bluetooth</string>
+<string name="notification_settings">Configurações de notificação</string>
 <string name="privacy_line">Sem conta. Sem internet. Nada sai deste telefone.</string>
 <string name="failed_could_not_open">Não foi possível acessar os controles de %1$s. Feche o %2$s se estiver aberto, verifique se os fones estão conectados para áudio e tente novamente.</string>
 <string name="failed_could_not_open_airpods">Não foi possível acessar os controles de %1$s. Verifique se eles estão conectados para áudio (nos ouvidos ou com o estojo aberto) e tente novamente.</string>

@@ -75,7 +75,7 @@ class LinuxTransport : Transport {
 
     override fun at(address: String): LeTarget = LinuxLeTarget(address)
 
-    override fun serial(address: String, uuid: String, log: (String) -> Unit): ControlLink =
+    override fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int): ControlLink =
         LinuxRfcommLink(address, uuid, log)
 
     /**
@@ -93,7 +93,7 @@ class LinuxTransport : Transport {
     override fun gatt(target: LeTarget, spec: GattSpec, log: (String) -> Unit): GattChannel =
         LinuxGatt(target.address, spec, log)
 
-    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit): ControlLink =
+    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int): ControlLink =
         throw IOException("this PairFree build cannot open Bluetooth LE services read one characteristic at a time")
 
     override fun appleChannel(address: String, log: (String) -> Unit): ControlLink =
@@ -102,7 +102,7 @@ class LinuxTransport : Transport {
     override suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget? =
         LinuxLeScan.findJbl(model, address, hostName(), log)
 
-    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound? {
+    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? {
         // Finding the advert only to fail on QCY's characteristic-by-character channel wastes ten seconds.
         log("QCY needs a Bluetooth LE service read one characteristic at a time, which this build cannot open")
         return null

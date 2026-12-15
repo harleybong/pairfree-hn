@@ -133,9 +133,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
     }
 
     private fun refreshStatus(device: Paired) {
+        _statusUi.value = statusUiFor(device)
+    }
+
+    /** The battery notification choice for [device], connected or not: the connect screen offers it too. */
+    fun statusUiFor(device: Paired): StatusUi {
         val app = getApplication<Application>()
         val fastPair = statusSettings.fastPair(device, modelOf(device, connection.state.value))
-        _statusUi.value = StatusUi(
+        return StatusUi(
             device.address,
             statusSettings.options(fastPair),
             statusSettings.choice(device, fastPair),
@@ -183,6 +188,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
 
     override fun statusChanged() {
         connectedDevice()?.let { applyStatus(it, prompt = false) }
+    }
+
+    /** Picks the battery notification for [device] from the connect screen, where nothing is connected yet. */
+    fun chooseStatusFor(device: Paired, choice: StatusChoice) {
+        statusSettings.choose(device.address, choice)
+        val app = getApplication<Application>()
+        if (choice != StatusChoice.PAIRFREE) {
+            StatusService.stop(app, device.address)
+        } else if (hub.audio.connected(device.address) == true) {
+            // Only when the earbuds are already on the phone for sound: starting the service
+            // otherwise would start a connection the user did not ask for. The choice is kept
+            // either way and applies when they next connect.
+            StatusService.startIfWanted(app, device.address, fromBackground = false)
+        }
+        if (connectedDevice()?.address == device.address) refreshStatus(device)
+    }
+
+    /** Sets what the notification's button [n] does for [device], from the connect screen. */
+    fun chooseStatusButtonFor(device: Paired, n: Int, action: String) {
+        statusSettings.chooseButton(device.address, n, action)
+        if (connectedDevice()?.address == device.address) refreshStatus(device)
+    }
+
+    /** After a notification or companion prompt answered from the connect screen for [device]. */
+    fun statusChangedFor(device: Paired) {
+        if (connectedDevice()?.address == device.address) applyStatus(device, prompt = false)
     }
 
     /** A first-time prompt closed: the notification starts if it now can, and the companion link is asked for next. */
@@ -508,7 +539,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
 
     private companion object {
         const val KEY_LAST = WidgetTargets.LAST
-        const val ISSUES = "https://github.com/Omega-Destroyer/PairFree/issues"
+        const val ISSUES = "https://github.com/harleybong/pairfree-hn/issues"
 
         /** GitHub refuses links much longer than this; a longer report is pasted instead. */
         const val MAX_LINK = 8000

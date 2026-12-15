@@ -55,7 +55,7 @@ class WindowsTransport : Transport {
 
     override fun at(address: String): LeTarget = WinLeTarget(address)
 
-    override fun serial(address: String, uuid: String, log: (String) -> Unit): ControlLink = WinsockLink(address, uuid, log)
+    override fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int): ControlLink = WinsockLink(address, uuid, log)
 
     /** Connected USB headsets are available even if the Windows Bluetooth radio is off. */
     fun devices(): List<Paired> = BoseUsbHid.interfaces().map { path ->
@@ -75,13 +75,13 @@ class WindowsTransport : Transport {
 
     override fun gatt(target: LeTarget, spec: GattSpec, log: (String) -> Unit): GattChannel = WinRtGattChannel(target.address, spec, log)
 
-    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit): ControlLink = WinRtEnvelopeLink(target.address, service, log)
+    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int): ControlLink = WinRtEnvelopeLink(target.address, service, log)
 
     override fun appleChannel(address: String, log: (String) -> Unit): ControlLink = throw IOException("AirPods are not supported on Windows")
 
     override suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget? = LeScan.findJbl(model, address, hostName(), log)
 
-    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound? = LeScan.findQcy(company, address, log)
+    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? = LeScan.findQcy(company, address, log)
 
     override suspend fun findSennheiser(names: List<String>, address: String, log: (String) -> Unit): LeTarget? = LeScan.findSennheiser(names, address, log)
 

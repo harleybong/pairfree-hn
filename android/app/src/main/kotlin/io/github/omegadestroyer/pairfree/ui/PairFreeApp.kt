@@ -45,6 +45,7 @@ import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.capture.Capture
+import io.github.omegadestroyer.pairfree.status.StatusChoice
 import io.github.omegadestroyer.pairfree.ui.theme.Look
 
 @Composable
@@ -182,6 +183,41 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus) {
             }
         }
         if (bluetoothOn) MissingDevice(vm)
+        // The battery notification choice for each paired pair, reachable without connecting:
+        // it used to live only on the connected Device tab, so a pair that would not connect
+        // could not have its notification turned off (MeloBuds A30, 2026-12-15).
+        if (paired.isNotEmpty()) {
+            var settingsOpen by remember { mutableStateOf(false) }
+            var settingsTick by remember { mutableStateOf(0) }
+            AppButton(
+                stringResource(R.string.notification_settings),
+                { settingsOpen = !settingsOpen },
+                Modifier.fillMaxWidth(),
+            )
+            if (settingsOpen) {
+                for (device in paired) {
+                    Text(device.shownName, style = Look.type.heading)
+                    // Reading the tick makes the section redraw with the choice just made.
+                    if (settingsTick >= 0) StatusSection(
+                        vm.statusUiFor(device),
+                        object : EarbudsActions by vm {
+                            override fun chooseStatus(choice: StatusChoice) {
+                                vm.chooseStatusFor(device, choice)
+                                settingsTick++
+                            }
+                            override fun chooseStatusButton(n: Int, action: String) {
+                                vm.chooseStatusButtonFor(device, n, action)
+                                settingsTick++
+                            }
+                            override fun statusChanged() {
+                                vm.statusChangedFor(device)
+                                settingsTick++
+                            }
+                        },
+                    )
+                }
+            }
+        }
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())
         AppButton(

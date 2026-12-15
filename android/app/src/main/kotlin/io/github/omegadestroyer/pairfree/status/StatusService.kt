@@ -185,7 +185,10 @@ class StatusService : Service() {
                 }
                 is LinkStatus.Failed -> {
                     if (status.device.address != current.address) return@collect stop()
-                    if (status.reason == LinkStatus.Reason.COULD_NOT_OPEN && retries < MAX_RETRIES && hub.hasPermission() &&
+                    // No retry while the screens are showing the failure: each retry put the
+                    // notification back on Connecting and took the error, and its copyable
+                    // report, off the screen (MeloBuds A30, 2026-12-15).
+                    if (status.reason == LinkStatus.Reason.COULD_NOT_OPEN && retries < MAX_RETRIES && !hub.screensAreVisible && hub.hasPermission() &&
                         hub.audio.connected(current.address) != false
                     ) {
                         retries++
@@ -303,8 +306,12 @@ class StatusService : Service() {
         private const val PUT_BACK_MS = 600L
         private const val EXTRA_ADDRESS = "address"
 
-        /** Earbuds can take a few seconds after connecting before their control channel opens. */
-        private const val MAX_RETRIES = 5
+        /**
+         * Earbuds can take a few seconds after connecting before their control channel opens. One
+         * retry only: a QCY opening already scans, tries the remembered side and nudges for about
+         * a minute, and five of those left the notification on Connecting for over ten minutes.
+         */
+        private const val MAX_RETRIES = 1
         private const val RETRY_MS = 3_000L
 
         /** How often the earbuds' sound connection is checked while the channel is not open, and how long after the start it is not. */

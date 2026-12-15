@@ -104,7 +104,7 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
 
     override fun at(address: String): LeTarget = Target(remote(address))
 
-    override fun serial(address: String, uuid: String, log: (String) -> Unit): ControlLink = SppLink(remote(address), log, uuid)
+    override fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int): ControlLink = SppLink(remote(address), log, uuid, attempts, adapter)
 
     override fun gatt(target: LeTarget, spec: GattSpec, log: (String) -> Unit): GattChannel = GattLink(
         contextForLe(),
@@ -124,8 +124,8 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
         discoverFirst = spec.discoverFirst,
     )
 
-    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit): ControlLink =
-        EnvelopeGattLink(contextForLe(), deviceOf(target), UUID.fromString(service), log)
+    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int): ControlLink =
+        EnvelopeGattLink(contextForLe(), deviceOf(target), UUID.fromString(service), log, attempts)
 
     override fun appleChannel(address: String, log: (String) -> Unit): ControlLink =
         AppleLink(adapter ?: throw IOException("no Bluetooth adapter"), remote(address), log)
@@ -133,8 +133,8 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
     override suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget? =
         adapter?.let { JblFinder(it, log).find(model, address) }?.let(::Target)
 
-    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound? =
-        adapter?.let { QcyFinder(it, log, company, qcyMemory).find(address) }?.let { QcyFound(Target(it.device), it.advert, it.remembered) }
+    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? =
+        adapter?.let { QcyFinder(it, log, company, qcyMemory).find(address, cycles) }?.let { QcyFound(Target(it.device), it.advert, it.remembered) }
 
     override fun forgetQcy(address: String) {
         qcyMemory?.forget(address)
