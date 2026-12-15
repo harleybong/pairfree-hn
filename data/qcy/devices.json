@@ -25958,7 +25958,7 @@
      "setting": "sleep_mode"
     },
     {
-     "item": "09",
+     "item": "4A",
      "setting": "game_mode"
     },
     {
@@ -26000,7 +26000,8 @@
     "23",
     "24",
     "27",
-    "2A"
+    "2A",
+    "4A"
    ],
    "ldac_excludes_multipoint": true
   },
@@ -27036,7 +27037,7 @@
      "setting": "sleep_mode"
     },
     {
-     "item": "09",
+     "item": "4A",
      "setting": "game_mode"
     },
     {
@@ -27078,7 +27079,8 @@
     "23",
     "24",
     "27",
-    "2A"
+    "2A",
+    "4A"
    ],
    "ldac_excludes_multipoint": true
   },

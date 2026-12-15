@@ -114,6 +114,7 @@ that item, and the earbuds then report it on `1002`. They also report changes ma
 | `2C` | Wearing detection | on (01) or off (02), the music action, the noise action, and on some models the tone (OpenQCY: the N70's in-ear detection) |
 | `2D` | Spatial audio | 01 on, 02 off |
 | `40` | Adaptive volume | 01 on, 02 off |
+| `4A` | Game mode pro | 01 on, 00 off: the MeloBuds A30's game mode (QCY Audio's `gameModePro`); the earbuds restart when it opens or closes, and it conflicts with LDAC and two devices |
 | `FE` | Request | the item to report |
 
 **List-picking rows (2026-11-13):** panel rows of type 1000 or 111 that give a list: the music mode (item `2E`, cmdid 46: music `01`, gaming `03`, movie `04`; four models) and the touch
@@ -228,7 +229,7 @@ own custom commands. A MeloBuds N65 showed the same fit result after every start
 | Battery | attribute 0 | item `2F`, three bytes as in the advert |
 | Firmware | target info attribute 5 | item `30`, three bytes (six: left, then right) |
 | Noise control | item `17` | item `17` |
-| Game mode | attribute 5 | item `09` |
+| Game mode | attribute 5 | item `09`, except the MeloBuds A30 (`8076`, `807D`): item `4A`, off 00, restart on open or close |
 | Sleep mode | attribute 10 | item `10` |
 | In-ear detection | attribute 8 | attribute 8 |
 | Balance | attribute 12 | attribute 12 |

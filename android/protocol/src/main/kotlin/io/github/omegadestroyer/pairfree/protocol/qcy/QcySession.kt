@@ -322,12 +322,15 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
 
     private fun on(item: Int): Boolean? = values[item]?.firstOrNull()?.let { it.toInt() == 1 }
 
+    /** The model's game mode item: 09 on most, 4A (gameModePro, off is 00) on the MeloBuds A30, whose earbuds do not answer 09. */
+    private val gameModeItem: Int get() = model?.item("game_mode") ?: QcyItem.GAME_MODE
+
     /** Puts what the earbuds reported where the shared screens read it. */
     private fun refresh() {
         val out = state.values.toMutableMap()
         firmware?.let { out[Command.FIRMWARE_VERSION] = Value.Text("${model?.code ?: BRAND}_$it") }
         if (sharedNoise) noise?.let { v -> modeOf(v)?.let { out[Command.ANC_MODE] = Value.Number(ancNumber(if (it == CANCELLING) "anc" else it)) } }
-        on(QcyItem.GAME_MODE)?.let { out[Command.GAME_MODE] = Value.Switch(it) }
+        on(gameModeItem)?.let { out[Command.GAME_MODE] = Value.Switch(it) }
         on(QcyItem.IN_EAR)?.let { out[Command.IN_EAR_DETECTION] = Value.Switch(it) }
         on(QcyItem.WEARING)?.let { out[Command.IN_EAR_DETECTION] = Value.Switch(it) }
         on(QcyItem.LDAC)?.let { out[Command.LDAC] = Value.Switch(it) }
@@ -482,7 +485,7 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
                 }
                 noiseTo(target) ?: return null
             }
-            Command.GAME_MODE -> switch(QcyItem.GAME_MODE, value == 1)
+            Command.GAME_MODE -> switch(gameModeItem, value == 1)
             Command.LDAC -> switch(QcyItem.LDAC, value == 1)
             Command.MULTIPOINT -> switch(QcyItem.MULTIPOINT, value == 1)
             Command.IN_EAR_DETECTION -> inEar(value == 1) ?: return null

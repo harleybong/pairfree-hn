@@ -68,6 +68,7 @@
   {"id": "46", "name": "MULTI_EQ_LEFT"},
   {"id": "47", "name": "MULTI_EQ_RIGHT"},
   {"id": "48", "name": "IN_EAR_SENSITIVITY"},
+  {"id": "4A", "name": "GAME_MODE_PRO", "note": "01 on, 00 off: the MeloBuds A30's game mode (QCY Audio's gameModePro); the earbuds restart when it opens or closes"},
   {"id": "FE", "name": "REQUEST", "note": "one byte: the item to report"}
  ],
  "keys": {

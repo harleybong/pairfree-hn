@@ -200,6 +200,21 @@ class QcyJieliTest {
     }
 
     @Test
+    fun theMeloBudsA30GameModeIsItem4A() {
+        // QCY Audio's configuration for the A30 (8076 and 807D) declares gameModePro on item 4A, on 01 and off 00,
+        // and warns the earbuds restart when it opens or closes. The earbuds do not answer item 09.
+        for (vendorId in listOf(32886, 32893)) {
+            val s = QcyJieliSession(QcyModels.of(vendorId))
+            assertTrue(s.start().map { hex(frame(it).payload) }.contains("fe014a"))
+            s.receive(answer(JieliWire.CUSTOM, "4a0101".hexBytes(), sn = 99))
+            assertEquals(true, s.state.switch(Command.GAME_MODE))
+            assertEquals("4a0100", hex(frame(s.set(Command.GAME_MODE, 0)!!.single()).payload))
+            assertEquals("fe014a", hex(frame(s.takeReadBacks().single()).payload))
+            assertEquals("4a0101", hex(frame(s.set(Command.GAME_MODE, 1)!!.single()).payload))
+        }
+    }
+
+    @Test
     fun anAnswerToAWriteIsNotReadAsTheEarbudsState() {
         // Issue #190: a MeloBuds N65 showed "right good, left bad" after every fit test. QCY's app does not read the answer to a custom command it writes
         // (JLDeviceImpl.sendCustomCMD), only the answers to its requests and the earbuds' own commands; PairFree took a write's answer as the result.
