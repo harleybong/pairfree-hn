@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import io.github.omegadestroyer.pairfree.brands.GattChannel
@@ -23,7 +24,8 @@ import java.util.UUID
  * runs the same finder. [context] opens LE connections; without one there is no LE.
  */
 @SuppressLint("MissingPermission") // only used while connecting, which needs the permission; the scan's is asked through mayScan
-class AndroidTransport(private val context: Context?, private val adapter: BluetoothAdapter?) : Transport {
+class AndroidTransport(private val context: Context?, private val adapter: BluetoothAdapter?, prefs: SharedPreferences? = null) : Transport {
+    private val qcyMemory: QcyLeMemory? = prefs?.let(::QcyLeMemory)
     private class Target(val device: BluetoothDevice) : LeTarget {
         override val address: String get() = device.address
     }
@@ -132,7 +134,7 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
         adapter?.let { JblFinder(it, log).find(model, address) }?.let(::Target)
 
     override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound? =
-        adapter?.let { QcyFinder(it, log, company).find(address) }?.let { QcyFound(Target(it.device), it.advert) }
+        adapter?.let { QcyFinder(it, log, company, qcyMemory).find(address) }?.let { QcyFound(Target(it.device), it.advert) }
 
     override suspend fun findSennheiser(names: List<String>, address: String, log: (String) -> Unit): LeTarget? =
         adapter?.let { SennheiserFinder(it, log).find(names, address) }?.let(::Target)

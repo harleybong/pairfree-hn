@@ -7,7 +7,9 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.SharedPreferences
 import androidx.annotation.RequiresPermission
+import androidx.core.content.edit
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvert
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyWire
 import kotlinx.coroutines.CompletableDeferred
@@ -17,15 +19,46 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Finds the Bluetooth LE side of paired QCY earbuds (docs/qcy/PROTOCOL.md section 2): QCY's app scans for
  * adverts under QCY's company id, reads each one's classic addresses, and connects over LE to the device
  * whose advert carries the paired address. The advert also names the model (its vendor id). The scan lasts
- * at most [SCAN_MS] and nothing is kept. It needs BLUETOOTH_SCAN, which PairFree asks for only when the user
+ * at most [SCAN_MS] a cycle; the LE address of an advert with batteries is remembered per pair ([QcyLeMemory])
+ * so a pair that stops advertising can still be reached directly. It needs BLUETOOTH_SCAN, which PairFree asks for only when the user
  * opens QCY earbuds, and declares it is never used for location.
  */
-class QcyFinder(private val adapter: BluetoothAdapter, private val log: ((String) -> Unit)? = null, private val company: Int = QcyWire.COMPANY) {
+class QcyFinder(
+    private val adapter: BluetoothAdapter,
+    private val log: ((String) -> Unit)? = null,
+    private val company: Int = QcyWire.COMPANY,
+    private val memory: QcyLeMemory? = null,
+) {
     /** The earbuds' LE side and their advert. */
     data class Found(val device: BluetoothDevice, val advert: QcyAdvert)
 
+    /**
+     * Finds the earbuds by advert, repeating the scan once when nothing answers, as QCY's app restarts
+     * its scan about every 20 s. When no advert comes at all, which happens after the earbuds restart
+     * for game mode while audio and QCY's app still work, the LE address remembered from the last advert
+     * of this same pair is tried directly, as QCY's app reconnects to the address it knows.
+     */
     @RequiresPermission(allOf = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT])
     suspend fun find(address: String): Found? {
+        val remembered = memory?.load(address)
+        val cycles = if (remembered == null) SCAN_CYCLES else 1
+        repeat(cycles) { cycle ->
+            scanOnce(address)?.let { found ->
+                if (found.advert.hasBattery) memory?.save(address, found.device.address, found.advert.vendorId)
+                return found
+            }
+            if (cycle + 1 < cycles) log?.invoke("no advert yet, scanning again")
+        }
+        if (remembered != null) {
+            log?.invoke("no advert, trying the remembered LE address of this pair")
+            val advert = QcyAdvert(remembered.vendorId, address, address, null, null, null)
+            return Found(adapter.getRemoteDevice(remembered.leAddress), advert)
+        }
+        return null
+    }
+
+    @RequiresPermission(allOf = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT])
+    private suspend fun scanOnce(address: String): Found? {
         val scanner = adapter.bluetoothLeScanner ?: return null
         val result = CompletableDeferred<Found?>()
         // An advert without batteries is kept only in case no other comes (QcyAdvert.hasBattery); the senders are counted for the report.
@@ -86,5 +119,50 @@ class QcyFinder(private val adapter: BluetoothAdapter, private val log: ((String
     companion object {
         /** QCY's app scans without a break and restarts its scan about every 20 s; ours ends as soon as the paired earbuds are found. */
         const val SCAN_MS = 20_000L
+
+        /** Scan cycles before giving up when no LE address is remembered yet; bounded, and only while the screen is open. */
+        const val SCAN_CYCLES = 2
+    }
+}
+
+/** The LE side remembered from the last advert of one paired classic address, with the model it named. */
+data class QcyRememberedLe(val leAddress: String, val vendorId: Int)
+
+/**
+ * Remembers, per paired classic address, the LE address and vendor id of the last advert with
+ * batteries, in the app's settings file. After a restart for game mode the earbuds may stop
+ * advertising while audio keeps working; QCY's app then reconnects to the LE address it knows,
+ * and [QcyFinder] does the same with what is kept here. A remembered entry is only ever read
+ * back for the classic address it was saved under.
+ */
+class QcyLeMemory(private val prefs: SharedPreferences) {
+    fun load(classicAddress: String): QcyRememberedLe? =
+        QcyLeMemoryCodec.decode(prefs.getString(QcyLeMemoryCodec.key(classicAddress), null), classicAddress)
+
+    fun save(classicAddress: String, leAddress: String, vendorId: Int) {
+        val value = QcyLeMemoryCodec.encode(classicAddress, leAddress, vendorId) ?: return
+        prefs.edit { putString(QcyLeMemoryCodec.key(classicAddress), value) }
+    }
+}
+
+/** The remembered entry as text: classic address, LE address and vendor id, checked on the way back. */
+object QcyLeMemoryCodec {
+    private val MAC = Regex("[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")
+
+    fun key(classicAddress: String): String = "qcy_le_" + classicAddress.uppercase().replace(':', '_')
+
+    fun encode(classicAddress: String, leAddress: String, vendorId: Int): String? {
+        if (!MAC.matches(classicAddress) || !MAC.matches(leAddress) || vendorId !in 0..0xFFFF) return null
+        return classicAddress.uppercase() + "|" + leAddress.uppercase() + "|" + vendorId.toString(16)
+    }
+
+    /** The entry for [classicAddress], or null when it is missing, malformed, or saved for another pair. */
+    fun decode(value: String?, classicAddress: String): QcyRememberedLe? {
+        val parts = value?.split('|') ?: return null
+        if (parts.size != 3) return null
+        if (!parts[0].equals(classicAddress, ignoreCase = true)) return null
+        if (!MAC.matches(parts[1])) return null
+        val vendorId = parts[2].toIntOrNull(16)?.takeIf { it in 0..0xFFFF } ?: return null
+        return QcyRememberedLe(parts[1].uppercase(), vendorId)
     }
 }

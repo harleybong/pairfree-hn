@@ -85,7 +85,7 @@ class Hub(private val app: Application) {
     /** Debug builds log every frame to Logcat under the tag `PairFree`; release builds log nothing. */
     val connection = EarbudsConnection(
         scope,
-        AndroidTransport(app, adapter),
+        AndroidTransport(app, adapter, prefs),
         androidPlatform(),
         log = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) { line -> Log.d(LOG_TAG, line) } else null,
         assistantIsGoogle = ::assistantIsGoogle,
