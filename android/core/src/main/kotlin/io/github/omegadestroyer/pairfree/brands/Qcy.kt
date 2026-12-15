@@ -139,10 +139,8 @@ object QcySpec : BrandSpec(Brand.QCY) {
     /** How long the classic serial channel stays open in [nudge]; QCY's app holds it for 5 s. Tests shorten it. */
     internal var nudgeMs: Long = 5_000L
 
-    private companion object {
-        /** The standard serial service QCY's app opens for its nudge (docs/qcy/PROTOCOL.md section 2). */
-        const val SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb"
-    }
+    /** The standard serial service QCY's app opens for its nudge (docs/qcy/PROTOCOL.md section 2). */
+    private const val SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb"
 
     override fun noiseOffline(device: Paired): List<NoiseChoice>? =
         // The Capsule3 Pro runs on QCY's protocol: all three modes.
