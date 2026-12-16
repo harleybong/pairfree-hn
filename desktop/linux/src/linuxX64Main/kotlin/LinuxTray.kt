@@ -79,6 +79,7 @@ internal class LinuxTray(
     private var itemReg: UInt = 0u
     private var menuReg: UInt = 0u
     private var revision: UInt = 1u
+    private var lastTip: String? = null
     private val actions = AtomicReference<Map<Int, () -> Unit>>(emptyMap())
 
     private val ref = StableRef.create(this)
@@ -113,6 +114,12 @@ internal class LinuxTray(
             emitSignal(conn, "/StatusNotifierItem/Menu", "com.canonical.dbusmenu", "LayoutUpdated", g_variant_new_tuple(params, 2u))
         }
         revision += 1u
+        // The tooltip only changes on the host's screen when it is told to read it again.
+        val tip = tipProvider()
+        if (tip != lastTip) {
+            lastTip = tip
+            emitSignal(conn, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewToolTip", null)
+        }
     }
 
     fun dispose() {
@@ -353,6 +360,10 @@ internal class LinuxTray(
     <property name="ItemIsMenu" type="b" access="read"/>
     <property name="Menu" type="o" access="read"/>
     <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
+    <signal name="NewTitle"/>
+    <signal name="NewIcon"/>
+    <signal name="NewToolTip"/>
+    <signal name="NewStatus"><arg name="status" type="s"/></signal>
   </interface>
 </node>"""
 

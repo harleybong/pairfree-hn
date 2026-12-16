@@ -31,6 +31,7 @@ class SettingsTest {
         s.language = "pt-BR"
         s.closeAction = CloseAction.TRAY
         s.checkForUpdates = true
+        s.qcyTrayNoticeShown = true
         s.windowBounds = listOf(10, 20, 840, 720)
         s.put("eq_profiles_H3", """[{"name":"It's \"warm\"","gains":[2,0,-1.5]}]""")
         val again = DesktopSettings(file)
@@ -38,6 +39,7 @@ class SettingsTest {
         assertEquals("pt-BR", again.language)
         assertEquals(CloseAction.TRAY, again.closeAction)
         assertEquals(true, again.checkForUpdates)
+        assertEquals(true, again.qcyTrayNoticeShown)
         assertEquals(listOf(10, 20, 840, 720), again.windowBounds)
         assertEquals("""[{"name":"It's \"warm\"","gains":[2,0,-1.5]}]""", again.get("eq_profiles_H3"))
         val text = read(file)
@@ -52,6 +54,7 @@ class SettingsTest {
         assertNull(s.language)
         assertNull(s.closeAction)
         assertNull(s.checkForUpdates)
+        assertEquals(false, s.qcyTrayNoticeShown)
         assertNull(s.windowBounds)
         assertNull(s.get("anything"))
     }

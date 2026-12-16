@@ -409,8 +409,8 @@ class Stack(private val children: List<Widget>) : Widget() {
     }
 }
 
-/** A clickable card holding other widgets: an earbuds entry in the sidebar. The selected one has the accent outline. */
-class Card(private val child: Widget, key: String, private val selected: Boolean, onClick: () -> Unit) : Clickable(key, true, onClick) {
+/** A clickable card holding other widgets: an earbuds entry in the sidebar, a use profile. The selected one has the accent outline and fill. */
+class Card(private val child: Widget, key: String, private val selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) : Clickable(key, enabled, onClick) {
     private val pad = 12f
 
     override fun height(ctx: Ctx, width: Float) = child.height(ctx, width - 2 * pad) + 2 * pad
@@ -422,8 +422,8 @@ class Card(private val child: Widget, key: String, private val selected: Boolean
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
-        val hot = ctx.hover == key
-        ctx.canvas.fillRoundRect(x, y, w, h, t.corner, if (hot) t.highlight else t.raised)
+        val hot = enabled && ctx.hover == key
+        ctx.canvas.fillRoundRect(x, y, w, h, t.corner, if (selected || hot) t.highlight else t.raised)
         ctx.canvas.strokeRoundRect(x + 0.5f, y + 0.5f, w - 1f, h - 1f, t.corner, if (selected) t.accent else t.outline, if (selected) 1.5f else t.look.hairline)
         child.draw(ctx)
     }

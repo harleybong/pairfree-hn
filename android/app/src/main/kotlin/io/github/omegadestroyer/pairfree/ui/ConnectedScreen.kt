@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,7 +52,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.omegadestroyer.pairfree.AppViewModel
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
+import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
+import kotlinx.coroutines.delay
 import io.github.omegadestroyer.pairfree.eq.EqActions
 import io.github.omegadestroyer.pairfree.eq.EqState
 import io.github.omegadestroyer.pairfree.protocol.Command
@@ -89,12 +94,14 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
     val brandSettings by vm.connection.settings.collectAsStateWithLifecycle()
     // The driver's rows, or for SOUNDPEATS earbuds the rows that follow from the state they answered.
     val settings = Brands[device.brand].groups(state, model, brandSettings)
+    val lastReapply by vm.connection.lastReapply.collectAsStateWithLifecycle()
     val status by vm.statusUi.collectAsStateWithLifecycle()
     val prompt by vm.statusPrompt.collectAsStateWithLifecycle()
     StatusPrompts(prompt, device.address, vm::statusPromptDone)
     ConnectedScreen(
         device, state, vm, eq, vm.equalizer, live = live, touch = soundcore?.let(SoundcoreTouch::of), settings = settings,
         status = status?.takeIf { it.address == device.address }, localSleep = localSleep,
+        connection = vm.connection, profileGroups = brandSettings, lastReapply = lastReapply,
     )
 }
 
@@ -116,14 +123,49 @@ internal fun ConnectedScreen(
     settings: List<SettingGroup> = emptyList(),
     status: StatusUi? = null,
     localSleep: LocalSleepSelection? = null,
+    /** The connection the profiles and the reapply choice act on; null in previews, which show neither. */
+    connection: EarbudsConnection? = null,
+    /** The connection's own setting rows, which a profile is planned from; [settings] may hold rows derived for the screens. */
+    profileGroups: List<SettingGroup> = emptyList(),
+    /** What the reapply on this connection did, announced once below; null while nothing was reapplied. */
+    lastReapply: ReapplyResult? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
+    var editProfiles by rememberSaveable { mutableStateOf(false) }
+    // A short notice at the foot of the screen, as the profiles preview has it; the count makes the
+    // same words shown twice in a row count as a new notice each time.
+    var notice by remember(device.address) { mutableStateOf<Pair<Int, String>?>(null) }
+    val showNotice: (String) -> Unit = { text -> notice = ((notice?.first ?: 0) + 1) to text }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(NOTICE_MS)
+            notice = null
+        }
+    }
+    // The profile applying now, held here so switching tabs mid-application keeps the cards
+    // disabled and the outcome still lands.
+    var applyingProfile by remember(device.address) { mutableStateOf<UseProfile?>(null) }
+    // A reapply that finished before this screen opened is not announced again; one that
+    // finishes while it is open is, on whichever tab.
+    val context = LocalContext.current
+    var announcedReapply by remember(device.address) { mutableStateOf(lastReapply) }
+    LaunchedEffect(lastReapply) {
+        val result = lastReapply
+        if (result != null && result !== announcedReapply) {
+            announcedReapply = result
+            showNotice(context.getString(if (result.failed > 0) R.string.reapply_failed else R.string.reapply_done))
+        }
+    }
     var fitTest by rememberSaveable { mutableStateOf(false) }
     var hearingTest by rememberSaveable { mutableStateOf(false) }
     var sealCheck by rememberSaveable { mutableStateOf(false) }
     var sleepSounds by rememberSaveable { mutableStateOf(false) }
     var finder by rememberSaveable { mutableStateOf(false) }
     val model = modelOf(device, state)
+    if (editProfiles && connection != null) {
+        EditProfilesScreen(device, state, profileGroups, connection) { editProfiles = false }
+        return
+    }
     if (sealCheck) {
         SealCheckScreen(onClose = { sealCheck = false })
         return
@@ -189,7 +231,12 @@ internal fun ConnectedScreen(
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                Tab.HOME -> HomeScreen(device, state, model, actions, live, eq, settings) { tab = Tab.SOUND }
+                Tab.HOME -> HomeScreen(
+                    device, state, model, actions, live, eq, settings,
+                    connection = connection, profileGroups = profileGroups,
+                    applyingProfile = applyingProfile, onApplyingChange = { applyingProfile = it },
+                    onEditProfiles = { editProfiles = true }, onNotice = showNotice,
+                ) { tab = Tab.SOUND }
                 // With no equalizer to offer yet, a recording from the official app adds it.
                 Tab.SOUND -> SoundScreen(
                     eq, eqActions, if (Brands[device.brand].offersRecording) actions::openCapture else null, settings, actions::changeSetting,
@@ -199,6 +246,17 @@ internal fun ConnectedScreen(
                 )
                 Tab.CONTROLS -> ControlsScreen(device, state, actions, touch, settings)
                 Tab.DEVICE -> DeviceScreen(device, state, model, actions, settings, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
+            }
+            notice?.let { (_, text) ->
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp)
+                        .surface(Look.shape.control, Look.colors.raised, Look.colors.outline)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(text, style = Look.type.small)
+                }
             }
         }
         TabBar(tab) { tab = it }
@@ -220,6 +278,9 @@ private fun hearingTable(device: Paired, eq: EqState?): HearingTable? = when {
 }
 
 private const val HEARING_MIN_BANDS = 3
+
+/** How long a short notice (a profile applied, settings reapplied) stays at the foot of the screen. */
+private const val NOTICE_MS = 4_000L
 
 /** The model's table entry, as its brand finds it from the name and what the earbuds have answered so far. */
 
@@ -246,6 +307,12 @@ private fun HomeScreen(
     live: Boolean,
     eq: EqState?,
     settings: List<SettingGroup>,
+    connection: EarbudsConnection? = null,
+    profileGroups: List<SettingGroup> = emptyList(),
+    applyingProfile: UseProfile? = null,
+    onApplyingChange: (UseProfile?) -> Unit = {},
+    onEditProfiles: () -> Unit = {},
+    onNotice: (String) -> Unit = {},
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
@@ -312,6 +379,13 @@ private fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // The use profiles under the battery, and the reapply choice under them, above the
+        // noise and EQ controls (the approved preview, sections 1 and 2).
+        if (connection != null) {
+            ProfilesSection(device, state, profileGroups, connection, live, applyingProfile, onApplyingChange, onEditProfiles, onNotice)
+            ReapplySection(device, connection)
         }
 
         if (state.supports(Command.ANC_MODE) && model?.code != "A3954") NoiseControl(state, actions)

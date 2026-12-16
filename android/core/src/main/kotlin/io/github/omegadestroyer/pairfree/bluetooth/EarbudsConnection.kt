@@ -32,7 +32,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 import kotlinx.coroutines.launch
 
@@ -125,6 +128,15 @@ class EarbudsConnection(
     /** What the earbuds said about their EQ, as it changes; the Sound tab's opener follows it. */
     val eqEvents: SharedFlow<EqEvent> = _eqEvents.asSharedFlow()
 
+    private val _lastReapply = MutableStateFlow<ReapplyResult?>(null)
+
+    /**
+     * What the reapply on this connection did ([ReapplySettings]), set once it ran and
+     * only when it wrote or failed to write something; null while nothing was reapplied,
+     * which is also the silent case the screens show no message for. Reset on [connect].
+     */
+    val lastReapply: StateFlow<ReapplyResult?> = _lastReapply.asStateFlow()
+
     // All of this is touched only from the scope's (main) thread.
     private var session: CoroutineScope? = null   // everything one connection runs; cancelled on disconnect
     private var link: ControlLink? = null
@@ -133,6 +145,12 @@ class EarbudsConnection(
     /** The brand's side of the current connection; null while there is none. */
     var driver: BrandDriver? = null
         private set
+
+    /** The profile application under way, by token; a second [applyProfile] meanwhile does not start. */
+    private var applyingProfile: Any? = null
+
+    /** The once-per-connection guard of the reapply; a fresh one on every [connect]. */
+    private var reapplyGate = OnceGate()
 
     // What the current attempt tried, for the connection report: the steps from [note], timed from [startedAt],
     // and the device it is for. The links' own lines count only while a channel is opening ([opening]).
@@ -202,6 +220,8 @@ class EarbudsConnection(
         _state.value = EarbudState()
         _settings.value = emptyList()
         _extra.value = null
+        _lastReapply.value = null
+        reapplyGate = OnceGate()
         if (!transport.isOn) {
             _status.value = LinkStatus.Failed(device, LinkStatus.Reason.BLUETOOTH_OFF)
             return
@@ -216,6 +236,10 @@ class EarbudsConnection(
         _status.value = LinkStatus.Connecting(device)
         val s = CoroutineScope(scope.coroutineContext + Job(scope.coroutineContext[Job]))
         session = s
+        // Reapplying the user's adjustments runs beside the channel loop, in the same
+        // session, so a disconnect ends it and a channel that drops and opens again
+        // inside this connection does not start it over.
+        s.launch { reapplyAfterFirstRead(device, token) }
         s.launch {
             // Once the channel has been open, a drop is followed by a few retries: the H3
             // restarts its Bluetooth link after an LDAC or two-devices change
@@ -300,6 +324,7 @@ class EarbudsConnection(
 
     /** Changes one of the [settings]: it shows at once, and the earbuds' acknowledgement or next state confirms it. */
     fun changeSetting(change: SettingChange) {
+        captureDesired { desired -> captureRow(desired, change, _settings.value) }
         driver?.changeSetting(change)
     }
 
@@ -308,7 +333,182 @@ class EarbudsConnection(
      * [READ_BACK_MS] later replaces the guess (docs/DESIGN.md); how it goes out is the brand's driver's.
      */
     fun set(command: Command, vararg payload: Int) {
+        payload.singleOrNull()?.let { value -> captureDesired { desired -> captureCommand(desired, command, value) } }
         driver?.set(command, payload)
+    }
+
+    /** The profiles of the device at [address], or null where the app keeps no settings text. */
+    fun profileStore(address: String): ProfileStore? = textStore?.let { ProfileStore(it, address) }
+
+    /** The reapply choice kept for the device at [address]; off where none was kept. */
+    fun reapplySettings(address: String): ReapplySettings =
+        textStore?.let { ReapplyStore(it, address).loadSettings() } ?: ReapplySettings()
+
+    /**
+     * Keeps the reapply choice for the device at [address]. Turning it on while that
+     * device is connected also remembers its adjustments as they stand, so the next
+     * connection reapplies those.
+     */
+    fun setReapply(address: String, settings: ReapplySettings) {
+        val store = textStore ?: return
+        val reapply = ReapplyStore(store, address)
+        reapply.saveSettings(settings)
+        if (settings.enabled && currentDevice()?.address == address) {
+            reapply.saveDesired(snapshotDesired(reapply.loadDesired(), _state.value, _settings.value))
+        }
+    }
+
+    /**
+     * Applies [profile] to the connected earbuds: the values kept for this device, or the
+     * preview's defaults where none were kept. The writes go out in the safe order
+     * [planProfile] gives, spaced by small waits in the session's scope, so leaving the
+     * screen does not stop a profile halfway and a disconnect does. A write that restarts
+     * the earbuds is followed by a longer wait, and the next write waits for the channel
+     * to come back where it dropped, so the rest of the profile still lands after the
+     * reconnection. Game mode goes through the normal [set], which is what brings
+     * multipoint back on the QCY models after their restart.
+     *
+     * The returned result is the plan; [onDone] receives what actually went out, on the
+     * session's thread. While a profile is applying, another call starts nothing and
+     * reports its asked settings as failed, as does a call with no channel open. The
+     * screens warn about a restart before calling this, from [Profiles.needsRestart].
+     */
+    fun applyProfile(profile: UseProfile, onDone: ((ProfileResult) -> Unit)? = null): ProfileResult {
+        val device = currentDevice()
+        val settings = device?.let { profileStore(it.address)?.load(profile) } ?: Profiles.defaults(profile)
+        if (device == null || session == null || _status.value !is LinkStatus.Connected || applyingProfile != null) {
+            val refused = ProfileResult(profile, applied = 0, skipped = 0, failed = settings.asked)
+            onDone?.invoke(refused)
+            return refused
+        }
+        val plan = planProfile(settings, _state.value, _settings.value)
+        val planned = ProfileResult(
+            profile, applied = plan.steps.size, skipped = plan.skippedFields.size,
+            unchanged = plan.unchanged, skippedFields = plan.skippedFields,
+        )
+        val applying = Any()
+        applyingProfile = applying
+        session?.launch {
+            var applied = 0
+            var failed = 0
+            try {
+                for ((index, step) in plan.steps.withIndex()) {
+                    if (!awaitChannel()) {
+                        failed += plan.steps.size - index
+                        break
+                    }
+                    writeStep(step)
+                    applied++
+                    if (index < plan.steps.lastIndex) {
+                        delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
+                    }
+                }
+            } catch (e: CancellationException) {
+                // A disconnect mid-profile: the writes still owed are failed, and the
+                // screens still hear the outcome before the cancellation goes on.
+                onDone?.invoke(planned.copy(applied = applied, failed = plan.steps.size - applied))
+                throw e
+            } finally {
+                if (applyingProfile === applying) applyingProfile = null
+            }
+            onDone?.invoke(planned.copy(applied = applied, failed = failed))
+        } ?: run { if (applyingProfile === applying) applyingProfile = null }
+        return planned
+    }
+
+    /** The device of the current attempt, connecting, connected or reconnecting; null otherwise. */
+    private fun currentDevice(): Paired? = when (val current = _status.value) {
+        is LinkStatus.Connecting -> current.device
+        is LinkStatus.Reconnecting -> current.device
+        is LinkStatus.Connected -> current.device
+        else -> null
+    }
+
+    /**
+     * Remembers a change the user just made as the wanted value, where reapplying is on
+     * for the connected device. Profile and reapply writes pass through [set] and
+     * [changeSetting] too, so what they set is what the next connection reapplies; the
+     * brands' own writes inside their drivers do not pass here and are not remembered.
+     */
+    private fun captureDesired(change: (ReapplyDesired) -> ReapplyDesired) {
+        val store = textStore ?: return
+        val address = currentDevice()?.address ?: return
+        val reapply = ReapplyStore(store, address)
+        if (!reapply.loadSettings().enabled) return
+        val desired = reapply.loadDesired()
+        val next = change(desired)
+        if (next != desired) reapply.saveDesired(next)
+    }
+
+    /** One profile or reapply write, through the same paths a manual change takes. */
+    private fun writeStep(step: SettingStep) {
+        when (step) {
+            is SettingStep.CommandStep -> set(step.command, step.value)
+            is SettingStep.ToggleStep -> changeSetting(SettingChange.Toggle(step.key, step.on))
+            is SettingStep.ChoiceStep -> changeSetting(SettingChange.Choice(step.key, step.option))
+        }
+    }
+
+    /**
+     * True when the channel is open, waiting for it where a restart dropped it and the
+     * connection is bringing it back. False when the attempt failed, was disconnected, or
+     * the channel did not come back within [CHANNEL_WAIT_MS].
+     */
+    private suspend fun awaitChannel(): Boolean {
+        if (_status.value is LinkStatus.Connected) return true
+        if (_status.value !is LinkStatus.Reconnecting && _status.value !is LinkStatus.Connecting) return false
+        val back = withTimeoutOrNull(CHANNEL_WAIT_MS) {
+            _status.first { it is LinkStatus.Connected || it is LinkStatus.Failed || it is LinkStatus.Idle }
+        }
+        return back is LinkStatus.Connected
+    }
+
+    /**
+     * Reapplying on this connection, once: after the first state read has settled, only
+     * the adjustments that differ are written, spaced like a profile's, and the outcome
+     * lands in [lastReapply] where anything was written. Nothing here loops: the gate is
+     * claimed before the first write, and this runs once per [connect], so a restart the
+     * reapply itself causes, or a channel that drops and returns, starts no second round.
+     */
+    private suspend fun reapplyAfterFirstRead(device: Paired, token: Any) {
+        val store = textStore ?: return
+        // The first read: something the earbuds reported, not the empty state connect starts from.
+        combine(_state, _settings, _status) { state, groups, status -> Triple(state, groups, status) }
+            .first { (state, groups, status) ->
+                state.values.isNotEmpty() || groups.any { it.settings.isNotEmpty() } ||
+                    status is LinkStatus.Failed || status is LinkStatus.Idle
+            }
+        if (attempt !== token) return
+        // The opening reads arrive in a burst; wait for them to settle, briefly, so the
+        // comparison reads the whole state and not its first frame.
+        var seen = _state.value to _settings.value
+        var settledFor = 0L
+        var waited = 0L
+        while (settledFor < REAPPLY_SETTLE_MS && waited < REAPPLY_SETTLE_MAX_MS) {
+            delay(REAPPLY_SETTLE_STEP_MS)
+            waited += REAPPLY_SETTLE_STEP_MS
+            val now = _state.value to _settings.value
+            settledFor = if (now == seen) settledFor + REAPPLY_SETTLE_STEP_MS else 0L
+            seen = now
+        }
+        if (attempt !== token) return
+        val reapply = ReapplyStore(store, device.address)
+        val steps = planReapply(reapply.loadSettings(), reapply.loadDesired(), _state.value, _settings.value)
+        if (steps.isEmpty() || !reapplyGate.claim()) return
+        var applied = 0
+        var failed = 0
+        for ((index, step) in steps.withIndex()) {
+            if (!awaitChannel()) {
+                failed += steps.size - index
+                break
+            }
+            writeStep(step)
+            applied++
+            if (index < steps.lastIndex) {
+                delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
+            }
+        }
+        if (applied > 0 || failed > 0) _lastReapply.value = ReapplyResult(applied, failed)
     }
 
     /** Sends one EQ write, built by the Sound tab's target for these earbuds, as their brand sends it. */
@@ -334,6 +534,7 @@ class EarbudsConnection(
      */
     fun disconnect(keepFailure: Boolean = false) {
         attempt = null
+        applyingProfile = null
         link?.close()             // unblocks a pending connect or read
         link = null
         driver = null
@@ -383,5 +584,23 @@ class EarbudsConnection(
 
         /** Longest wait for a fit result before noise control goes back on regardless. */
         const val FIT_WAIT_MS = 20_000L
+
+        /** The pause between two profile or reapply writes, so each lands before the next. */
+        const val PROFILE_STEP_DELAY_MS = 350L
+
+        /** The longer pause after a write that may restart the earbuds, past the restart itself. */
+        const val PROFILE_RESTART_DELAY_MS = 1_500L
+
+        /** How long a profile or reapply waits for a dropped channel to come back before giving up. */
+        const val CHANNEL_WAIT_MS = 30_000L
+
+        /** How long the first state read must stand still before a reapply compares against it. */
+        const val REAPPLY_SETTLE_MS = 700L
+
+        /** The longest a reapply waits for that settling, however busy the opening reads are. */
+        const val REAPPLY_SETTLE_MAX_MS = 6_000L
+
+        /** How often the settling is checked. */
+        const val REAPPLY_SETTLE_STEP_MS = 100L
     }
 }

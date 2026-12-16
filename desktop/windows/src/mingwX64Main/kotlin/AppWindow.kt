@@ -150,6 +150,24 @@ private fun updateTray() {
     }
 }
 
+/** A balloon from the tray icon; Windows keeps the title to 63 characters and the text to 255. */
+private fun trayBalloon(title: String, body: String) = memScoped {
+    val data = alloc<NOTIFYICONDATAW>()
+    data.cbSize = sizeOf<NOTIFYICONDATAW>().convert()
+    data.hWnd = State.window
+    data.uID = TRAY_ID
+    data.uFlags = NIF_INFO.convert()
+    val text = body.take(255)
+    for ((i, c) in text.withIndex()) data.szInfo[i] = c.code.toUShort()
+    data.szInfo[text.length] = 0u
+    val heading = title.take(63)
+    for ((i, c) in heading.withIndex()) data.szInfoTitle[i] = c.code.toUShort()
+    data.szInfoTitle[heading.length] = 0u
+    data.dwInfoFlags = NIIF_INFO.convert()
+    Shell_NotifyIconW(NIM_MODIFY.convert(), data.ptr)
+    Unit
+}
+
 /** Fills [menu] from [items]; a submenu becomes a popup that opens beside its entry. Each action gets a number, kept in [actions]. */
 private fun fillMenu(menu: HMENU?, items: List<TrayItem>, actions: HashMap<Int, () -> Unit>) {
     for (item in items) when (item) {
@@ -191,6 +209,14 @@ private fun showWindow(window: HWND?) {
     ShowWindow(window, SW_SHOW)
     if (IsIconic(window) != 0) ShowWindow(window, SW_RESTORE)
     SetForegroundWindow(window)
+    // Back on view: the QCY control released on hiding reconnects.
+    State.app?.windowShown()
+}
+
+/** Hides the window to the tray and tells the app, which releases a QCY control channel. */
+private fun hideToTray(window: HWND?) {
+    ShowWindow(window, SW_HIDE)
+    State.app?.windowHidden()
 }
 
 private fun saveBounds(window: HWND?) {
@@ -216,7 +242,7 @@ private fun onClose(window: HWND?) {
         }
     }
     saveBounds(window)
-    if (action == CloseAction.TRAY) ShowWindow(window, SW_HIDE) else DestroyWindow(window)
+    if (action == CloseAction.TRAY) hideToTray(window) else DestroyWindow(window)
 }
 
 private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRESULT {
@@ -226,7 +252,7 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         WM_ERASEBKGND.toUInt() -> return 1
         WM_REDRAW -> { updateTray(); InvalidateRect(window, null, 0); return 0 }
         WM_SIZE.toUInt() -> {
-            if (w.toInt() == SIZE_MINIMIZED && State.settings?.minimizeToTray == true) { ShowWindow(window, SW_HIDE); return 0 }
+            if (w.toInt() == SIZE_MINIMIZED && State.settings?.minimizeToTray == true) { hideToTray(window); return 0 }
             State.width = (l.toInt() and 0xFFFF)
             State.height = ((l.toInt() shr 16) and 0xFFFF)
             InvalidateRect(window, null, 0)
@@ -262,7 +288,7 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         }
         WM_TRAY -> {
             when ((l.toInt() and 0xFFFF).toUInt()) {
-                WM_LBUTTONUP.toUInt() -> if (IsWindowVisible(window) != 0 && IsIconic(window) == 0) ShowWindow(window, SW_HIDE) else showWindow(window)
+                WM_LBUTTONUP.toUInt() -> if (IsWindowVisible(window) != 0 && IsIconic(window) == 0) hideToTray(window) else showWindow(window)
                 WM_RBUTTONUP.toUInt() -> showMenu(window)
             }
             return 0
@@ -357,6 +383,13 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
 
         override fun exit() {
             PostMessageW(window, WM_QUIT_APP, 0u, 0)
+        }
+
+        // Starting minimised to the tray is starting hidden: the QCY control is not taken until the window shows.
+        override val startsHidden: Boolean get() = settings.startMinimized && settings.minimizeToTray
+
+        override fun notifyTray(title: String, body: String) {
+            io.github.omegadestroyer.pairfree.windows.runOnUi { trayBalloon(title, body) }
         }
 
         override val settingsPath: String = settingsPath

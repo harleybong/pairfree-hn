@@ -28,7 +28,7 @@ internal class HomeScreen(
 
     private fun mode(name: String): Int = Command.ANC_MODE.labels.entries.first { it.value == name }.key
 
-    fun build(wide: Boolean, extra: List<Widget> = emptyList()): Widget {
+    fun build(wide: Boolean, extra: List<Widget> = emptyList(), top: List<Widget> = emptyList()): Widget {
         val header = header()
         val battery = battery()
         val noise = if (state.supports(Command.ANC_MODE) && model?.code != "A3954") noiseControl() else null
@@ -40,7 +40,8 @@ internal class HomeScreen(
         } else {
             Column(left + right, 16f)
         }
-        return Column(listOf(header, body) + listOfNotNull(if (battery == null && noise == null) Label(s.text("reading"), color = theme.secondaryText) else null), 16f)
+        // The use profiles and the reapply choice sit across the content, above the main controls.
+        return Column(listOf(header) + top + listOf(body) + listOfNotNull(if (battery == null && noise == null) Label(s.text("reading"), color = theme.secondaryText) else null), 16f)
     }
 
     private fun header(): Widget {

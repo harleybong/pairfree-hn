@@ -95,6 +95,12 @@ private fun invalidate() {
     State.tray?.update()
 }
 
+/** Brings the window back and tells the app, which reconnects a QCY control channel released on hiding. */
+private fun presentWindow() {
+    State.window?.let { gtk_window_present(it.reinterpret()) }
+    State.app?.windowShown()
+}
+
 private fun runOnUi(block: () -> Unit) {
     while (true) {
         val old = pendingRuns.value
@@ -131,8 +137,8 @@ private val drawFunc = staticCFunction { _: CPointer<GtkDrawingArea>?, cr: CPoin
 private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: COpaquePointer? ->
     if (gapp == null) return@staticCFunction
     // Starting PairFree again activates this process: show the window there is.
-    State.window?.let {
-        gtk_window_present(it.reinterpret())
+    if (State.window != null) {
+        presentWindow()
         return@staticCFunction
     }
     val window = gtk_application_window_new(gapp) ?: return@staticCFunction
@@ -159,7 +165,7 @@ private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: C
         val app = create(host) { runOnUi { invalidate() } }
         State.app = app
         val tray = LinuxTray(
-            onActivate = { runOnUi { State.window?.let { gtk_window_present(it.reinterpret()) } } },
+            onActivate = { runOnUi { presentWindow() } },
             itemsProvider = { app.trayItems() },
             tipProvider = { app.trayTip() },
         )
@@ -237,6 +243,7 @@ private fun onCloseRequest(window: CPointer<GtkWidget>?) {
     val toTray = State.settings?.closeAction != CloseAction.EXIT && trayHostRegistered()
     if (toTray) {
         window?.let { gtk_widget_set_visible(it, 0) }
+        State.app?.windowHidden()
     } else {
         State.gtkApp?.let { io.github.omegadestroyer.pairfree.linux.gtk.g_application_quit(it.reinterpret()) }
     }
@@ -278,7 +285,15 @@ private class LinuxHost(
     }
 
     override fun showWindow() {
-        runOnUi { State.window?.let { gtk_window_present(it.reinterpret()) } }
+        runOnUi { presentWindow() }
+    }
+
+    // QCY has no control channel on Linux yet (LinuxTransport.findQcy), so hiding to the tray releases nothing
+    // here and the tray menu never claims the control was released. The window says so on the QCY screen.
+    override val qcyControlSupported: Boolean = false
+
+    override fun notifyTray(title: String, body: String) {
+        if (hasProgram("notify-send")) launchProgram(listOf("notify-send", title, body))
     }
 
     override fun exit() {

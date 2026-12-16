@@ -56,7 +56,9 @@ fun main(args: Array<String>) {
                 // The equalizer opens for the connected earbuds as Android's screens open it, and a new channel gets the curve this computer last set.
                 val device = (status as? LinkStatus.Connected)?.device
                 if (device != null) opener.open(device, modelOf(device, state))
-                invalidate()
+                // Also settles the QCY channel released on hiding to the tray: reconnect, release again, or the
+                // one failure notice from the tray menu's Connect control.
+                app.changed()
             }
         }
         scope.launch { connection.status.collect { if (it is LinkStatus.Connected) equalizer.channelOpened(it.device.address) } }

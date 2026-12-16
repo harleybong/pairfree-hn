@@ -93,6 +93,11 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         get() = doc["app", "start_minimized"] == "true"
         set(value) = change { it.setBoolean("app", "start_minimized", value) }
 
+    /** Whether the one tray notice about releasing the QCY control on hiding to the tray has been shown. */
+    var qcyTrayNoticeShown: Boolean
+        get() = doc["app", "qcy_tray_notice_shown"] == "true"
+        set(value) = change { it.setBoolean("app", "qcy_tray_notice_shown", value) }
+
     /** Whether to look for a newer release on GitHub; null until the user was asked (first run). */
     var checkForUpdates: Boolean?
         get() = doc["app", "check_for_updates"]?.let { it == "true" }
@@ -117,7 +122,8 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
 
         const val DEFAULT_HEADER = "PairFree's settings. You may edit this file while PairFree is closed; PairFree writes it whole, so comments are not kept.\n" +
             "[app]: language (a tag such as en or pt-BR, or system), look (studio, studio-light, sketchbook, system),\n" +
-            "close (tray, exit; asked the first time), minimize_to_tray (true: the minimise button goes to the tray, false: to the taskbar), start_minimized, check_for_updates.\n" +
+            "close (tray, exit; asked the first time), minimize_to_tray (true: the minimise button goes to the tray, false: to the taskbar), start_minimized, check_for_updates,\n" +
+            "qcy_tray_notice_shown (the tray notice about releasing the QCY control has been shown).\n" +
             "[store]: texts PairFree keeps for its equalizer; delete a line to forget it."
     }
 }

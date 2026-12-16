@@ -152,6 +152,56 @@
     <string name="close">Close</string>
     <string name="ldac_or_multipoint">On these earbuds LDAC and two devices take turns: turning one off turns the other on. The earbuds reconnect each time, which takes a few seconds.</string>
 
+    <!-- Use profiles and reapplying settings on reconnect (the approved preview, sections 1 and 2). The desktop shows the same texts. -->
+    <string name="profiles_title">Profiles</string>
+    <string name="profiles_note">One tap applies several settings at once.</string>
+    <string name="profile_game">Game</string>
+    <string name="profile_music">Music</string>
+    <string name="profile_street">Street</string>
+    <string name="profile_game_note">Game mode and multipoint</string>
+    <string name="profile_music_note">LDAC and ANC</string>
+    <string name="profile_street_note">Transparency and wind</string>
+    <string name="profiles_edit">Edit profiles</string>
+    <string name="profile_applying">Applying...</string>
+    <string name="profile_restarting">The earbuds are restarting. Wait for them to reconnect.</string>
+    <!-- %1$s is the profile's name (Game, Music or Street). -->
+    <string name="profile_applied">%1$s profile applied.</string>
+    <!-- %1$s is the profile's name, %2$d how many settings were skipped. -->
+    <plurals name="profile_applied_skipped">
+        <item quantity="one">%1$s profile applied. 1 setting does not exist on these earbuds and was skipped.</item>
+        <item quantity="other">%1$s profile applied. %2$d settings do not exist on these earbuds and were skipped.</item>
+    </plurals>
+    <string name="profile_failed">Could not apply the profile. Check the connection and try again.</string>
+    <!-- %1$s is the profile's name. -->
+    <string name="profile_restart_title">Apply the %1$s profile?</string>
+    <string name="profile_restart_body">This profile changes settings that restart the earbuds. The audio will drop for a few seconds and come back after they reconnect.</string>
+    <string name="profile_apply_button">Apply profile</string>
+    <string name="profile_keep">Keep</string>
+    <string name="profile_turn_on">Turn on</string>
+    <string name="profile_turn_off">Turn off</string>
+    <string name="profile_multipoint">Multipoint</string>
+    <string name="profile_wind">Wind detection</string>
+    <string name="profile_anc">ANC</string>
+    <string name="profile_eq">EQ</string>
+    <string name="profile_conflict_ldac_multipoint">LDAC and multipoint do not stay on together on these earbuds. When applying, PairFree turns multipoint off before turning LDAC on.</string>
+    <string name="profiles_restore">Restore default</string>
+    <!-- %1$s is the profile's name. -->
+    <string name="profile_restore_title">Restore the %1$s profile?</string>
+    <string name="profile_restore_body">The edited values of this profile will be replaced by the default values.</string>
+    <string name="profile_restore_button">Restore</string>
+
+    <string name="reapply_title">When reconnecting</string>
+    <string name="reapply_switch">Reapply my settings</string>
+    <string name="reapply_note">When the earbuds connect, PairFree checks the settings below and writes only what is different.</string>
+    <string name="reapply_anc_eq">ANC and EQ</string>
+    <string name="reapply_anc_eq_note">Reapplies the noise mode and the EQ preset chosen on this device.</string>
+    <string name="reapply_toggles">Earbud switches</string>
+    <string name="reapply_toggles_note">Reapplies settings such as wind detection and other switches that do not restart the earbuds.</string>
+    <string name="reapply_limit">Game mode and LDAC stay out of automatic reapplying, because those changes restart the earbuds.</string>
+    <string name="reapply_multipoint_note">If the same earbuds are used on the phone and the computer, the last device to connect and reapply wins.</string>
+    <string name="reapply_done">Settings reapplied on these earbuds.</string>
+    <string name="reapply_failed">Connected, but not all settings could be reapplied.</string>
+
     <string name="sound_profile">Sound</string>
     <string name="eq_soundcore_unchecked">PairFree does not know this model\'s equalizer yet. A recording of the Soundcore app setting it, sent from the button below, adds it for everyone.</string>
     <string name="report_only_title">PairFree cannot read these earbuds yet</string>

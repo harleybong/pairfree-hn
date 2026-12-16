@@ -3,6 +3,10 @@ package io.github.omegadestroyer.pairfree.ui
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.Profiles
+import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
+import io.github.omegadestroyer.pairfree.bluetooth.ReapplySettings
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.eq.EqActions
 import io.github.omegadestroyer.pairfree.eq.EqProfile
@@ -10,6 +14,7 @@ import io.github.omegadestroyer.pairfree.eq.EqOpener
 import io.github.omegadestroyer.pairfree.eq.Equalizer
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.ConnectionReport
+import io.github.omegadestroyer.pairfree.protocol.Maker
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.brands.ReportInfo
 import io.github.omegadestroyer.pairfree.brands.SoundcoreDriver
@@ -52,6 +57,19 @@ interface Host {
 
     /** Ends the program. */
     fun exit()
+
+    /** True when the window starts hidden in the tray, so no QCY channel is opened before it is first shown. */
+    val startsHidden: Boolean get() = false
+
+    /**
+     * True when this system can open QCY's control channel (Windows can; Linux cannot yet, because its Bluetooth LE
+     * side cannot open a service read one characteristic at a time). Where it cannot, hiding to the tray releases
+     * nothing and the tray never claims the control was released.
+     */
+    val qcyControlSupported: Boolean get() = true
+
+    /** A short notice from the tray icon (a balloon on Windows); shown while the window is hidden. */
+    fun notifyTray(title: String, body: String) {}
 
     /** Where the settings file is, for the settings screen to say. */
     val settingsPath: String
@@ -162,6 +180,38 @@ class DesktopApp(
     /** The earbuds shown, for the code that opens their equalizer. */
     val currentDevice: Paired? get() = device
 
+    /** Whether the window is on view; it starts hidden only where the system starts it in the tray. */
+    @kotlin.concurrent.Volatile
+    private var windowShown = !host.startsHidden
+
+    /**
+     * The QCY earbuds whose control channel was let go when the window hid to the tray, kept so showing the window
+     * reconnects them and the tray menu can offer to connect the control without opening the window. QCY earbuds
+     * stop advertising while PairFree holds their LE channel, so holding it in the tray would keep the phone from
+     * reaching them, as on Android, where closing the screens releases the channel. Null when nothing was released:
+     * another brand, a manual disconnect, a connection that succeeded, or earbuds no longer paired.
+     */
+    @kotlin.concurrent.Volatile
+    private var releasedQcy: Paired? = null
+
+    /** True while the tray menu's Connect control is opening the channel; its failure is told once, with no retry. */
+    @kotlin.concurrent.Volatile
+    private var connectingControl = false
+
+    /** The use profile applying now, if any; the cards do not take presses meanwhile. */
+    @kotlin.concurrent.Volatile
+    private var applyingProfile: UseProfile? = null
+
+    /** The short outcome of the last profile application or reapply, under the profile cards. */
+    @kotlin.concurrent.Volatile
+    private var profileNotice: String? = null
+
+    /** The reapply outcome already announced, so one connection announces it once. */
+    private var seenReapply: ReapplyResult? = null
+
+    /** The reapply choice just made on screen, shown at once while its write goes to the connection. */
+    private var reapplyChoice: Pair<String, ReapplySettings>? = null
+
     private var eqBand = 0
     private var eqAboutQ = false
 
@@ -218,8 +268,8 @@ class DesktopApp(
     }
     private var page: Page? = null
 
-    /** True while a screen shows something that moves with time. */
-    val animating: Boolean get() = page?.animating == true
+    /** True while a screen shows something that moves with time: a test, or a profile applying. */
+    val animating: Boolean get() = page?.animating == true || applyingProfile != null
 
     private fun openPage(p: Page) {
         page?.stop()
@@ -305,11 +355,27 @@ class DesktopApp(
     fun setDevices(list: List<Paired>) {
         devices = list
         scanned = true
+        // Earbuds that are no longer paired are not reconnected when the window comes back.
+        if (releasedQcy != null && list.none { it.address == releasedQcy?.address }) {
+            releasedQcy = null
+            connectingControl = false
+        }
         val current = device
         if (current == null || list.none { it.address == current.address }) {
             val next = list.firstOrNull { it.address.equals(settings.lastDevice, ignoreCase = true) } ?: list.firstOrNull()
             device = next
-            if (next != null) act { connect(next) } else act { disconnect() }
+            when {
+                next == null -> {
+                    releasedQcy = null
+                    connectingControl = false
+                    act { disconnect() }
+                }
+                // Hidden in the tray from the start, or the shown earbuds went away while hidden: a QCY channel is
+                // not opened behind the user's back. It is kept as released, so the tray menu says the control is
+                // free and showing the window connects it.
+                !windowShown && next.brand == Maker.QCY && host.qcyControlSupported -> releasedQcy = next
+                else -> act { connect(next) }
+            }
         }
         invalidate()
     }
@@ -318,6 +384,11 @@ class DesktopApp(
         if (d.address == device?.address) return
         page?.stop()
         page = null
+        releasedQcy = null
+        connectingControl = false
+        profileNotice = null
+        reapplyChoice = null
+        seenReapply = connection.lastReapply.value
         device = d
         settings.lastDevice = d.address
         tab = Tab.HOME
@@ -443,7 +514,7 @@ class DesktopApp(
             Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
         }
         val tabs = Tab.entries.map { t ->
-            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = current != null || t == Tab.SETTINGS) { tab = t; scroll = 0f; invalidate() } as Widget
+            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = current != null || t == Tab.SETTINGS) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
         }
         return Column(
             listOf(Label("PairFree", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
@@ -480,6 +551,8 @@ class DesktopApp(
                 else -> s.text("failed_could_not_open", failed.name, Brands[failed.soldAs ?: failed.brand].officialApp)
             }
             val rows = mutableListOf<Widget>(Label(reason, theme.body))
+            // The one place the desktop cannot match Android and Windows: QCY has no control channel on Linux yet.
+            if (failed.brand == Maker.QCY && !host.qcyControlSupported) rows += Label(s.text("desktop_qcy_linux_note"), theme.small, theme.secondaryText)
             connectionReport()?.let { report ->
                 rows += Button(s.text("copy_connection_report"), "copy_connection_report") {
                     host.copyText(report)
@@ -492,12 +565,40 @@ class DesktopApp(
             return Panel(Column(rows, 12f))
         }
         if (status is LinkStatus.Idle) {
-            return Panel(Column(listOf(Label(s.text("disconnected"), theme.body), Button(s.text("connect"), "connect_again", true) { act { connect(current) } }), 12f))
+            val rows = mutableListOf<Widget>(Label(s.text("disconnected"), theme.body))
+            if (current.brand == Maker.QCY && !host.qcyControlSupported) rows += Label(s.text("desktop_qcy_linux_note"), theme.small, theme.secondaryText)
+            rows += Button(s.text("connect"), "connect_again", true) { act { connect(current) } }
+            return Panel(Column(rows, 12f))
         }
         if (status !is LinkStatus.Connected && status !is LinkStatus.Reconnecting) return Label(s.text("connecting"), theme.heading)
         page?.let { return it.build(state) }
         return when (tab) {
-            Tab.HOME -> HomeScreen(::act, current, state, status is LinkStatus.Connected, s, theme).build(wide, rows(SettingTab.HOME, theme))
+            Tab.HOME -> HomeScreen(::act, current, state, status is LinkStatus.Connected, s, theme).build(
+                wide,
+                rows(SettingTab.HOME, theme),
+                top = listOf(
+                    profilesPanel(
+                        s, theme,
+                        active = connection.profileStore(current.address)?.let {
+                            Profiles.activeProfile(state, connection.settings.value, it)
+                        },
+                        applying = applyingProfile,
+                        live = status is LinkStatus.Connected,
+                        notice = profileNotice,
+                        onProfile = { profile -> askProfile(current, profile) },
+                        onEdit = { openEditProfiles(current, state, theme) },
+                    ),
+                    reapplyPanel(
+                        s, theme,
+                        settings = reapplyChoice?.takeIf { it.first == current.address }?.second
+                            ?: connection.reapplySettings(current.address),
+                    ) { next ->
+                        reapplyChoice = current.address to next
+                        act { setReapply(current.address, next) }
+                        invalidate()
+                    },
+                ),
+            )
             Tab.SOUND -> Column(listOf(SoundScreen(equalizer.state.value, eqActions, eqBand, eqMessage, s, theme, soundCallbacks, hearingOpener(current), eqAboutQ).build()) + rows(SettingTab.SOUND, theme), 16f)
             Tab.CONTROLS -> ControlsTab(
                 current, state, (connection.extra.value as? SoundcoreState)?.let(SoundcoreTouch::of), rows(SettingTab.CONTROLS, theme), controlsSide, rowState, s, theme,
@@ -524,6 +625,79 @@ class DesktopApp(
             ).build()
             else -> Label(s.text(tab.titleKey), theme.title)
         }
+    }
+
+    /**
+     * A profile card was pressed: where applying it would change a setting that restarts the
+     * earbuds, the confirmation comes first and nothing is written before it; otherwise it
+     * applies at once.
+     */
+    private fun askProfile(d: Paired, profile: UseProfile) {
+        if (applyingProfile != null) return
+        val settings = connection.profileStore(d.address)?.load(profile) ?: Profiles.defaults(profile)
+        if (Profiles.needsRestart(settings, connection.state.value, connection.settings.value)) {
+            dialog = Dialog(
+                strings.text("profile_restart_title", strings.text(profileNameKey(profile))),
+                strings.text("profile_restart_body"),
+                strings.text("profile_apply_button"),
+                false, "",
+            ) { startProfile(d, profile) }
+            invalidate()
+        } else {
+            startProfile(d, profile)
+        }
+    }
+
+    /** Applies [profile] on the connection; its outcome is the short notice under the cards. */
+    private fun startProfile(d: Paired, profile: UseProfile) {
+        applyingProfile = profile
+        profileNotice = null
+        invalidate()
+        act {
+            applyProfile(profile) { result ->
+                applyingProfile = null
+                if (device?.address == d.address) {
+                    val name = strings.text(profileNameKey(profile))
+                    profileNotice = when {
+                        result.failed > 0 -> strings.text("profile_failed")
+                        result.skipped > 0 -> strings.plural("profile_applied_skipped", result.skipped, name, result.skipped)
+                        else -> strings.text("profile_applied", name)
+                    }
+                }
+                invalidate()
+            }
+        }
+    }
+
+    /** The edit page for [d]'s profiles, opened with the values kept for it and the rows it has now. */
+    private fun openEditProfiles(d: Paired, state: EarbudState, theme: Theme) {
+        val store = connection.profileStore(d.address)
+        openPage(
+            EditProfilesPage(
+                openedState = state,
+                groups = connection.settings.value,
+                initial = UseProfile.entries.associateWith { store?.load(it) ?: Profiles.defaults(it) },
+                s = strings,
+                theme = theme,
+                words = SettingWords(strings),
+                confirm = rowCallbacks.confirm,
+                changed = { invalidate() },
+                onSave = { drafts ->
+                    act {
+                        val kept = profileStore(d.address)
+                        for ((profile, settings) in drafts) kept?.save(profile, settings)
+                        invalidate()
+                    }
+                },
+                onRestore = { profile ->
+                    act {
+                        profileStore(d.address)?.reset(profile)
+                        invalidate()
+                    }
+                },
+                onClose = { closePage() },
+            ),
+        )
     }
 
     private fun hearingOpener(d: Paired): (() -> Unit)? {
@@ -679,8 +853,85 @@ class DesktopApp(
 
     // ---- the tray ----
 
-    /** The tray icon's tooltip: the earbuds and their batteries. */
+    /**
+     * The window hid to the tray. A QCY channel, open or still opening, is let go and the earbuds kept in
+     * [releasedQcy], as Android lets it go when its screens close; other brands keep their channel and their live
+     * tray menu. A QCY connection that already failed is left failed, with its report, unless it was the released
+     * earbuds failing to come back, which stays released so the tray menu can offer another try by hand. The first
+     * time a connected QCY channel is released, a tray notice says why, once.
+     */
+    fun windowHidden() {
+        windowShown = false
+        if (!host.qcyControlSupported) {
+            invalidate()
+            return
+        }
+        val status = connection.status.value
+        val held = when (status) {
+            is LinkStatus.Connected -> status.device
+            is LinkStatus.Connecting -> status.device
+            is LinkStatus.Reconnecting -> status.device
+            else -> null
+        }
+        when {
+            held?.brand == Maker.QCY -> {
+                releasedQcy = held
+                connectingControl = false
+                act { disconnect() }
+                if (status is LinkStatus.Connected && !settings.qcyTrayNoticeShown) {
+                    settings.qcyTrayNoticeShown = true
+                    host.notifyTray(strings.text("desktop_qcy_released_title"), strings.text("desktop_qcy_released_body"))
+                }
+            }
+            status is LinkStatus.Failed && releasedQcy?.address == status.device.address -> act { disconnect(keepFailure = true) }
+        }
+        invalidate()
+    }
+
+    /**
+     * The window is on view again. The QCY earbuds released on hiding reconnect, once; a manual disconnect clears
+     * [releasedQcy] first, so showing the window after one connects nothing. A failure here is the window's own
+     * failure screen, with its report and Try again, and nothing retries on its own.
+     */
+    fun windowShown() {
+        windowShown = true
+        val released = releasedQcy
+        if (released != null) {
+            when (connection.status.value) {
+                is LinkStatus.Idle, is LinkStatus.Failed -> act { connect(released) }
+                else -> Unit
+            }
+        }
+        invalidate()
+    }
+
+    /** The tray menu's Connect control: opens the released QCY channel without showing the window, once. */
+    private fun connectControl() {
+        val released = releasedQcy ?: return
+        if (connectingControl) return
+        when (connection.status.value) {
+            is LinkStatus.Connecting, is LinkStatus.Reconnecting, is LinkStatus.Connected -> return
+            else -> Unit
+        }
+        connectingControl = true
+        act { connect(released) }
+        invalidate()
+    }
+
+    /** A disconnect the user asked for: nothing reconnects on its own afterwards. */
+    private fun disconnectByHand() {
+        releasedQcy = null
+        connectingControl = false
+        act { disconnect() }
+        invalidate()
+    }
+
+    /** The tray icon's tooltip: the earbuds and their batteries, or that the QCY control was released. */
     fun trayTip(): String {
+        val released = releasedQcy
+        if (released != null && !windowShown && connection.status.value !is LinkStatus.Connected) {
+            return strings.text("desktop_tray_qcy_released_tip", released.name)
+        }
         val d = device ?: return "PairFree"
         return listOfNotNull(d.name, batteryLine(connection.state.value)).joinToString(" · ")
     }
@@ -688,6 +939,26 @@ class DesktopApp(
     /** The tray icon's menu, built from what the earbuds report now. */
     fun trayItems(): List<TrayItem> {
         val s = strings
+        val status = connection.status.value
+        val released = releasedQcy
+        if (released != null && !windowShown && status !is LinkStatus.Connected) {
+            // No channel is open, so there is no live battery or setting to show: the menu says the control is
+            // free for the phone and offers to take it back without opening the window.
+            val opening = connectingControl || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
+            return listOf(
+                TrayItem.Info("PairFree-HN"),
+                TrayItem.Info(released.name),
+                TrayItem.Info(s.text("desktop_tray_qcy_released")),
+                TrayItem.Separator,
+                TrayItem.Action(
+                    s.text(if (opening) "desktop_tray_qcy_connecting" else "desktop_tray_qcy_connect"),
+                    enabled = !opening,
+                ) { connectControl() },
+                TrayItem.Action(s.text("desktop_tray_open")) { host.showWindow() },
+                TrayItem.Separator,
+                TrayItem.Action(s.text("desktop_tray_exit")) { host.exit() },
+            )
+        }
         val items = mutableListOf<TrayItem>()
         val d = device
         val state = connection.state.value
@@ -711,7 +982,7 @@ class DesktopApp(
                 }
             }
             items += TrayItem.Separator
-            if (connection.status.value is LinkStatus.Connected) items += TrayItem.Action(s.text("desktop_tray_disconnect")) { act { disconnect() } }
+            if (connection.status.value is LinkStatus.Connected) items += TrayItem.Action(s.text("desktop_tray_disconnect")) { disconnectByHand() }
             else items += TrayItem.Action(s.text("connect")) { act { connect(d) } }
             items += TrayItem.Separator
         }
@@ -782,6 +1053,48 @@ class DesktopApp(
         if (scroll != old) invalidate()
     }
 
-    /** The connection or its state changed. */
-    fun changed() = invalidate()
+    /**
+     * The connection or its state changed. This is also where the released QCY channel settles: a connection that
+     * opened clears the release, unless it opened after the window hid again, in which case it is let go again; a
+     * tray Connect control that failed is told once and never retried on its own; and the disconnect from hiding
+     * landing after the window already came back reconnects the released earbuds instead of leaving them idle in
+     * front of the user.
+     */
+    fun changed() {
+        // What the reapply on this connection did, announced once as the short notice under the
+        // profile cards; nothing reapplied is the silent case and announces nothing.
+        val reapplied = connection.lastReapply.value
+        if (reapplied == null) {
+            seenReapply = null
+        } else if (reapplied !== seenReapply) {
+            seenReapply = reapplied
+            profileNotice = strings.text(if (reapplied.failed > 0) "reapply_failed" else "reapply_done")
+        }
+        val released = releasedQcy
+        when (val status = connection.status.value) {
+            is LinkStatus.Connected -> {
+                if (released != null && released.address == status.device.address) {
+                    if (!windowShown && !connectingControl) {
+                        act { disconnect() }
+                    } else {
+                        releasedQcy = null
+                        connectingControl = false
+                    }
+                }
+            }
+            is LinkStatus.Failed -> {
+                if (connectingControl) {
+                    connectingControl = false
+                    if (!windowShown) {
+                        host.notifyTray(strings.text("desktop_qcy_connect_failed_title"), strings.text("desktop_qcy_connect_failed_body"))
+                    }
+                }
+            }
+            is LinkStatus.Idle -> {
+                if (windowShown && released != null) act { connect(released) }
+            }
+            else -> Unit
+        }
+        invalidate()
+    }
 }
