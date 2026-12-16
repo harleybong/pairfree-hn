@@ -59,6 +59,17 @@
     <string name="desktop_tray_disconnect">Disconnect</string>
     <string name="desktop_tray_noise">Noise control</string>
     <string name="desktop_tray_sound">Sound profile</string>
+    <!-- Hiding to the tray releases the QCY control channel, as closing the screens does on Android. -->
+    <string name="desktop_tray_qcy_released">Control released for the phone</string>
+    <string name="desktop_tray_qcy_connect">Connect control</string>
+    <string name="desktop_tray_qcy_connecting">Connecting control...</string>
+    <!-- %1$s is the earbuds' name. -->
+    <string name="desktop_tray_qcy_released_tip">PairFree-HN · %1$s with control released</string>
+    <string name="desktop_qcy_released_title">QCY control released</string>
+    <string name="desktop_qcy_released_body">When hidden in the tray, PairFree releases QCY control so the phone can connect. Open the window to reconnect.</string>
+    <string name="desktop_qcy_connect_failed_title">Could not connect the control</string>
+    <string name="desktop_qcy_connect_failed_body">Open PairFree to see the connection report.</string>
+    <string name="desktop_qcy_linux_note">On Linux, QCY does not have a control channel yet. QCY profiles, battery and settings work on Android and Windows.</string>
     <string name="desktop_test_no_volume">PairFree cannot set this computer\'s volume, which the test needs. On Linux it uses the pactl command (PulseAudio or PipeWire) and one of paplay, pw-play or aplay.</string>
     <string name="desktop_fit_quiet">Before you start, stop any other sound playing on this computer (music, video, a call): the test is spoiled by it.</string>
     <string name="desktop_fit_sound_playing">Sound is playing on this computer right now. Stop it before you start the test.</string>

@@ -219,7 +219,7 @@ internal fun planReapply(
     }
     return steps.sortedBy { step ->
         val multipoint = (step as? SettingStep.CommandStep)?.command == Command.MULTIPOINT ||
-            (step as? SettingStep.ToggleStep)?.key in MULTIPOINT_KEYS
+            (step as? SettingStep.ToggleStep)?.key?.let { it in MULTIPOINT_KEYS } == true
         if (multipoint) 1 else 0
     }
 }

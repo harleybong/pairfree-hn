@@ -2,15 +2,7 @@
 <resources>
     <!--
       A redação própria do desktop em português: só entradas cujo texto é diferente no computador, com o mesmo nome do
-      arquivo principal. Esconder para a bandeja solta o canal de controle do QCY, como fechar as telas no Android.
+      arquivo principal. Por enquanto nenhuma entrada em português difere, então este arquivo fica sem entradas e o
+      desktop usa o texto de values-pt-rBR, como as outras línguas sem redação própria.
     -->
-    <string name="desktop_tray_qcy_released">Controle liberado para o celular</string>
-    <string name="desktop_tray_qcy_connect">Conectar controle</string>
-    <string name="desktop_tray_qcy_connecting">Conectando controle...</string>
-    <string name="desktop_tray_qcy_released_tip">PairFree-HN · %1$s com controle liberado</string>
-    <string name="desktop_qcy_released_title">Controle do QCY liberado</string>
-    <string name="desktop_qcy_released_body">Ao esconder para a bandeja, o PairFree solta o controle do QCY para o celular poder conectar. Abra a janela para reconectar.</string>
-    <string name="desktop_qcy_connect_failed_title">Não foi possível conectar o controle</string>
-    <string name="desktop_qcy_connect_failed_body">Abra o PairFree para ver o relatório de conexão.</string>
-    <string name="desktop_qcy_linux_note">No Linux, o QCY ainda não tem canal de controle. Perfis, bateria e ajustes do QCY funcionam no Android e no Windows.</string>
 </resources>

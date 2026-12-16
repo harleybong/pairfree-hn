@@ -54,6 +54,15 @@
 <string name="desktop_tray_disconnect">Desconectar</string>
 <string name="desktop_tray_noise">Controle de ruído</string>
 <string name="desktop_tray_sound">Perfil de som</string>
+<string name="desktop_tray_qcy_released">Controle liberado para o celular</string>
+<string name="desktop_tray_qcy_connect">Conectar controle</string>
+<string name="desktop_tray_qcy_connecting">Conectando controle...</string>
+<string name="desktop_tray_qcy_released_tip">PairFree-HN · %1$s com controle liberado</string>
+<string name="desktop_qcy_released_title">Controle do QCY liberado</string>
+<string name="desktop_qcy_released_body">Ao esconder para a bandeja, o PairFree solta o controle do QCY para o celular poder conectar. Abra a janela para reconectar.</string>
+<string name="desktop_qcy_connect_failed_title">Não foi possível conectar o controle</string>
+<string name="desktop_qcy_connect_failed_body">Abra o PairFree para ver o relatório de conexão.</string>
+<string name="desktop_qcy_linux_note">No Linux, o QCY ainda não tem canal de controle. Perfis, bateria e ajustes do QCY funcionam no Android e no Windows.</string>
 <string name="desktop_test_no_volume">O PairFree não consegue ajustar o volume deste computador, de que o teste precisa. No Linux, ele usa o comando pactl (PulseAudio ou PipeWire) e um de paplay, pw-play ou aplay.</string>
 <string name="desktop_fit_quiet">Antes de começar, pare qualquer outro som tocando neste computador (música, vídeo, chamada): o teste fica comprometido.</string>
 <string name="desktop_fit_sound_playing">Há som tocando neste computador agora. Pare-o antes de começar o teste.</string>

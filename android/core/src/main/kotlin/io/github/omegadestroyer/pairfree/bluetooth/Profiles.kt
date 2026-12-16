@@ -324,5 +324,6 @@ private val ANC_OPTION_NAMES = mapOf(
 /** The EQ preset index now, or null when there is no preset row or the earbuds hold something outside its options. */
 internal fun eqNow(groups: List<SettingGroup>): Int? {
     val row = eqRow(groups) ?: return null
-    return row.options.indexOf(row.value).takeIf { it >= 0 }
+    val value = row.value ?: return null
+    return row.options.indexOf(value).takeIf { it >= 0 }
 }

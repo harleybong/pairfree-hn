@@ -25,16 +25,6 @@
     <string name="setting_bose_le_audio_note">Uses LE Audio, the newer Bluetooth audio, where your computer supports it. The headphones reconnect when you change this, so the connection drops for a moment.</string>
     <string name="setting_ef_codec_in_use_note">The Bluetooth audio codec the earbuds report using right now. The computer chooses it; PairFree only shows it.</string>
     <string name="setting_connection_mode_note">Game mode lowers the delay of the sound; LDAC raises its quality where the computer supports it. The computer still picks the codec when the earbuds connect.</string>
-    <!-- Hiding to the tray releases the QCY control channel, as closing the screens does on Android. -->
-    <string name="desktop_tray_qcy_released">Control released for the phone</string>
-    <string name="desktop_tray_qcy_connect">Connect control</string>
-    <string name="desktop_tray_qcy_connecting">Connecting control...</string>
-    <string name="desktop_tray_qcy_released_tip">PairFree-HN · %1$s with control released</string>
-    <string name="desktop_qcy_released_title">QCY control released</string>
-    <string name="desktop_qcy_released_body">When hidden in the tray, PairFree releases QCY control so the phone can connect. Open the window to reconnect.</string>
-    <string name="desktop_qcy_connect_failed_title">Could not connect the control</string>
-    <string name="desktop_qcy_connect_failed_body">Open PairFree to see the connection report.</string>
-    <string name="desktop_qcy_linux_note">On Linux, QCY does not have a control channel yet. QCY profiles, battery and settings work on Android and Windows.</string>
     <string name="setting_ca_codec_note">Language and codec changes require both earbuds. A codec preference changes what the earbuds offer; the computer chooses the active codec. Changing it may reconnect the earbuds.</string>
     <string name="setting_sh_fit_note">Wear both earbuds and start. PairFree plays a steady low tone from the computer while the earbuds measure for about 25 seconds; keep the volume at a comfortable medium level and stay quiet.</string>
 </resources>
