@@ -186,7 +186,8 @@ internal sealed interface SettingStep {
     val field: String
 
     /** True for the game mode, multipoint and LDAC writes, after which the earbuds may restart. */
-    val mayRestart: Boolean get() = field in RESTART_FIELDS
+    // this.field, not field: inside a getter, bare field is the backing field identifier.
+    val mayRestart: Boolean get() = this.field in RESTART_FIELDS
 
     data class CommandStep(override val field: String, val command: Command, val value: Int) : SettingStep
     data class ToggleStep(override val field: String, val key: String, val on: Boolean) : SettingStep
