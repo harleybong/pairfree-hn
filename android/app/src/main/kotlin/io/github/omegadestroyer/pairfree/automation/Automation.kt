@@ -13,7 +13,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What starts an automation rule (the approved preview, section 5). Android only. */
-enum class AutomationTrigger { TIME, PLACE }
+enum class AutomationTrigger { SCHEDULE, PLACE }
 
 /** For a place rule: arriving at the place, or leaving it. */
 enum class PlaceMoment { ARRIVE, LEAVE }
@@ -30,7 +30,7 @@ data class AutomationRule(
     val deviceName: String,
     val profile: UseProfile,
     val enabled: Boolean = true,
-    val trigger: AutomationTrigger = AutomationTrigger.TIME,
+    val trigger: AutomationTrigger = AutomationTrigger.SCHEDULE,
     val hour: Int = 8,
     val minute: Int = 0,
     val daysMask: Int = 0,
@@ -129,7 +129,7 @@ internal fun decodeRule(line: String): AutomationRule? {
         AutomationRule(
             id = p[0].toLong(), name = dec(p[1]), address = dec(p[2]), deviceName = dec(p[3]),
             profile = UseProfile.valueOf(p[4]), enabled = p[5] == "1",
-            trigger = AutomationTrigger.valueOf(p[6]), hour = p[7].toInt().coerceIn(0, 23),
+            trigger = if (p[6] == "TIME") AutomationTrigger.SCHEDULE else AutomationTrigger.valueOf(p[6]), hour = p[7].toInt().coerceIn(0, 23),
             minute = p[8].toInt().coerceIn(0, 59), daysMask = p[9].toInt() and 0x7F,
             placeName = dec(p[10]), latitude = p[11].toDoubleOrNull(), longitude = p[12].toDoubleOrNull(),
             radiusMeters = p[13].toInt().takeIf { it in listOf(100, 200, 500) } ?: 200,
@@ -154,7 +154,7 @@ internal fun dayBit(calendar: Calendar): Int = when (calendar.get(Calendar.DAY_O
 
 /** The next time [rule] fires after [nowMs], or null for a place rule or a disabled one. */
 internal fun nextOccurrence(rule: AutomationRule, nowMs: Long): Long? {
-    if (!rule.enabled || rule.trigger != AutomationTrigger.TIME) return null
+    if (!rule.enabled || rule.trigger != AutomationTrigger.SCHEDULE) return null
     val at = Calendar.getInstance().apply {
         timeInMillis = nowMs
         set(Calendar.HOUR_OF_DAY, rule.hour)

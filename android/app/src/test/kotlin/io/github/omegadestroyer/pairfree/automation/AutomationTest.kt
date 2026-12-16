@@ -10,7 +10,7 @@ import java.util.Calendar
 
 class AutomationTest {
     private fun rule(
-        trigger: AutomationTrigger = AutomationTrigger.TIME,
+        trigger: AutomationTrigger = AutomationTrigger.SCHEDULE,
         hour: Int = 8,
         minute: Int = 0,
         daysMask: Int = 0,

@@ -154,7 +154,7 @@ private fun RuleRow(rule: AutomationRule, onToggle: (Boolean) -> Unit, onEdit: (
         ) {
             Text(stringResource(R.string.automation_no_notifications), style = Look.type.small, color = Look.colors.secondaryText)
         }
-        if (rule.trigger == AutomationTrigger.TIME && rule.approximate) {
+        if (rule.trigger == AutomationTrigger.SCHEDULE && rule.approximate) {
             Text(stringResource(R.string.automation_approximate), style = Look.type.small, color = Look.colors.secondaryText)
         }
         if (rule.trigger == AutomationTrigger.PLACE && rule.enabled && !Automation.hasBackgroundLocation(context)) {
@@ -187,7 +187,7 @@ private fun ruleLine(rule: AutomationRule): String {
         },
     )
     return when (rule.trigger) {
-        AutomationTrigger.TIME -> {
+        AutomationTrigger.SCHEDULE -> {
             val days = daysLabel(rule.daysMask)
             val time = "%02d:%02d".format(rule.hour, rule.minute)
             stringResource(R.string.automation_days_line, days, time, profile)
@@ -251,7 +251,7 @@ private fun RuleEditor(
                 }
             }
             PermissionStep.EXACT -> {
-                if (draft.trigger == AutomationTrigger.TIME && !draft.approximate && !Automation.canExact(context)) {
+                if (draft.trigger == AutomationTrigger.SCHEDULE && !draft.approximate && !Automation.canExact(context)) {
                     permissionStep = PermissionStep.EXACT
                 } else {
                     saveFlow(PermissionStep.LOCATION)
@@ -311,10 +311,10 @@ private fun RuleEditor(
         Segmented(
             options = AutomationTrigger.entries,
             selected = draft.trigger,
-            label = { stringResource(if (it == AutomationTrigger.TIME) R.string.automation_trigger_time else R.string.automation_trigger_place) },
+            label = { stringResource(if (it == AutomationTrigger.SCHEDULE) R.string.automation_trigger_time else R.string.automation_trigger_place) },
             onSelect = { draft = draft.copy(trigger = it) },
         )
-        if (draft.trigger == AutomationTrigger.TIME) {
+        if (draft.trigger == AutomationTrigger.SCHEDULE) {
             ValueRow(
                 stringResource(R.string.automation_hour),
                 "%02d:%02d".format(draft.hour, draft.minute),
@@ -406,7 +406,7 @@ private fun RuleEditor(
                 { saveFlow(null) },
                 Modifier.weight(1f),
                 primary = true,
-                enabled = draft.address.isNotEmpty() && (draft.trigger == AutomationTrigger.TIME || draft.hasPlace),
+                enabled = draft.address.isNotEmpty() && (draft.trigger == AutomationTrigger.SCHEDULE || draft.hasPlace),
             )
         }
         if (Automation.store(context).rule(initial.id) != null) {
