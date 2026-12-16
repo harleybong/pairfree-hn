@@ -100,8 +100,8 @@ internal object LeScan {
     suspend fun scan(
         timeoutMs: Long,
         log: (String) -> Unit,
-        onAdvert: (Advert) -> Boolean,
         stopInMs: () -> Long? = { null },
+        onAdvert: (Advert) -> Boolean,
     ): Boolean {
         val created = WinRt.create(WATCHER)
         // RoActivateInstance hands back an IInspectable; the watcher's own interface is asked for by its id.
@@ -190,7 +190,9 @@ internal object LeScan {
         var withoutBatteryAt: kotlin.time.TimeMark? = null
         val senders = mutableSetOf<String>()
         log("scanning for QCY earbuds")
-        scan(timeoutMs, log, { a ->
+        scan(timeoutMs, log, stopInMs = {
+            withoutBatteryAt?.let { QcyScanTiming.WITHOUT_BATTERY_GRACE_MS - it.elapsedNow().inWholeMilliseconds }
+        }) { a ->
             val advert = a.manufacturer[company]?.let(QcyAdvert::parse) ?: return@scan false
             if (!advert.matches(address)) return@scan false
             if (senders.add(a.address) && !advert.hasBattery) log("advert without batteries (earbuds in their case?), looking for another")
@@ -204,9 +206,7 @@ internal object LeScan {
                     false
                 }
             }
-        }, stopInMs = {
-            withoutBatteryAt?.let { QcyScanTiming.WITHOUT_BATTERY_GRACE_MS - it.elapsedNow().inWholeMilliseconds }
-        })
+        }
         val result = found ?: withoutBattery
         log(
             if (result == null) "scan found nothing"

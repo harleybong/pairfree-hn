@@ -21,6 +21,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -355,6 +356,11 @@ internal class WinRtEnvelopeLink(
                     if (!c.subscribe { incoming.trySend(GattEnvelope.received(s, it)) }) log("subscribe ${s.toString(16)} refused")
                 }
                 return
+            } catch (e: CancellationException) {
+                device?.close()
+                device = null
+                chars = emptyList()
+                throw e
             } catch (e: Throwable) {
                 last = e
                 device?.close()
