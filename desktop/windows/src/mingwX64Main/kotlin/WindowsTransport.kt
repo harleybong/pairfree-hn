@@ -12,6 +12,7 @@ import io.github.omegadestroyer.pairfree.brands.LocalTime
 import io.github.omegadestroyer.pairfree.brands.PlatformInfo
 import io.github.omegadestroyer.pairfree.brands.QcyFound
 import io.github.omegadestroyer.pairfree.brands.QcyLeMemoryStore
+import io.github.omegadestroyer.pairfree.brands.QcyScanTiming
 import io.github.omegadestroyer.pairfree.brands.Transport
 import io.github.omegadestroyer.pairfree.eq.TextStore
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvert
@@ -60,7 +61,7 @@ class WindowsTransport(settings: TextStore? = null) : Transport {
 
     override fun at(address: String): LeTarget = WinLeTarget(address)
 
-    override fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int): ControlLink = WinsockLink(address, uuid, log)
+    override fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int): ControlLink = WinsockLink(address, uuid, log, attempts)
 
     /** Connected USB headsets are available even if the Windows Bluetooth radio is off. */
     fun devices(): List<Paired> = BoseUsbHid.interfaces().map { path ->
@@ -80,7 +81,7 @@ class WindowsTransport(settings: TextStore? = null) : Transport {
 
     override fun gatt(target: LeTarget, spec: GattSpec, log: (String) -> Unit): GattChannel = WinRtGattChannel(target.address, spec, log)
 
-    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int): ControlLink = WinRtEnvelopeLink(target.address, service, log)
+    override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int): ControlLink = WinRtEnvelopeLink(target.address, service, log, attempts)
 
     override fun appleChannel(address: String, log: (String) -> Unit): ControlLink = throw IOException("AirPods are not supported on Windows")
 
@@ -95,7 +96,13 @@ class WindowsTransport(settings: TextStore? = null) : Transport {
         val remembered = qcyMemory.load(address)
         val rounds = if (remembered == null) cycles.coerceAtLeast(1) else 1
         repeat(rounds) { round ->
-            val found = LeScan.findQcy(company, address, log)
+            // With a remembered side the scan is short, as on Android (QcyScanTiming):
+            // an advertising pair is seen well inside it, and the remembered side is
+            // tried right after instead of after a full 20 s cycle.
+            val found = LeScan.findQcy(
+                company, address, log,
+                timeoutMs = if (remembered == null) QcyScanTiming.CYCLE_MS else QcyScanTiming.REMEMBERED_SCAN_MS,
+            )
             if (found != null) {
                 if (found.advert.hasBattery) qcyMemory.save(address, found.target.address, found.advert.vendorId)
                 return found

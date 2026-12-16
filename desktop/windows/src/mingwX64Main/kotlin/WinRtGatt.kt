@@ -117,19 +117,32 @@ internal class LeDevice private constructor(private val device: Com, private val
     private val services = mutableListOf<Com>()
     private val characteristics = mutableListOf<Characteristic>()
 
-    /** The characteristics of the service [uuid], or of every service when null. */
+    /**
+     * The characteristics of the service [uuid], or of every service when null. Windows'
+     * cache answers first: asking uncached forces a service discovery over the air on
+     * every connection, which was seconds of the QCY connect time on the owner's PC
+     * (2026-12-16), while Android reuses what its stack already knows. A cache that
+     * comes back empty (a device Windows has not discovered yet) falls back to the
+     * uncached ask, so a first connection still discovers.
+     */
     suspend fun characteristicsOf(uuid: String?): List<Characteristic> {
+        val cached = characteristicsOf(uuid, cacheMode = 0 /* cached */)
+        if (cached.isNotEmpty()) return cached
+        return characteristicsOf(uuid, cacheMode = 1 /* uncached */)
+    }
+
+    private suspend fun characteristicsOf(uuid: String?, cacheMode: Int): List<Characteristic> {
         val result = if (uuid == null) {
             memScoped {
                 val out = alloc<COpaquePointerVar>()
-                comSlot(device3, 9).reinterpret<CFunction<(Com?, Int, CPointer<COpaquePointerVar>?) -> Int>>()(device3, 1 /* uncached */, out.ptr)
+                comSlot(device3, 9).reinterpret<CFunction<(Com?, Int, CPointer<COpaquePointerVar>?) -> Int>>()(device3, cacheMode, out.ptr)
                 WinRt.await(out.value)
             }
         } else {
             memScoped {
                 val out = alloc<COpaquePointerVar>()
                 comGuid(uuid).usePinned { id ->
-                    comSlot(device3, 11).reinterpret<CFunction<(Com?, CPointer<ByteVar>?, Int, CPointer<COpaquePointerVar>?) -> Int>>()(device3, id.addressOf(0), 1, out.ptr)
+                    comSlot(device3, 11).reinterpret<CFunction<(Com?, CPointer<ByteVar>?, Int, CPointer<COpaquePointerVar>?) -> Int>>()(device3, id.addressOf(0), cacheMode, out.ptr)
                 }
                 WinRt.await(out.value)
             }
@@ -149,7 +162,7 @@ internal class LeDevice private constructor(private val device: Com, private val
             }
             val chars = memScoped {
                 val out = alloc<COpaquePointerVar>()
-                comSlot(service3, 12).reinterpret<CFunction<(Com?, Int, CPointer<COpaquePointerVar>?) -> Int>>()(service3, 1, out.ptr)
+                comSlot(service3, 12).reinterpret<CFunction<(Com?, Int, CPointer<COpaquePointerVar>?) -> Int>>()(service3, cacheMode, out.ptr)
                 WinRt.await(out.value)
             }
             comRelease(service3)
@@ -309,7 +322,12 @@ internal class WinRtGattChannel(private val address: String, private val spec: G
  * QCY's kind of Bluetooth LE channel: one service whose characteristics are each read, written and notified on their own, carried as
  * [GattEnvelope]s (docs/qcy/PROTOCOL.md section 2). Every characteristic of the service that notifies is subscribed, as QCY's app does.
  */
-internal class WinRtEnvelopeLink(private val address: String, private val service: String, private val log: (String) -> Unit) : ControlLink {
+internal class WinRtEnvelopeLink(
+    private val address: String,
+    private val service: String,
+    private val log: (String) -> Unit,
+    private val attempts: Int = 4,
+) : ControlLink {
     private var device: LeDevice? = null
     private var chars: List<Characteristic> = emptyList()
     private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
@@ -318,21 +336,35 @@ internal class WinRtEnvelopeLink(private val address: String, private val servic
 
     private fun short(uuid: String) = uuid.substring(4, 8).toInt(16)
 
+    /** As Android's EnvelopeGattLink: [attempts] connections, 1 s apart, one for a remembered side. */
     override suspend fun connect() {
-        try {
+        var last: Throwable? = null
+        for (n in 1..attempts.coerceAtLeast(1)) {
             if (closed) throw IOException("closed")
-            val opened = LeDevice.open(address) ?: throw IOException("Windows knows no Bluetooth LE device at $address")
-            device = opened
-            chars = opened.characteristicsOf(service)
-            if (chars.isEmpty()) throw IOException("no control service")
-            for (c in chars.filter { it.canNotify }) {
-                val s = short(c.uuid)
-                if (!c.subscribe { incoming.trySend(GattEnvelope.received(s, it)) }) log("subscribe ${s.toString(16)} refused")
+            if (n > 1) {
+                delay(1_000)
+                log("LE connection, attempt $n of $attempts")
             }
-        } catch (e: Throwable) {
-            close()
-            throw e
+            try {
+                val opened = LeDevice.open(address) ?: throw IOException("Windows knows no Bluetooth LE device at $address")
+                device = opened
+                chars = opened.characteristicsOf(service)
+                if (chars.isEmpty()) throw IOException("no control service")
+                for (c in chars.filter { it.canNotify }) {
+                    val s = short(c.uuid)
+                    if (!c.subscribe { incoming.trySend(GattEnvelope.received(s, it)) }) log("subscribe ${s.toString(16)} refused")
+                }
+                return
+            } catch (e: Throwable) {
+                last = e
+                device?.close()
+                device = null
+                chars = emptyList()
+                if (closed) break
+            }
         }
+        close()
+        throw last ?: IOException("no answer over LE")
     }
 
     override suspend fun send(frame: ByteArray): Unit = lock.withLock {

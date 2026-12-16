@@ -10,10 +10,12 @@ import android.bluetooth.le.ScanSettings
 import android.content.SharedPreferences
 import androidx.annotation.RequiresPermission
 import androidx.core.content.edit
+import io.github.omegadestroyer.pairfree.brands.QcyScanTiming
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvert
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyWire
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 /**
  * Finds the Bluetooth LE side of paired QCY earbuds (docs/qcy/PROTOCOL.md section 2): QCY's app scans for
@@ -43,7 +45,9 @@ class QcyFinder(
         val remembered = memory?.load(address)
         val cycles = if (remembered == null) maxCycles.coerceAtLeast(1) else 1
         repeat(cycles) { cycle ->
-            scanOnce(address)?.let { found ->
+            // With a remembered side the scan is short: an advertising pair is seen well
+            // inside it, and the remembered side is tried right after (QcyScanTiming).
+            scanOnce(address, if (remembered == null) SCAN_MS else QcyScanTiming.REMEMBERED_SCAN_MS)?.let { found ->
                 if (found.advert.hasBattery) memory?.save(address, found.device.address, found.advert.vendorId)
                 return found
             }
@@ -58,11 +62,12 @@ class QcyFinder(
     }
 
     @RequiresPermission(allOf = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT])
-    private suspend fun scanOnce(address: String): Found? {
+    private suspend fun scanOnce(address: String, timeoutMs: Long): Found? {
         val scanner = adapter.bluetoothLeScanner ?: return null
         val result = CompletableDeferred<Found?>()
         // An advert without batteries is kept only in case no other comes (QcyAdvert.hasBattery); the senders are counted for the report.
         var withoutBattery: Found? = null
+        var withoutBatteryAt: kotlin.time.TimeMark? = null
         val senders = HashSet<String>()
         // What the scan saw besides the matching adverts, for the report: a "found nothing" cannot otherwise tell no adverts at all from adverts of another address (issue #131).
         val seenSenders = HashSet<String>()
@@ -83,7 +88,11 @@ class QcyFinder(
                 if (advert == null || !advert.matches(address)) return
                 synchronized(senders) {
                     if (senders.add(scan.device.address) && !advert.hasBattery) log?.invoke("advert without batteries (earbuds in their case?), looking for another")
-                    if (advert.hasBattery) result.complete(Found(scan.device, advert)) else if (withoutBattery == null) withoutBattery = Found(scan.device, advert)
+                    if (advert.hasBattery) result.complete(Found(scan.device, advert))
+                    else if (withoutBattery == null) {
+                        withoutBattery = Found(scan.device, advert)
+                        withoutBatteryAt = TimeSource.Monotonic.markNow()
+                    }
                 }
             }
 
@@ -97,7 +106,26 @@ class QcyFinder(
         log?.invoke("scanning for QCY earbuds")
         scanner.startScan(filters, settings, callback)
         return try {
-            withTimeoutOrNull(SCAN_MS) { result.await() } ?: synchronized(senders) { withoutBattery }
+            // The full cycle, cut short once an advert without batteries has had its
+            // grace for a better one (QcyScanTiming).
+            val started = TimeSource.Monotonic.markNow()
+            var found: Found? = null
+            while (found == null) {
+                val elapsed = started.elapsedNow().inWholeMilliseconds
+                if (elapsed >= timeoutMs) break
+                val graceLeft = synchronized(senders) {
+                    withoutBatteryAt?.let { QcyScanTiming.WITHOUT_BATTERY_GRACE_MS - it.elapsedNow().inWholeMilliseconds }
+                }
+                if (graceLeft != null && graceLeft <= 0) break
+                val slice = minOf(timeoutMs - elapsed, graceLeft ?: Long.MAX_VALUE)
+                found = withTimeoutOrNull(slice) { result.await() }
+                if (result.isCompleted) break
+                if (found == null && graceLeft == null && started.elapsedNow().inWholeMilliseconds < timeoutMs) {
+                    // The slice was the whole remaining cycle; nothing more to wait for.
+                    break
+                }
+            }
+            found ?: synchronized(senders) { withoutBattery }
         } finally {
             try {
                 scanner.stopScan(callback)
@@ -118,7 +146,7 @@ class QcyFinder(
 
     companion object {
         /** QCY's app scans without a break and restarts its scan about every 20 s; ours ends as soon as the paired earbuds are found. */
-        const val SCAN_MS = 20_000L
+        const val SCAN_MS = QcyScanTiming.CYCLE_MS
 
         /** Scan cycles before giving up when no LE address is remembered yet; bounded, and only while the screen is open. */
         const val SCAN_CYCLES = 2

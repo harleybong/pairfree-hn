@@ -67,7 +67,13 @@ earbuds by scanning (`BleScanManager`):
   advertising, as the MeloBuds A30 (`8076`) does after it restarts for game mode while its audio
   keeps working and QCY Audio still connects (owner's report, 2026-12-15), are reached by the LE
   side remembered from the last advert with a battery, kept per paired address; a remembered side
-  that does not answer is forgotten. It gets one connection, not the four a scanned device gets:
+  that does not answer is forgotten. With a remembered side the scan before trying it is 5 s, not
+  the full 20 s cycle, and an advert without batteries is taken after a 3 s grace for a better
+  one instead of at the end of the cycle: both waits were dead time on the owner's PC, where
+  connecting took very long (2026-12-16), and the timing is the same on Android and Windows
+  (`QcyScanTiming`). On Windows the GATT services and characteristics also come from Windows'
+  cache first, with an uncached discovery only when the cache is empty, and the nudge opens its
+  known RFCOMM channel directly instead of a service lookup first. It gets one connection, not the four a scanned device gets:
   on the owner's A30 the four took 63 s over a side that was gone (report, 2026-12-15). When
   neither an advert nor the remembered side answers, PairFree opens the classic serial channel
   (`00001101`) for 5 s without writing anything, one secure socket with discovery cancelled
@@ -132,7 +138,7 @@ that item, and the earbuds then report it on `1002`. They also report changes ma
 | `2C` | Wearing detection | on (01) or off (02), the music action, the noise action, and on some models the tone (OpenQCY: the N70's in-ear detection) |
 | `2D` | Spatial audio | 01 on, 02 off |
 | `40` | Adaptive volume | 01 on, 02 off |
-| `4A` | Game mode pro | Two bytes, as QCY's ItemViewGameConfig writes them: 01 on or 00 off, then the sync game sound effect checkbox byte the earbuds reported (default on). A one-byte write left the A30 alternating game mode and two devices instead of holding both (owner's video, 2026-12-16): the MeloBuds A30's game mode (QCY Audio's `gameModePro`); the earbuds restart when it opens or closes, and refuse the write in silence while LDAC or two devices is on, without restarting (the owner's A30, two devices on, 2026-12-15). Game mode and two devices still stay on together once game mode went on first, as the same earbuds held both in QCY's app (2026-12-16, LDAC off), and the panel declares no conflict between them, only LDAC against both. PairFree turns the switches off first, in the same sequence, remembers two devices across the restart and puts it back on once on the next channel, with LDAC staying off |
+| `4A` | Game mode pro | Two bytes, as QCY's ItemViewGameConfig writes them: 01 on or 00 off, then the sync game sound effect checkbox byte the earbuds reported (default on). A one-byte write left the A30 alternating game mode and two devices instead of holding both (owner's video, 2026-12-16): the MeloBuds A30's game mode (QCY Audio's `gameModePro`); the earbuds restart when it opens or closes, and refuse the write in silence while LDAC or two devices is on, without restarting (the owner's A30, two devices on, 2026-12-15). Game mode and two devices still stay on together once game mode went on first, as the same earbuds held both in QCY's app (2026-12-16, LDAC off), and the panel declares no conflict between them, only LDAC against both. PairFree turns the switches off first, in the same sequence, remembers two devices across the restart and puts it back on once on the next channel, or on the same channel after an 8 s wait where the restart did not drop it (Windows maintains its GATT session and reconnects the LE side by itself, so on the owner's PC two devices never came back until this, 2026-12-16), with LDAC staying off |
 | `FE` | Request | the item to report |
 
 **List-picking rows (2026-11-13):** panel rows of type 1000 or 111 that give a list: the music mode (item `2E`, cmdid 46: music `01`, gaming `03`, movie `04`; four models) and the touch

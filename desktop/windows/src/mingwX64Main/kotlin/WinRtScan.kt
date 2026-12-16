@@ -4,6 +4,7 @@ package io.github.omegadestroyer.pairfree.windows
 
 import io.github.omegadestroyer.pairfree.brands.LeTarget
 import io.github.omegadestroyer.pairfree.brands.QcyFound
+import io.github.omegadestroyer.pairfree.brands.QcyScanTiming
 import io.github.omegadestroyer.pairfree.protocol.jbl.JblAdvert
 import io.github.omegadestroyer.pairfree.protocol.jbl.JblModel
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvert
@@ -23,6 +24,7 @@ import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 /** One advertisement a scan saw: who sent it and what it carries. */
 internal class Advert(
@@ -95,7 +97,12 @@ internal object LeScan {
      * Scans for up to [timeoutMs] and gives each advertisement to [onAdvert], which returns true to end the scan. Returns false when the
      * scan could not start (no Bluetooth LE radio, or the system refused).
      */
-    suspend fun scan(timeoutMs: Long, log: (String) -> Unit, onAdvert: (Advert) -> Boolean): Boolean {
+    suspend fun scan(
+        timeoutMs: Long,
+        log: (String) -> Unit,
+        onAdvert: (Advert) -> Boolean,
+        stopInMs: () -> Long? = { null },
+    ): Boolean {
         val created = WinRt.create(WATCHER)
         // RoActivateInstance hands back an IInspectable; the watcher's own interface is asked for by its id.
         val watcher = created?.let { comQuery(it, "a6ac336f-f3d3-4297-8d6c-c81ea6623f40") }
@@ -122,7 +129,20 @@ internal object LeScan {
         val hr = comSlot(watcher, 17).reinterpret<CFunction<(Com?) -> Int>>()(watcher)
         if (hr != 0) log("scan failed: 0x${hr.toUInt().toString(16)}")
         try {
-            if (hr == 0) withTimeoutOrNull(timeoutMs) { done.await() }
+            if (hr == 0) {
+                // The full timeout, cut short when [stopInMs] says the wait is over
+                // (an advert without batteries after its grace, QcyScanTiming).
+                val started = TimeSource.Monotonic.markNow()
+                while (!done.isCompleted) {
+                    val elapsed = started.elapsedNow().inWholeMilliseconds
+                    if (elapsed >= timeoutMs) break
+                    val stopIn = stopInMs()
+                    if (stopIn != null && stopIn <= 0) break
+                    val slice = minOf(timeoutMs - elapsed, stopIn ?: Long.MAX_VALUE)
+                    withTimeoutOrNull(slice) { done.await() }
+                    if (stopIn == null) break
+                }
+            }
         } finally {
             comSlot(watcher, 18).reinterpret<CFunction<(Com?) -> Int>>()(watcher)
             comSlot(watcher, 20).reinterpret<CFunction<(Com?, Long) -> Int>>()(watcher, token)
@@ -134,7 +154,7 @@ internal object LeScan {
     private const val SCAN_MS = 10_000L
 
     /** QCY's app restarts its scan about every 20 s, as Android's finder cycles; one desktop cycle matches it. */
-    private const val QCY_SCAN_MS = 20_000L
+    private const val QCY_SCAN_MS = QcyScanTiming.CYCLE_MS
     private const val HARMAN_SERVICE = "fddf"
     private const val SAME_ADDRESS = 3
     private const val ADDRESS_CRC = 2
@@ -164,20 +184,29 @@ internal object LeScan {
      * The LE side of paired QCY earbuds: the advert under QCY's company id that carries the paired address (docs/qcy/PROTOCOL.md section 2).
      * As in QCY's app, an advert with the batteries wins; one without ([QcyAdvert.hasBattery]) is taken only when no other came.
      */
-    suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound? {
+    suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, timeoutMs: Long = QCY_SCAN_MS): QcyFound? {
         var found: QcyFound? = null
         var withoutBattery: QcyFound? = null
+        var withoutBatteryAt: kotlin.time.TimeMark? = null
         val senders = mutableSetOf<String>()
         log("scanning for QCY earbuds")
-        scan(QCY_SCAN_MS, log) { a ->
+        scan(timeoutMs, log, { a ->
             val advert = a.manufacturer[company]?.let(QcyAdvert::parse) ?: return@scan false
             if (!advert.matches(address)) return@scan false
             if (senders.add(a.address) && !advert.hasBattery) log("advert without batteries (earbuds in their case?), looking for another")
             when {
                 advert.hasBattery -> { found = QcyFound(WinLeTarget(a.address), advert); true }
-                else -> { if (withoutBattery == null) withoutBattery = QcyFound(WinLeTarget(a.address), advert); false }
+                else -> {
+                    if (withoutBattery == null) {
+                        withoutBattery = QcyFound(WinLeTarget(a.address), advert)
+                        withoutBatteryAt = TimeSource.Monotonic.markNow()
+                    }
+                    false
+                }
             }
-        }
+        }, stopInMs = {
+            withoutBatteryAt?.let { QcyScanTiming.WITHOUT_BATTERY_GRACE_MS - it.elapsedNow().inWholeMilliseconds }
+        })
         val result = found ?: withoutBattery
         log(
             if (result == null) "scan found nothing"

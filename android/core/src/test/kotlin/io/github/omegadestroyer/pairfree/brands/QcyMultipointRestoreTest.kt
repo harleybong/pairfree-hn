@@ -29,8 +29,15 @@ class QcyMultipointRestoreTest {
         val restore = QcyMultipointRestore(store, address)
         val before = Any()
         restore.turningGameModeOn(multipoint = true, talk = before)
-        // The same channel, showing the switches as the write left them: no restore yet.
-        assertFalse(restore.decide(before, gameMode = true, multipoint = false, ldac = false))
+        // The same channel, showing the switches as the write left them: no restore yet,
+        // and the intention is not dropped while the restart is still to come.
+        assertFalse(restore.decide(before, gameMode = true, multipoint = false, ldac = false, elapsedMs = 0))
+        assertFalse(
+            restore.decide(
+                before, gameMode = true, multipoint = false, ldac = false,
+                elapsedMs = QcyMultipointRestore.SAME_CHANNEL_WAIT_MS - 1,
+            ),
+        )
         // A later channel, as a new driver after the app closed would see it: the
         // intention survived in the settings, and two devices goes back on.
         val reopened = QcyMultipointRestore(store, address)
@@ -40,6 +47,31 @@ class QcyMultipointRestoreTest {
         // Exactly once: a refusal or a drop after that never loops.
         assertFalse(reopened.decide(Any(), gameMode = true, multipoint = false, ldac = false))
         assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+    }
+
+    @Test
+    fun aChannelTheRestartDidNotDropRestoresAfterTheWait() {
+        // Windows maintains its GATT session and reconnects the LE side by itself, so
+        // the same talk goes on after the restart (owner's PC, 2026-12-16). Once the
+        // wait is over and the earbuds report game mode on, two devices off and LDAC
+        // off, two devices goes back on, exactly once.
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        val talk = Any()
+        restore.turningGameModeOn(multipoint = true, talk = talk)
+        assertFalse(restore.decide(talk, gameMode = true, multipoint = false, ldac = false, elapsedMs = 3_000))
+        assertTrue(
+            restore.decide(
+                talk, gameMode = true, multipoint = false, ldac = false,
+                elapsedMs = QcyMultipointRestore.SAME_CHANNEL_WAIT_MS,
+            ),
+        )
+        assertFalse(
+            restore.decide(
+                talk, gameMode = true, multipoint = false, ldac = false,
+                elapsedMs = QcyMultipointRestore.SAME_CHANNEL_WAIT_MS + 1_000,
+            ),
+        )
     }
 
     @Test

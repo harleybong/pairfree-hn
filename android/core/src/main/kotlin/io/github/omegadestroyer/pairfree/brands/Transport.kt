@@ -91,6 +91,26 @@ interface GattChannel : ControlLink {
 /** QCY earbuds as a scan found them: their LE side, and the advert that names the model. [remembered] when no advert came and the LE side is the one remembered from an earlier advert of this pair. */
 class QcyFound(val target: LeTarget, val advert: QcyAdvert, val remembered: Boolean = false)
 
+/**
+ * How long the QCY finders scan, the same on Android and Windows. A full cycle is QCY's
+ * app's 20 s, and it ends as soon as an advert with batteries is seen. Two waits were
+ * dead time on the owner's PC (2026-12-16, connecting took very long): with a remembered
+ * LE side, the scan still ran its full 20 s before the remembered side was tried, and an
+ * advert without batteries was held for the whole cycle in case a better one came. Now a
+ * remembered side is tried after a short scan, and a battery-less advert is taken after
+ * a short grace for a better one.
+ */
+object QcyScanTiming {
+    /** One scan cycle with nothing remembered, as QCY's app restarts its scan. */
+    const val CYCLE_MS = 20_000L
+
+    /** The scan before a remembered LE side is tried directly: an advertising pair is seen well inside it. */
+    const val REMEMBERED_SCAN_MS = 5_000L
+
+    /** How long an advert without batteries waits for one with batteries before it is taken. */
+    const val WITHOUT_BATTERY_GRACE_MS = 3_000L
+}
+
 /** The local date and time as the system shows them; [weekday] is 0 for Sunday. */
 class LocalTime(val year: Int, val month: Int, val day: Int, val weekday: Int, val hour: Int, val minute: Int, val second: Int, val twentyFourHour: Boolean = true)
 

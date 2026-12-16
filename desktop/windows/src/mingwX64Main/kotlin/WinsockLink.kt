@@ -88,7 +88,12 @@ internal fun directChannel(service: String): Int? = when {
  * The classic serial channel (RFCOMM) of paired earbuds, over Windows' Bluetooth sockets, as Android's SppLink is over its own:
  * the same reading until the channel closes, with the official app's 50 ms between writes.
  */
-internal class WinsockLink(private val address: String, private val service: String, private val log: ((String) -> Unit)?) : ControlLink {
+internal class WinsockLink(
+    private val address: String,
+    private val service: String,
+    private val log: ((String) -> Unit)?,
+    private val attempts: Int = 3,
+) : ControlLink {
     private var socket: ULong = INVALID_SOCKET
     private val writeLock = Mutex()
     private var lastWrite: TimeMark? = null
@@ -96,9 +101,21 @@ internal class WinsockLink(private val address: String, private val service: Str
     private var receivedBytes = 0L
     override val traffic: String get() = "$sentBytes bytes sent, $receivedBytes received"
 
-    /** By the service's record first; where that fails, the channel the official app opens directly ([directChannel]), as Android's SppLink does. */
+    /**
+     * By the service's record first; where that fails, the channel the official app opens directly ([directChannel]), as Android's SppLink does.
+     * One attempt (the QCY nudge) opens the known channel directly and skips the service
+     * lookup, as Android's one secure socket does: the lookup was dead time before the
+     * rescan, and the nudge only has to wake the earbuds.
+     */
     override suspend fun connect() = withContext(Dispatchers.IO) {
         Winsock.ensure()
+        val known = directChannel(service)
+        if (attempts <= 1 && known != null) {
+            val direct = open(sockaddr(addressNumber(address), null, known))
+            if (direct != 0) throw IOException("could not open the serial channel (channel $known directly: Windows error $direct)")
+            log?.invoke("opened on channel $known directly")
+            return@withContext
+        }
         val byService = open(sockaddr(addressNumber(address), service))
         if (byService == 0) return@withContext
         val channel = directChannel(service)

@@ -186,6 +186,7 @@ class QcyDriver(host: DriverHost, private val device: Paired) : TalkDriver<ByteA
     /** Two devices going back on after game mode, on the models whose game mode is gameModePro. */
     private val multipointRestore = QcyMultipointRestore(host.textStore, device.address)
     private var restoring = false
+    private var restoreWaitScheduled = false
 
     override fun set(command: Command, payload: IntArray) {
         val value = payload.singleOrNull()
@@ -211,7 +212,20 @@ class QcyDriver(host: DriverHost, private val device: Paired) : TalkDriver<ByteA
             state.switch(Command.MULTIPOINT),
             state.switch(Command.LDAC),
         )
-        if (!restore) return
+        if (!restore) {
+            // A channel the restart did not drop (Windows maintains its GATT session):
+            // look again once the wait is over, as nothing else may publish meanwhile.
+            val wait = multipointRestore.sameChannelWaitMs(talk)
+            if (wait != null && !restoreWaitScheduled) {
+                restoreWaitScheduled = true
+                host.launch {
+                    delay(wait)
+                    restoreWaitScheduled = false
+                    if (this@QcyDriver.talk === talk) publish(talk)
+                }
+            }
+            return
+        }
         val out = talk.set(Command.MULTIPOINT, 1) ?: return
         restoring = true
         try {
