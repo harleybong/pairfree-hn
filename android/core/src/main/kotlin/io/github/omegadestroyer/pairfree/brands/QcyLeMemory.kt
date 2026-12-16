@@ -3,7 +3,7 @@ package io.github.omegadestroyer.pairfree.brands
 import io.github.omegadestroyer.pairfree.eq.TextStore
 
 /** The LE side remembered from the last advert of one paired classic address, with the model it named. */
-internal data class QcyRememberedLe(val leAddress: String, val vendorId: Int)
+public data class QcyRememberedLe(val leAddress: String, val vendorId: Int)
 
 /**
  * The remembered QCY LE side in the app's settings, the desktop twin of Android's
@@ -11,7 +11,7 @@ internal data class QcyRememberedLe(val leAddress: String, val vendorId: Int)
  * is reached directly on either platform. An entry is only read back for the classic
  * address it was saved under, and forgetting writes an empty text, which reads as absent.
  */
-internal class QcyLeMemoryStore(private val store: TextStore?) {
+public class QcyLeMemoryStore(private val store: TextStore?) {
     fun load(classicAddress: String): QcyRememberedLe? {
         val parts = store?.get(key(classicAddress))?.split('|') ?: return null
         if (parts.size != 3) return null
