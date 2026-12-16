@@ -62,6 +62,7 @@ fun main(args: Array<String>) {
             }
         }
         scope.launch { connection.status.collect { if (it is LinkStatus.Connected) equalizer.channelOpened(it.device.address) } }
+        scope.launch { connection.batteryAlerts.collect { app.batteryAlert(it) } }
         scope.launch { equalizer.state.collect { invalidate() } }
         // Refresh Bluetooth pairings while PairFree runs.
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {

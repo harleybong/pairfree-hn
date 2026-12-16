@@ -89,14 +89,23 @@ private fun StatusButton(n: Int, status: StatusUi, actions: EarbudsActions) {
     val options = buildList {
         if (status.hasNoise || current == StatusSettings.NOISE) add(StatusSettings.NOISE)
         add(StatusSettings.NONE)
+        add(StatusSettings.PROFILE_GAME)
+        add(StatusSettings.PROFILE_MUSIC)
+        add(StatusSettings.PROFILE_STREET)
         addAll(status.toggles)
         if (current !in this) add(current)
     }
     val noiseName = stringResource(R.string.status_button_noise)
     val noneName = stringResource(R.string.status_button_none)
+    val profileGameName = stringResource(R.string.status_button_profile_game)
+    val profileMusicName = stringResource(R.string.status_button_profile_music)
+    val profileStreetName = stringResource(R.string.status_button_profile_street)
     fun name(action: String): String = when (action) {
         StatusSettings.NOISE -> noiseName
         StatusSettings.NONE -> noneName
+        StatusSettings.PROFILE_GAME -> profileGameName
+        StatusSettings.PROFILE_MUSIC -> profileMusicName
+        StatusSettings.PROFILE_STREET -> profileStreetName
         else -> WidgetLabels.toggle(context, action)
     }
     Row(

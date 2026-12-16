@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.ui.PairFreeApp
 import io.github.omegadestroyer.pairfree.ui.theme.LookSystemBars
 import io.github.omegadestroyer.pairfree.ui.theme.LookTheme
@@ -41,6 +42,11 @@ class MainActivity : ComponentActivity() {
      * a bug report together with its screenshot, as several files; the reader skips the image.
      */
     private fun shared(intent: Intent?) {
+        intent?.getStringExtra(Hub.EXTRA_OPEN_BATTERY)?.let { hub.askBattery(it) }
+        val profile = intent?.getStringExtra(Hub.EXTRA_PENDING_PROFILE)
+            ?.let { name -> UseProfile.entries.firstOrNull { it.name == name } }
+        val address = intent?.getStringExtra(Hub.EXTRA_PROFILE_ADDRESS)
+        if (profile != null && address != null) hub.askProfile(address, profile)
         val files = when (intent?.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()

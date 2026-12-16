@@ -212,7 +212,7 @@ public class EarfunSession(public val model: EarfunModel) {
             EarfunQcc.GET_FW_VERSION -> firmware = p.copyOfRange(1, p.size).decodeToString().trim { it <= ' ' }
             EarfunQcc.GET_LEFT_BATTERY -> battery(Command.BATTERY_LEFT, v)
             EarfunQcc.GET_RIGHT_BATTERY -> battery(Command.BATTERY_RIGHT, v)
-            EarfunQcc.GET_BOX_BATTERY -> battery(Command.BATTERY_CASE, if (model.caseChargeBit) v and 0x7F else v)
+            EarfunQcc.GET_BOX_BATTERY -> battery(Command.BATTERY_CASE, if (model.caseChargeBit) v and 0x7F else v, if (model.caseChargeBit) v and 0x80 != 0 else null)
             EarfunQcc.GET_NOISE_MODE -> noiseMode(v)
             EarfunQcc.GET_NOISE_CANCEL_MODE -> cancelMode = subMode(model.noise?.cancelling, EarfunValues.NOISE_CANCEL_MODE, v)
             EarfunQcc.GET_AMBIENT_MODE -> ambientMode = subMode(model.noise?.ambient, EarfunValues.AMBIENT_MODE, v)
@@ -306,8 +306,15 @@ public class EarfunSession(public val model: EarfunModel) {
         SIDES.flatMap { side -> GESTURES.map { "${it}_$side" } } +
             if (model.touch?.callMap != null) listOf("triple_call_left", "hold_call_left", "triple_call_right", "hold_call_right") else emptyList()
 
-    private fun battery(command: Command, level: Int) {
-        state = state.copy(values = state.values + (command to Value.Number(level.takeIf { it in 1..PERCENT })))
+    private fun battery(command: Command, level: Int, charging: Boolean? = null) {
+        state = state.copy(
+            values = state.values + (command to Value.Number(level.takeIf { it in 1..PERCENT })),
+            batteryCharging = if (charging == null) {
+                state.batteryCharging - command
+            } else {
+                state.batteryCharging + (command to charging)
+            },
+        )
     }
 
     private fun noiseMode(v: Int) {

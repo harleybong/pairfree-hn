@@ -1,0 +1,203 @@
+package io.github.omegadestroyer.pairfree.bluetooth
+
+import io.github.omegadestroyer.pairfree.eq.TextStore
+import io.github.omegadestroyer.pairfree.protocol.Command
+import io.github.omegadestroyer.pairfree.protocol.EarbudState
+import kotlin.math.roundToInt
+
+/** One battery reading PairFree actually received, kept on this device only. */
+data class BatterySample(
+    val epochSeconds: Long,
+    val left: Int? = null,
+    val right: Int? = null,
+    val case: Int? = null,
+    val leftCharging: Boolean? = null,
+    val rightCharging: Boolean? = null,
+    val caseCharging: Boolean? = null,
+) {
+    fun percent(part: BatteryPart): Int? = when (part) {
+        BatteryPart.LEFT -> left
+        BatteryPart.RIGHT -> right
+        BatteryPart.CASE -> case
+    }
+
+    fun charging(part: BatteryPart): Boolean? = when (part) {
+        BatteryPart.LEFT -> leftCharging
+        BatteryPart.RIGHT -> rightCharging
+        BatteryPart.CASE -> caseCharging
+    }
+}
+
+enum class BatteryPart { LEFT, RIGHT, CASE }
+
+/** The low case alert choice for one device. The preview's default limit is 20 percent. */
+data class BatteryAlertSettings(val enabled: Boolean = false, val threshold: Int = 20)
+
+/** A low case reading that should be announced once. */
+data class BatteryAlert(val device: Paired, val percent: Int, val threshold: Int)
+
+/**
+ * What the case history can honestly estimate. [chargesRemaining] is only present when
+ * the history holds observed earbud charges and the case drop that went with them.
+ * [daysToEmpty] comes from the observed case drain, never from a guessed capacity.
+ */
+data class BatteryEstimate(val chargesRemaining: Double? = null, val daysToEmpty: Double? = null)
+
+/**
+ * Battery history for one device in the app's own settings text. Android and desktop
+ * each keep the readings they received; nothing is merged or sent anywhere. Samples are
+ * kept for seven days, at most one a minute unless a value changes, and a steady reading
+ * is repeated every fifteen minutes so the graph can tell a watched stretch from a gap.
+ */
+class BatteryHistoryStore(private val store: TextStore, private val address: String) {
+    fun samples(nowSeconds: Long): List<BatterySample> =
+        decode(store.get(historyKey)).filter { it.epochSeconds >= nowSeconds - KEEP_SECONDS }
+
+    fun lastReading(part: BatteryPart, nowSeconds: Long): BatterySample? =
+        samples(nowSeconds).lastOrNull { it.percent(part) != null }
+
+    fun settings(): BatteryAlertSettings {
+        val fields = fields(store.get(settingsKey))
+        return BatteryAlertSettings(
+            enabled = fields["enabled"] == "1",
+            threshold = fields["threshold"]?.toIntOrNull()?.takeIf { it in THRESHOLDS } ?: 20,
+        )
+    }
+
+    fun saveSettings(settings: BatteryAlertSettings) {
+        val old = fields(store.get(settingsKey))
+        val threshold = settings.threshold.takeIf { it in THRESHOLDS } ?: 20
+        store.put(
+            settingsKey,
+            "enabled=${if (settings.enabled) 1 else 0};threshold=$threshold" +
+                ";alerted=${old["alerted"] ?: "-"};armed=${old["armed"] ?: "1"}",
+        )
+    }
+
+    /**
+     * Records [state] at [nowSeconds] when it carries a battery reading worth keeping.
+     * Returns the case percent to announce when the low alert fires, else null.
+     */
+    fun record(state: EarbudState, nowSeconds: Long): Int? {
+        val sample = BatterySample(
+            epochSeconds = nowSeconds,
+            left = state.batteryLeft,
+            right = state.batteryRight,
+            case = state.batteryCase,
+            leftCharging = state.battery(Command.BATTERY_LEFT)?.charging,
+            rightCharging = state.battery(Command.BATTERY_RIGHT)?.charging,
+            caseCharging = state.battery(Command.BATTERY_CASE)?.charging,
+        )
+        if (sample.left == null && sample.right == null && sample.case == null) return null
+        val kept = samples(nowSeconds).toMutableList()
+        val last = kept.lastOrNull()
+        val changed = last == null || last.copy(epochSeconds = nowSeconds) != sample
+        val due = last == null || nowSeconds - last.epochSeconds >= REPEAT_SECONDS
+        val tooSoon = last != null && nowSeconds - last.epochSeconds < MIN_SECONDS
+        if ((changed && !tooSoon) || due) {
+            if (last != null && nowSeconds <= last.epochSeconds) kept.removeAt(kept.lastIndex)
+            kept += sample
+            store.put(historyKey, encode(kept.takeLast(MAX_SAMPLES)))
+        }
+        return alertFor(sample.case)
+    }
+
+    private fun alertFor(case: Int?): Int? {
+        if (case == null) return null
+        val settings = settings()
+        val fields = fields(store.get(settingsKey)).toMutableMap()
+        var alerted = fields["alerted"]?.toIntOrNull()
+        var armed = fields["armed"] != "0"
+        var fire: Int? = null
+        if (case > settings.threshold) {
+            armed = true
+            alerted = null
+        } else if (settings.enabled && (armed || (alerted != null && case <= alerted - REALERT_DROP))) {
+            fire = case
+            armed = false
+            alerted = case
+        }
+        fields["enabled"] = if (settings.enabled) "1" else "0"
+        fields["threshold"] = settings.threshold.toString()
+        fields["alerted"] = alerted?.toString() ?: "-"
+        fields["armed"] = if (armed) "1" else "0"
+        store.put(settingsKey, fields.entries.joinToString(";") { "${it.key}=${it.value}" })
+        return fire
+    }
+
+    private val historyKey: String get() = "battery_history_$address"
+    private val settingsKey: String get() = "battery_alert_$address"
+
+    companion object {
+        val THRESHOLDS: List<Int> = listOf(10, 15, 20, 25, 30)
+        private const val KEEP_SECONDS = 7L * 24 * 60 * 60
+        private const val REPEAT_SECONDS = 15L * 60
+        private const val MIN_SECONDS = 60L
+        private const val MAX_SAMPLES = 2_500
+        private const val REALERT_DROP = 10
+
+        private fun fields(text: String?): Map<String, String> = text.orEmpty().split(';').mapNotNull { part ->
+            val at = part.indexOf('=')
+            if (at <= 0) null else part.substring(0, at) to part.substring(at + 1)
+        }.toMap()
+
+        private fun encode(samples: List<BatterySample>): String = samples.joinToString(";") { s ->
+            fun level(v: Int?) = v?.toString() ?: "-"
+            fun flag(v: Boolean?) = when (v) { true -> "1"; false -> "0"; null -> "-" }
+            "${s.epochSeconds},${level(s.left)},${level(s.right)},${level(s.case)}," +
+                "${flag(s.leftCharging)},${flag(s.rightCharging)},${flag(s.caseCharging)}"
+        }
+
+        private fun decode(text: String?): List<BatterySample> = text.orEmpty().split(';').mapNotNull { part ->
+            val f = part.split(',')
+            if (f.size != 7) return@mapNotNull null
+            fun level(v: String) = v.toIntOrNull()?.takeIf { it in 0..100 }
+            fun flag(v: String) = when (v) { "1" -> true; "0" -> false; else -> null }
+            BatterySample(
+                epochSeconds = f[0].toLongOrNull() ?: return@mapNotNull null,
+                left = level(f[1]), right = level(f[2]), case = level(f[3]),
+                leftCharging = flag(f[4]), rightCharging = flag(f[5]), caseCharging = flag(f[6]),
+            )
+        }.sortedBy { it.epochSeconds }
+    }
+}
+
+/** The shared estimate rules, so Android and desktop say the same thing from the same history. */
+object BatteryEstimates {
+    fun estimate(samples: List<BatterySample>, nowSeconds: Long): BatteryEstimate {
+        val recent = samples.filter { it.epochSeconds >= nowSeconds - 7L * 24 * 60 * 60 && it.case != null }
+        if (recent.size < 4) return BatteryEstimate()
+        val spanDays = (recent.last().epochSeconds - recent.first().epochSeconds) / 86_400.0
+        if (spanDays < 1.0) return BatteryEstimate()
+
+        var drain = 0
+        var observedSeconds = 0L
+        val chargeDrops = mutableListOf<Int>()
+        for ((a, b) in recent.zipWithNext()) {
+            val gap = b.epochSeconds - a.epochSeconds
+            if (gap <= 0 || gap > 12L * 60 * 60) continue
+            observedSeconds += gap
+            val drop = (a.case ?: continue) - (b.case ?: continue)
+            if (drop > 0 && b.caseCharging != true) drain += drop
+            val earbudsRose = listOf(a.left to b.left, a.right to b.right)
+                .any { (before, after) -> before != null && after != null && after > before }
+            if (drop > 0 && earbudsRose) chargeDrops += drop
+        }
+        val days = if (drain > 0 && observedSeconds > 0) {
+            val perDay = drain / (observedSeconds / 86_400.0)
+            val left = recent.last().case ?: 0
+            if (perDay > 0) left / perDay else null
+        } else null
+        val charges = if (chargeDrops.size >= 2) {
+            val typical = chargeDrops.sorted()[chargeDrops.size / 2].coerceAtLeast(1)
+            (recent.last().case ?: 0).toDouble() / typical
+        } else null
+        return BatteryEstimate(chargesRemaining = charges, daysToEmpty = days)
+    }
+
+    /** One decimal, without pretending the history knows more than it does. */
+    fun rounded(value: Double): String {
+        val tenths = (value * 10).roundToInt()
+        return if (tenths % 10 == 0) (tenths / 10).toString() else "${tenths / 10}.${tenths % 10}"
+    }
+}

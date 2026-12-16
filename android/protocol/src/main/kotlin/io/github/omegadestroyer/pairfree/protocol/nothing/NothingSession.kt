@@ -223,19 +223,21 @@ public class NothingSession(private val hint: NothingModel? = null) : FitTest {
     /** The battery: a count, then the part (2 left, 3 right, 4 case, 6 both, 1 a watch) and its level; bit 7 is charging. */
     private fun battery(p: ByteArray) {
         val values = mutableMapOf<Command, Value>()
+        val charging = mutableMapOf<Command, Boolean>()
         for ((part, raw) in pairs(p)) {
             val level = (raw and LEVEL_MASK).takeIf { it <= PERCENT }
+            val isCharging = raw and CHARGING_BIT != 0
             when (part) {
-                PART_LEFT -> values[Command.BATTERY_LEFT] = Value.Number(level)
-                PART_RIGHT -> values[Command.BATTERY_RIGHT] = Value.Number(level)
-                PART_CASE -> values[Command.BATTERY_CASE] = Value.Number(level)
+                PART_LEFT -> { values[Command.BATTERY_LEFT] = Value.Number(level); charging[Command.BATTERY_LEFT] = isCharging }
+                PART_RIGHT -> { values[Command.BATTERY_RIGHT] = Value.Number(level); charging[Command.BATTERY_RIGHT] = isCharging }
+                PART_CASE -> { values[Command.BATTERY_CASE] = Value.Number(level); charging[Command.BATTERY_CASE] = isCharging }
                 PART_BOTH -> {
-                    values[Command.BATTERY_LEFT] = Value.Number(level)
-                    if (form == Form.EARBUDS) values[Command.BATTERY_RIGHT] = Value.Number(level)
+                    values[Command.BATTERY_LEFT] = Value.Number(level); charging[Command.BATTERY_LEFT] = isCharging
+                    if (form == Form.EARBUDS) { values[Command.BATTERY_RIGHT] = Value.Number(level); charging[Command.BATTERY_RIGHT] = isCharging }
                 }
             }
         }
-        state = state.copy(values = state.values + values)
+        state = state.copy(values = state.values + values, batteryCharging = state.batteryCharging + charging)
     }
 
     /** The noise report: three-byte groups of type, value and 0; type 1 the mode in effect, type 2 the strength to go back to. */
@@ -720,6 +722,7 @@ public class NothingSession(private val hint: NothingModel? = null) : FitTest {
         private const val PART_BOTH = 6
         private const val DEVICE_EARBUD = 2
         private const val LEVEL_MASK = 0x7F
+        private const val CHARGING_BIT = 0x80
         private const val PERCENT = 100
 
         private const val FEATURE_WEAR_DETECT = 1

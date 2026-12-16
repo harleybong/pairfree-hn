@@ -19,6 +19,7 @@ import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Maker
 import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import io.github.omegadestroyer.pairfree.protocol.SettingGroup
+import kotlin.time.Clock
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -137,6 +138,11 @@ class EarbudsConnection(
      */
     val lastReapply: StateFlow<ReapplyResult?> = _lastReapply.asStateFlow()
 
+    private val _batteryAlerts = MutableSharedFlow<BatteryAlert>(extraBufferCapacity = 8)
+
+    /** Low case readings to announce, from readings this connection actually received. */
+    val batteryAlerts: SharedFlow<BatteryAlert> = _batteryAlerts.asSharedFlow()
+
     // All of this is touched only from the scope's (main) thread.
     private var session: CoroutineScope? = null   // everything one connection runs; cancelled on disconnect
     private var link: ControlLink? = null
@@ -240,6 +246,7 @@ class EarbudsConnection(
         // session, so a disconnect ends it and a channel that drops and opens again
         // inside this connection does not start it over.
         s.launch { reapplyAfterFirstRead(device, token) }
+        s.launch { recordBattery(device, token) }
         s.launch {
             // Once the channel has been open, a drop is followed by a few retries: the H3
             // restarts its Bluetooth link after an LDAC or two-devices change
@@ -335,6 +342,37 @@ class EarbudsConnection(
     fun set(command: Command, vararg payload: Int) {
         payload.singleOrNull()?.let { value -> captureDesired { desired -> captureCommand(desired, command, value) } }
         driver?.set(command, payload)
+    }
+
+    /** The battery history kept on this side for the device at [address]. */
+    fun batteryHistory(address: String): BatteryHistoryStore? = textStore?.let { BatteryHistoryStore(it, address) }
+
+    /** The system's local date and time, for the screens' last reading lines. */
+    fun localTime(): LocalTime? = transport.localTime()
+
+    fun batteryAlertSettings(address: String): BatteryAlertSettings =
+        batteryHistory(address)?.settings() ?: BatteryAlertSettings()
+
+    fun setBatteryAlert(address: String, settings: BatteryAlertSettings) {
+        batteryHistory(address)?.saveSettings(settings)
+    }
+
+    /**
+     * Records battery readings while the channel is open, for the history, the last
+     * reading and the low case alert. It never opens or holds a channel by itself: it
+     * only follows the state of a connection the screens or the status already opened,
+     * which is what keeps the QCY advert free in the background.
+     */
+    private suspend fun recordBattery(device: Paired, token: Any) {
+        val history = batteryHistory(device.address) ?: return
+        combine(_state, _status) { state, status -> state to status }.collect { (state, status) ->
+            if (attempt !== token) return@collect
+            if (status !is LinkStatus.Connected) return@collect
+            val now = Clock.System.now().epochSeconds
+            history.record(state, now)?.let { percent ->
+                _batteryAlerts.tryEmit(BatteryAlert(device, percent, history.settings().threshold))
+            }
+        }
     }
 
     /** The profiles of the device at [address], or null where the app keeps no settings text. */

@@ -5,4 +5,6 @@
       arquivo principal. Por enquanto nenhuma entrada em português difere, então este arquivo fica sem entradas e o
       desktop usa o texto de values-pt-rBR, como as outras línguas sem redação própria.
     -->
+    <string name="battery_tap_history">Clique para ver o histórico.</string>
+    <string name="battery_alert_notification_body">Hora de carregar a caixinha. Clique para ver a bateria.</string>
 </resources>

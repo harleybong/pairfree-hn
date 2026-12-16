@@ -312,8 +312,12 @@ public class DellTalk(private val product: DellProduct) : SessionTalk<RacePacket
             }
             if (!isEarbud) return false
             val charging = DellCase.charging(p) ?: return false
-            val changed = caseCharging != charging
+            val changed = caseCharging != charging ||
+                state.batteryCharging[Command.BATTERY_CASE] != charging
             caseCharging = charging
+            state = state.copy(
+                batteryCharging = state.batteryCharging + (Command.BATTERY_CASE to charging),
+            )
             return changed
         }
         if (packet.id == FIND_SOUND) {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -55,6 +56,8 @@ import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
+import io.github.omegadestroyer.pairfree.bluetooth.Profiles
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import kotlinx.coroutines.delay
 import io.github.omegadestroyer.pairfree.eq.EqActions
@@ -97,11 +100,17 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
     val lastReapply by vm.connection.lastReapply.collectAsStateWithLifecycle()
     val status by vm.statusUi.collectAsStateWithLifecycle()
     val prompt by vm.statusPrompt.collectAsStateWithLifecycle()
+    val pendingProfile by vm.pendingProfile.collectAsStateWithLifecycle()
+    val openBatteryFor by vm.openBatteryFor.collectAsStateWithLifecycle()
     StatusPrompts(prompt, device.address, vm::statusPromptDone)
     ConnectedScreen(
         device, state, vm, eq, vm.equalizer, live = live, touch = soundcore?.let(SoundcoreTouch::of), settings = settings,
         status = status?.takeIf { it.address == device.address }, localSleep = localSleep,
         connection = vm.connection, profileGroups = brandSettings, lastReapply = lastReapply,
+        pendingProfile = pendingProfile?.takeIf { it.address == device.address }?.profile,
+        onPendingProfileDone = vm::clearPendingProfile,
+        openBattery = openBatteryFor == device.address,
+        onOpenBatteryDone = vm::clearOpenBattery,
     )
 }
 
@@ -129,6 +138,12 @@ internal fun ConnectedScreen(
     profileGroups: List<SettingGroup> = emptyList(),
     /** What the reapply on this connection did, announced once below; null while nothing was reapplied. */
     lastReapply: ReapplyResult? = null,
+    /** A profile a notification button asked for on this device, if any. */
+    pendingProfile: UseProfile? = null,
+    onPendingProfileDone: () -> Unit = {},
+    /** A low case alert asked for this device's battery screen. */
+    openBattery: Boolean = false,
+    onOpenBatteryDone: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var editProfiles by rememberSaveable { mutableStateOf(false) }
@@ -156,12 +171,79 @@ internal fun ConnectedScreen(
             showNotice(resources.getString(if (result.failed > 0) R.string.reapply_failed else R.string.reapply_done))
         }
     }
+    var batteryScreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openBattery) {
+        if (openBattery) {
+            batteryScreen = true
+            onOpenBatteryDone()
+        }
+    }
+    // A profile from a notification button: with the channel open it asks the restart
+    // confirmation here; with no channel yet it says to tap the profile, as the preview
+    // has it, instead of holding the QCY channel in the background.
+    var confirmingPending by remember(device.address) { mutableStateOf<UseProfile?>(null) }
+    LaunchedEffect(pendingProfile, live) {
+        val profile = pendingProfile ?: return@LaunchedEffect
+        if (!live || connection == null) {
+            showNotice(resources.getString(R.string.status_profile_tap))
+            onPendingProfileDone()
+            return@LaunchedEffect
+        }
+        val settings = connection.profileStore(device.address)?.load(profile) ?: Profiles.defaults(profile)
+        if (Profiles.needsRestart(settings, state, profileGroups)) {
+            confirmingPending = profile
+        } else {
+            applyingProfile = profile
+            connection.applyProfile(profile) { result ->
+                applyingProfile = null
+                val name = resources.getString(profileName(profile))
+                showNotice(
+                    when {
+                        result.failed > 0 -> resources.getString(R.string.profile_failed)
+                        result.skipped > 0 -> resources.getQuantityString(
+                            R.plurals.profile_applied_skipped, result.skipped, name, result.skipped,
+                        )
+                        else -> resources.getString(R.string.profile_applied, name)
+                    },
+                )
+            }
+        }
+        onPendingProfileDone()
+    }
+    confirmingPending?.let { profile ->
+        ConfirmDialog(
+            title = stringResource(R.string.profile_restart_title, stringResource(profileName(profile))),
+            body = stringResource(R.string.profile_restart_body),
+            confirm = stringResource(R.string.profile_apply_button),
+            onConfirm = {
+                applyingProfile = profile
+                connection?.applyProfile(profile) { result ->
+                    applyingProfile = null
+                    val name = resources.getString(profileName(profile))
+                    showNotice(
+                        when {
+                            result.failed > 0 -> resources.getString(R.string.profile_failed)
+                            result.skipped > 0 -> resources.getQuantityString(
+                                R.plurals.profile_applied_skipped, result.skipped, name, result.skipped,
+                            )
+                            else -> resources.getString(R.string.profile_applied, name)
+                        },
+                    )
+                }
+            },
+            onDismiss = { confirmingPending = null },
+        )
+    }
     var fitTest by rememberSaveable { mutableStateOf(false) }
     var hearingTest by rememberSaveable { mutableStateOf(false) }
     var sealCheck by rememberSaveable { mutableStateOf(false) }
     var sleepSounds by rememberSaveable { mutableStateOf(false) }
     var finder by rememberSaveable { mutableStateOf(false) }
     val model = modelOf(device, state)
+    if (batteryScreen && connection != null) {
+        BatteryScreen(device, state, connection) { batteryScreen = false }
+        return
+    }
     if (editProfiles && connection != null) {
         EditProfilesScreen(device, state, profileGroups, connection) { editProfiles = false }
         return
@@ -236,6 +318,7 @@ internal fun ConnectedScreen(
                     connection = connection, profileGroups = profileGroups,
                     applyingProfile = applyingProfile, onApplyingChange = { applyingProfile = it },
                     onEditProfiles = { editProfiles = true }, onNotice = showNotice,
+                    onOpenBattery = { batteryScreen = true },
                 ) { tab = Tab.SOUND }
                 // With no equalizer to offer yet, a recording from the official app adds it.
                 Tab.SOUND -> SoundScreen(
@@ -313,6 +396,7 @@ private fun HomeScreen(
     onApplyingChange: (UseProfile?) -> Unit = {},
     onEditProfiles: () -> Unit = {},
     onNotice: (String) -> Unit = {},
+    onOpenBattery: () -> Unit = {},
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
@@ -347,20 +431,20 @@ private fun HomeScreen(
         val batteries = when (form) {
             // Apple's Beats report one level for the whole product (docs/apple/B2P.md): not a left bud.
             Form.EARBUDS -> if (wholeProduct) listOfNotNull(
-                Battery(R.string.earbuds_battery, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false)
+                Battery(R.string.earbuds_battery, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = BatteryPart.LEFT)
                     .takeIf { state.supports(Command.BATTERY_LEFT) },
             ) else listOfNotNull(
-                Battery(R.string.left, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false)
+                Battery(R.string.left, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = BatteryPart.LEFT)
                     .takeIf { state.supports(Command.BATTERY_LEFT) },
-                Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false)
+                Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false, part = BatteryPart.CASE)
                     .takeIf { state.supports(Command.BATTERY_CASE) },
-                Battery(R.string.right, state.battery(Command.BATTERY_RIGHT), art.bud, mirrored = true)
+                Battery(R.string.right, state.battery(Command.BATTERY_RIGHT), art.bud, mirrored = true, part = BatteryPart.RIGHT)
                     .takeIf { state.supports(Command.BATTERY_RIGHT) },
             )
             Form.HEADPHONES, Form.SPEAKER -> listOfNotNull(
-                Battery(if (form == Form.SPEAKER) R.string.speaker else R.string.headphones, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false)
+                Battery(if (form == Form.SPEAKER) R.string.speaker else R.string.headphones, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = BatteryPart.LEFT)
                     .takeIf { state.supports(Command.BATTERY_LEFT) },
-                Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false)
+                Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false, part = BatteryPart.CASE)
                     .takeIf { state.supports(Command.BATTERY_CASE) },
             )
         }
@@ -370,7 +454,10 @@ private fun HomeScreen(
             if (AppleModels.bcd(device.name) != null) Label(stringResource(R.string.beats_bcd_home))
             else if (!reportOnly) Label(stringResource(R.string.reading))
         } else {
-            Panel {
+            val now = remember(state) { System.currentTimeMillis() / 1000 }
+            val history = remember(device.address) { connection?.batteryHistory(device.address) }
+            val lastCase = history?.lastReading(BatteryPart.CASE, now)
+            Panel(Modifier.clickable(role = Role.Button, onClick = onOpenBattery)) {
                 Label(stringResource(R.string.battery))
                 // The left earbud on the left and the right one on the right, in every language.
                 Physical {
@@ -378,6 +465,8 @@ private fun HomeScreen(
                         for (b in batteries) BatteryItem(b, Modifier.weight(1f))
                     }
                 }
+                Text(lastReadingText(lastCase?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
+                Text(stringResource(R.string.battery_tap_history), style = Look.type.small, color = Look.colors.secondaryText)
             }
         }
 
@@ -395,7 +484,7 @@ private fun HomeScreen(
     }
 }
 
-private data class Battery(@StringRes val label: Int, val reading: BatteryLevel?, @DrawableRes val drawing: Int?, val mirrored: Boolean)
+private data class Battery(@StringRes val label: Int, val reading: BatteryLevel?, @DrawableRes val drawing: Int?, val mirrored: Boolean, val part: BatteryPart)
 
 /**
  * One battery: its drawing and name, then a percentage over a bar, or for earbuds that report
@@ -415,6 +504,9 @@ private fun BatteryItem(battery: Battery, modifier: Modifier = Modifier) = Readi
             )
         }
         Label(stringResource(battery.label))
+        if (battery.reading?.charging == true) {
+            Text("⚡ " + stringResource(R.string.battery_charging), style = Look.type.small, color = Look.colors.accent)
+        }
         val reading = battery.reading
         val level = reading?.level
         if (reading == null || level == null || reading.isPercent) {

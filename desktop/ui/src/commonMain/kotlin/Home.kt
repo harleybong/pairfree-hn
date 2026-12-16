@@ -19,6 +19,8 @@ internal class HomeScreen(
     private val live: Boolean,
     private val s: DesktopStrings,
     private val theme: Theme,
+    private val lastReading: String? = null,
+    private val onBattery: () -> Unit = {},
 ) {
     private val model = modelOf(device, state)
     private val form = model?.form ?: Form.EARBUDS
@@ -71,7 +73,10 @@ internal class HomeScreen(
             )
         }
         if (items.isEmpty()) return null
-        return Panel(Column(listOf(label(s.text("battery")), Row(items.map(::batteryItem), 12f)), 12f))
+        val rows = mutableListOf<Widget>(label(s.text("battery")), Row(items.map(::batteryItem), 12f))
+        lastReading?.let { rows += Label(it, theme.small, theme.secondaryText) }
+        rows += Label(s.text("battery_tap_history"), theme.small, theme.secondaryText)
+        return Card(Column(rows, 12f), "battery_card", selected = false) { onBattery() }
     }
 
     private fun batteryItem(b: Battery): Widget {
@@ -87,10 +92,16 @@ internal class HomeScreen(
             number = Spacer(0f)
             bar = StepBar(level, reading.levels)
         }
-        return Column(
-            listOf(ArtView(b.drawing?.let(ArtDrawing::of), 56f, b.mirrored), Label(b.label, theme.labelFont, theme.label, Align.CENTER, caps = true), number, bar),
-            6f,
+        val rows = mutableListOf<Widget>(
+            ArtView(b.drawing?.let(ArtDrawing::of), 56f, b.mirrored),
+            Label(b.label, theme.labelFont, theme.label, Align.CENTER, caps = true),
         )
+        if (reading?.charging == true) {
+            rows += Label("⚡ " + s.text("battery_charging"), theme.small, theme.accent, Align.CENTER)
+        }
+        rows += number
+        rows += bar
+        return Column(rows, 6f)
     }
 
     private fun noiseControl(): Widget {

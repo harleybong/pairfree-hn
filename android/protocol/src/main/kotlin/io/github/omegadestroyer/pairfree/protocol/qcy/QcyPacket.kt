@@ -65,6 +65,9 @@ public data class QcyAdvert(
     val left: Int?,
     val right: Int?,
     val case: Int?,
+    val leftCharging: Boolean = false,
+    val rightCharging: Boolean = false,
+    val caseCharging: Boolean = false,
 ) {
     /** True when the advert comes from the earbuds paired at [address]. */
     public fun matches(address: String): Boolean = classicAddress.equals(address, ignoreCase = true) || otherAddress.equals(address, ignoreCase = true)
@@ -89,7 +92,11 @@ public data class QcyAdvert(
             val classic = address(12, 11, 13, 16, 15, 14)
             val other = address(19, 18, 20, 23, 22, 21).takeIf { it != "00:00:00:00:00:00" } ?: classic
             fun battery(i: Int) = (d[i].toInt() and 0x7F).takeIf { it in 1..100 }
-            return QcyAdvert(((d[0].toInt() and 0xFF) shl 8) or (d[1].toInt() and 0xFF), classic, other, battery(5), battery(6), battery(7))
+            fun charging(i: Int) = d[i].toInt() and 0x80 != 0
+            return QcyAdvert(
+                ((d[0].toInt() and 0xFF) shl 8) or (d[1].toInt() and 0xFF), classic, other,
+                battery(5), battery(6), battery(7), charging(5), charging(6), charging(7),
+            )
         }
     }
 }

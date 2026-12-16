@@ -26,11 +26,14 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import io.github.omegadestroyer.pairfree.Hub
 import io.github.omegadestroyer.pairfree.MainActivity
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.Profiles
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.hub
 import io.github.omegadestroyer.pairfree.protocol.BatteryLevel
 import io.github.omegadestroyer.pairfree.protocol.Command
@@ -242,14 +245,43 @@ class StatusService : Service() {
         }
     }
 
-    /** What button [n] is set to for these earbuds (issue 72): the noise modes, a switch, or nothing. */
+    /** What button [n] is set to for these earbuds: the noise modes, a profile, a switch, or nothing. */
     private fun runButton(n: Int) {
         val earbuds = device ?: return
-        when (val action = StatusSettings(hub.prefs).button(earbuds.address, n)) {
-            StatusSettings.NOISE -> nextNoise(earbuds)
-            StatusSettings.NONE -> Unit
+        val action = StatusSettings(hub.prefs).button(earbuds.address, n)
+        val profile = StatusSettings.profileOf(action)
+        when {
+            profile != null -> runProfile(profile, earbuds)
+            action == StatusSettings.NOISE -> nextNoise(earbuds)
+            action == StatusSettings.NONE -> Unit
             else -> flip(action, earbuds)
         }
+    }
+
+    /**
+     * A profile from a notification button. With the channel open and no restart in the
+     * way it applies at once. A profile that would restart the earbuds opens PairFree on
+     * the confirmation the screens show, and so does a tap with no channel open, which is
+     * the QCY case in the background: PairFree does not hold that channel just for this,
+     * so the screen asks for the tap there instead of opening it briefly and racing the
+     * computer for the advert.
+     */
+    private fun runProfile(profile: UseProfile, earbuds: Paired) {
+        val connection = hub.connection
+        if (connection.status.value is LinkStatus.Connected) {
+            val settings = connection.profileStore(earbuds.address)?.load(profile) ?: Profiles.defaults(profile)
+            if (!Profiles.needsRestart(settings, connection.state.value, connection.settings.value)) {
+                connection.applyProfile(profile)
+                return
+            }
+        }
+        hub.askProfile(earbuds.address, profile)
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .putExtra(Hub.EXTRA_PENDING_PROFILE, profile.name)
+                .putExtra(Hub.EXTRA_PROFILE_ADDRESS, earbuds.address)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
     }
 
     /** Off, cancelling, transparency, and round again, in the order the Home tab shows them; only the modes the model has (issue 66: the Dime Evo has no noise cancelling). */
@@ -411,8 +443,9 @@ internal object StatusNotification {
         val gameBlocked: Boolean,
         val look: LookSpec,
         val first: String,
+        val second: String,
     ) {
-        val key: String get() = listOf(title, line, noise, game, gameBlocked, look.id).joinToString("|")
+        val key: String get() = listOf(title, line, noise, game, gameBlocked, look.id, first, second).joinToString("|")
     }
 
     /** What a notification for [device] in [state] would show, as the key [StatusService] compares. */
@@ -433,20 +466,27 @@ internal object StatusNotification {
         val second = device?.let { settings.button(it.address, 2) } ?: ToggleKeys.keyOf(Command.GAME_MODE)
         val switches = if (connected) ToggleKeys.offered(state, groups) { true }.toMap() else emptyMap()
         fun switchLabel(key: String): String? = switches[key]?.let { on -> getString(if (on) R.string.status_toggle_on else R.string.status_toggle_off, WidgetLabels.toggle(this, key)) }
+        fun profileLabel(action: String): String? = StatusSettings.profileOf(action)?.let { profile ->
+            getString(when (profile) {
+                UseProfile.GAME -> R.string.profile_game
+                UseProfile.MUSIC -> R.string.profile_music
+                UseProfile.STREET -> R.string.profile_street
+            })
+        }
         val noiseName = noiseName(state)?.takeIf { connected && state.supports(Command.ANC_MODE) }
         val noise = when (first) {
             StatusSettings.NOISE -> noiseName
             StatusSettings.NONE -> null
-            else -> switchLabel(first)
+            else -> profileLabel(first) ?: switchLabel(first)
         }
         // The second button is game mode by default, as it was: some models offer game mode only with LDAC off (ldac_excludes); turning it off stays possible.
         val game = when (second) {
             StatusSettings.NOISE -> noiseName
             StatusSettings.NONE -> null
-            else -> if (second == ToggleKeys.keyOf(Command.GAME_MODE)) state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) } else switchLabel(second)
+            else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) } else switchLabel(second)
         }
         val gameBlocked = second == ToggleKeys.keyOf(Command.GAME_MODE) && state.switch(Command.GAME_MODE) == false && connected && device != null && state.blockedByLdac(Command.GAME_MODE, modelOf(device, state))
-        return Shows(title, line, noise, game, gameBlocked, Looks.chosen(this), first)
+        return Shows(title, line, noise, game, gameBlocked, Looks.chosen(this), first, second)
     }
 
     fun build(context: Context, device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): Notification = with(context) {
@@ -526,7 +566,8 @@ internal object StatusNotification {
     private fun Context.batteryLine(state: EarbudState): String? {
         fun text(level: BatteryLevel?): String? {
             val l = level?.level ?: return null
-            return if (level.isPercent) "$l%" else "$l/${level.levels}"
+            val base = if (level.isPercent) "$l%" else "$l/${level.levels}"
+            return if (level.charging == true) "$base ${getString(R.string.battery_charging)}" else base
         }
         val left = text(state.battery(Command.BATTERY_LEFT))
         val case = text(state.battery(Command.BATTERY_CASE))

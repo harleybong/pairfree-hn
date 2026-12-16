@@ -8,12 +8,18 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import io.github.omegadestroyer.pairfree.bluetooth.AudioLinks
@@ -25,6 +31,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Bond
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.bluetooth.withoutLeTwins
 import io.github.omegadestroyer.pairfree.eq.EqOpener
 import io.github.omegadestroyer.pairfree.eq.PrefsTextStore
@@ -42,6 +49,9 @@ import io.github.omegadestroyer.pairfree.widget.WidgetToggles
 import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.offers
 import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -112,6 +122,22 @@ class Hub(private val app: Application) {
 
     /** Opens [equalizer] for the connected earbuds of any brand; the Sound tab and the home screen widget share it. */
     val eqOpener = EqOpener(connection, equalizer, scope)
+
+    /** A profile a notification button asked for, waiting for its screen and, where needed, its restart confirmation. */
+    data class PendingProfile(val address: String, val profile: UseProfile)
+
+    private val _pendingProfile = MutableStateFlow<PendingProfile?>(null)
+    val pendingProfile: StateFlow<PendingProfile?> = _pendingProfile.asStateFlow()
+
+    fun askProfile(address: String, profile: UseProfile) { _pendingProfile.value = PendingProfile(address, profile) }
+    fun clearPendingProfile() { _pendingProfile.value = null }
+
+    /** The device whose battery screen a low case alert asked to open, if any. */
+    private val _openBatteryFor = MutableStateFlow<String?>(null)
+    val openBatteryFor: StateFlow<String?> = _openBatteryFor.asStateFlow()
+
+    fun askBattery(address: String) { _openBatteryFor.value = address }
+    fun clearOpenBattery() { _openBatteryFor.value = null }
 
     private var screensVisible = false
     private var notificationHolds = false
@@ -287,6 +313,41 @@ class Hub(private val app: Application) {
     }
 
     init {
+        // The low case alert: it only follows readings of a channel already open, so it
+        // never holds the QCY channel in the background just to watch the closed case.
+        scope.launch {
+            connection.batteryAlerts.collect { alert ->
+                val channel = NotificationChannel(
+                    BATTERY_CHANNEL,
+                    app.getString(R.string.battery_alert_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply { description = app.getString(R.string.battery_alert_channel_description) }
+                app.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+                val open = PendingIntent.getActivity(
+                    app, alert.device.address.hashCode(),
+                    Intent(app, MainActivity::class.java)
+                        .putExtra(EXTRA_OPEN_BATTERY, alert.device.address)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                val notification = NotificationCompat.Builder(app, BATTERY_CHANNEL)
+                    .setSmallIcon(R.drawable.ic_status)
+                    .setContentTitle(app.getString(R.string.battery_alert_notification_title, alert.device.shownName, alert.percent))
+                    .setContentText(app.getString(R.string.battery_alert_notification_body))
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .setCategory(NotificationCompat.CATEGORY_STATUS)
+                    .build()
+                try {
+                    NotificationManagerCompat.from(app).notify(BATTERY_NOTIFICATION_ID, notification)
+                } catch (_: SecurityException) {
+                    // Notifications are off; the battery screen still shows the reading.
+                }
+            }
+        }
+    }
+
+    init {
         // The home screen widget follows the earbuds and their state, and remembers what connected earbuds show that the tables
         // do not give (docs/DESIGN.md, Widget).
         scope.launch {
@@ -317,6 +378,11 @@ class Hub(private val app: Application) {
 
     companion object {
         const val LOG_TAG = "PairFree"
+        const val EXTRA_OPEN_BATTERY = "io.github.omegadestroyer.pairfree.OPEN_BATTERY"
+        const val EXTRA_PENDING_PROFILE = "io.github.omegadestroyer.pairfree.PENDING_PROFILE"
+        const val EXTRA_PROFILE_ADDRESS = "io.github.omegadestroyer.pairfree.PROFILE_ADDRESS"
+        private const val BATTERY_CHANNEL = "battery"
+        private const val BATTERY_NOTIFICATION_ID = 2
         private const val GOOGLE_ASSISTANT = "com.google.android.googlequicksearchbox"
         private const val KEY_OWN_SESSIONS = "own_sessions"
 

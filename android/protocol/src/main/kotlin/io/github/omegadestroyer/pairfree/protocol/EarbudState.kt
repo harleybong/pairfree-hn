@@ -19,6 +19,8 @@ public data class EarbudState(
     val fitSound: Boolean = false,
     /** Shared noise modes a known model supports, or null to use the platform's default choices. */
     val noiseModeValues: List<Int>? = null,
+    /** Charging by battery command, only where the earbuds report it (QCY bit 7, Nothing bit 7). */
+    val batteryCharging: Map<Command, Boolean> = emptyMap(),
 ) {
     /** Applies one received frame. Frames that are not replies the app understands are ignored. */
     public fun update(frame: Frame): EarbudState {
@@ -57,8 +59,8 @@ public data class EarbudState(
 
     /** A battery as the earbuds report it: a percentage, or steps such as fifths. Null before it has answered. */
     public fun battery(command: Command): BatteryLevel? = when (val v = values[command]) {
-        is Value.Number -> BatteryLevel(v.value)
-        is Value.Steps -> BatteryLevel(v.value, v.steps)
+        is Value.Number -> BatteryLevel(v.value, charging = batteryCharging[command])
+        is Value.Steps -> BatteryLevel(v.value, v.steps, batteryCharging[command])
         else -> null
     }
 

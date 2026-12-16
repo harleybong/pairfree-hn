@@ -228,12 +228,13 @@ public class OneplusSession(public val model: OneplusModel?) : BandEq, FitTest {
     /** Device types 1, 2 and 3 are left, right and the case, as HeyMelody's screen showed them in the virtual run. */
     private fun battery(list: List<OneplusBattery>) {
         val values = mutableMapOf<Command, Value>()
-        for (b in list) when (b.type) {
-            1 -> values[Command.BATTERY_LEFT] = Value.Number(b.percent)
-            2 -> values[Command.BATTERY_RIGHT] = Value.Number(b.percent)
-            3 -> values[Command.BATTERY_CASE] = Value.Number(b.percent)
+        val charging = mutableMapOf<Command, Boolean>()
+        for (b in list) {
+            val command = when (b.type) { 1 -> Command.BATTERY_LEFT; 2 -> Command.BATTERY_RIGHT; 3 -> Command.BATTERY_CASE; else -> null } ?: continue
+            values[command] = Value.Number(b.percent)
+            charging[command] = b.charging
         }
-        state = state.copy(values = state.values + values)
+        state = state.copy(values = state.values + values, batteryCharging = state.batteryCharging + charging)
     }
 
     /** `status, 01, type, bitmap...`: the first set bit is the current mode's protocol index (HeyMelody's CurrentNoiseModeInfo). */

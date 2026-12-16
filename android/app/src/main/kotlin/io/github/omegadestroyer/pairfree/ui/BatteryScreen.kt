@@ -1,0 +1,398 @@
+package io.github.omegadestroyer.pairfree.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.omegadestroyer.pairfree.R
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryAlertSettings
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryHistoryStore
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
+import io.github.omegadestroyer.pairfree.bluetooth.BatterySample
+import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
+import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.protocol.Command
+import io.github.omegadestroyer.pairfree.protocol.EarbudState
+import io.github.omegadestroyer.pairfree.ui.theme.Look
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle as JavaTextStyle
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * The battery screen behind the battery card (the approved preview, section 3): the
+ * current reading with charging and last reading, the 24 hour and 7 day history graph
+ * with honest gaps, the case estimate and the low case alert. The history is the one
+ * this phone read; the desktop keeps its own.
+ */
+@Composable
+internal fun BatteryScreen(
+    device: Paired,
+    state: EarbudState,
+    connection: EarbudsConnection,
+    onClose: () -> Unit,
+) {
+    BackHandler(onBack = onClose)
+    val now = remember(state) { System.currentTimeMillis() / 1000 }
+    val store = remember(device.address) { connection.batteryHistory(device.address) }
+    val samples = remember(device.address, state) { store?.samples(now).orEmpty() }
+    var rangeDays by remember(device.address) { mutableStateOf(1) }
+    var picked by remember(device.address) { mutableStateOf<Pair<BatteryPart, BatterySample>?>(null) }
+    var alert by remember(device.address) { mutableStateOf(connection.batteryAlertSettings(device.address)) }
+    val context = LocalContext.current
+    val notifyPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    var askNotifyPermission by remember(device.address) { mutableStateOf(false) }
+
+    fun saveAlert(next: BatteryAlertSettings) {
+        alert = next
+        connection.setBatteryAlert(device.address, next)
+        if (
+            next.enabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifyPermission = true
+        }
+    }
+
+    if (askNotifyPermission) {
+        AppDialog(
+            stringResource(R.string.battery_alert_permission_title),
+            onDismiss = { askNotifyPermission = false },
+        ) {
+            Text(
+                stringResource(R.string.battery_alert_permission_body),
+                color = Look.colors.secondaryText,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppButton(
+                    stringResource(R.string.battery_alert_permission_not_now),
+                    { askNotifyPermission = false },
+                    Modifier.weight(1f),
+                )
+                AppButton(
+                    stringResource(R.string.battery_alert_permission_continue),
+                    {
+                        askNotifyPermission = false
+                        notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    Modifier.weight(1f),
+                    primary = true,
+                )
+            }
+        }
+    }
+
+    TabContent {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.battery), style = Look.type.title)
+                Label(device.shownName)
+            }
+            AppButton(stringResource(R.string.close), onClose)
+        }
+
+        Panel {
+            Label(stringResource(R.string.battery))
+            for (part in BatteryPart.entries) {
+                BatteryPartRow(part, state, store, now)
+            }
+        }
+
+        Panel {
+            Label(stringResource(R.string.battery_history_title))
+            Segmented(
+                listOf(1, 7),
+                rangeDays,
+                { stringResource(if (it == 1) R.string.battery_history_24h else R.string.battery_history_7d) },
+                {
+                    rangeDays = it
+                    picked = null
+                },
+                primary = false,
+            )
+            val shown = samples.filter { it.epochSeconds >= now - rangeDays * 86_400L }
+            if (shown.count { it.left != null || it.right != null || it.case != null } < 2) {
+                Text(stringResource(R.string.battery_history_empty_title), style = Look.type.heading)
+                Text(stringResource(R.string.battery_history_empty), style = Look.type.small, color = Look.colors.secondaryText)
+            } else {
+                BatteryGraph(shown, now, rangeDays) { part, sample -> picked = part to sample }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LegendDot(partColor(BatteryPart.LEFT), stringResource(R.string.left))
+                    LegendDot(partColor(BatteryPart.RIGHT), stringResource(R.string.right))
+                    LegendDot(partColor(BatteryPart.CASE), stringResource(R.string.case_label))
+                }
+                Text("0% · 25% · 50% · 75% · 100%", style = Look.type.small, color = Look.colors.secondaryText)
+                Text(axisLabel(now, rangeDays), style = Look.type.small, color = Look.colors.secondaryText)
+                picked?.let { (part, sample) ->
+                    val percent = sample.percent(part)
+                    if (percent != null) {
+                        Text(
+                            stringResource(
+                                R.string.battery_graph_point,
+                                stringResource(
+                                    when (part) {
+                                        BatteryPart.LEFT -> R.string.left
+                                        BatteryPart.RIGHT -> R.string.right
+                                        BatteryPart.CASE -> R.string.case_label
+                                    },
+                                ),
+                                stringResource(R.string.percent, percent),
+                            ),
+                            color = partColor(part),
+                        )
+                        Text(
+                            pointTimeText(sample.epochSeconds, now),
+                            style = Look.type.small,
+                            color = Look.colors.secondaryText,
+                        )
+                    }
+                }
+            }
+        }
+
+        Panel {
+            Label(stringResource(R.string.battery_estimate_title))
+            val estimate = remember(samples, now) { BatteryEstimates.estimate(samples, now) }
+            if (estimate.chargesRemaining == null && estimate.daysToEmpty == null) {
+                Text(stringResource(R.string.battery_estimate_none))
+                Text(stringResource(R.string.battery_estimate_none_note), style = Look.type.small, color = Look.colors.secondaryText)
+            } else {
+                estimate.chargesRemaining?.let {
+                    Text(stringResource(R.string.battery_estimate_charges, BatteryEstimates.rounded(it)))
+                }
+                estimate.daysToEmpty?.let {
+                    Text(stringResource(R.string.battery_estimate_days, BatteryEstimates.rounded(it)))
+                }
+                Text(stringResource(R.string.battery_estimate_honest), style = Look.type.small, color = Look.colors.secondaryText)
+            }
+        }
+
+        Panel {
+            Label(stringResource(R.string.battery_alert_title))
+            SwitchRow(
+                title = stringResource(R.string.battery_alert_switch),
+                on = alert.enabled,
+                onChange = { saveAlert(alert.copy(enabled = it)) },
+            )
+            Text(stringResource(R.string.battery_alert_note), style = Look.type.small, color = Look.colors.secondaryText)
+            if (alert.enabled) {
+                Label(stringResource(R.string.battery_alert_at))
+                Segmented(
+                    BatteryHistoryStore.THRESHOLDS,
+                    alert.threshold,
+                    { stringResource(R.string.percent, it) },
+                    { saveAlert(alert.copy(threshold = it)) },
+                    primary = false,
+                )
+            }
+            Text(stringResource(R.string.battery_alert_limit), style = Look.type.small, color = Look.colors.secondaryText)
+        }
+    }
+}
+
+@Composable
+private fun BatteryPartRow(part: BatteryPart, state: EarbudState, store: BatteryHistoryStore?, now: Long) {
+    val command = when (part) {
+        BatteryPart.LEFT -> Command.BATTERY_LEFT
+        BatteryPart.RIGHT -> Command.BATTERY_RIGHT
+        BatteryPart.CASE -> Command.BATTERY_CASE
+    }
+    val reading = state.battery(command)
+    val percent = reading?.percent
+    val last = store?.lastReading(part, now)
+    val shownPercent = percent ?: last?.percent(part)
+    val charging = if (percent != null) reading?.charging else last?.charging(part)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                stringResource(when (part) {
+                    BatteryPart.LEFT -> R.string.left
+                    BatteryPart.RIGHT -> R.string.right
+                    BatteryPart.CASE -> R.string.case_label
+                }),
+                Modifier.weight(1f),
+            )
+            if (charging == true) {
+                Text("⚡ " + stringResource(R.string.battery_charging), style = Look.type.small, color = Look.colors.accent)
+            }
+            Text(
+                shownPercent?.let { stringResource(R.string.percent, it) } ?: stringResource(R.string.battery_no_reading),
+                style = Look.type.heading,
+            )
+        }
+        LevelBar(shownPercent)
+        Text(lastReadingText(last?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
+    }
+}
+
+@Composable
+internal fun lastReadingText(epochSeconds: Long?, now: Long): String {
+    if (epochSeconds == null) return stringResource(R.string.battery_last_reading_none)
+    val resources = LocalResources.current
+    val age = (now - epochSeconds).coerceAtLeast(0)
+    val zone = ZoneId.systemDefault()
+    val date = Instant.ofEpochSecond(epochSeconds).atZone(zone).toLocalDate()
+    return when {
+        date == LocalDate.now(zone) -> {
+            val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.ofEpochSecond(epochSeconds).atZone(zone))
+            resources.getString(R.string.battery_last_reading_today, time)
+        }
+        age >= 3600 -> resources.getString(R.string.battery_last_reading_hours, (age / 3600).toInt())
+        else -> resources.getString(R.string.battery_last_reading_minutes, (age / 60).toInt().coerceAtLeast(1))
+    }
+}
+
+@Composable
+private fun partColor(part: BatteryPart): Color = when (part) {
+    BatteryPart.LEFT -> Look.colors.accent
+    BatteryPart.RIGHT -> Look.colors.label
+    BatteryPart.CASE -> Look.colors.secondaryText
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(10.dp).background(color, CircleShape))
+        Text(label, style = Look.type.small)
+    }
+}
+
+/**
+ * Three lines over the chosen range. A stretch with no reading stays empty: segments
+ * break where the gap passes two hours in the day view and twelve in the week view, so
+ * the graph never joins distant points as if the reading had been continuous.
+ */
+@Composable
+private fun BatteryGraph(
+    samples: List<BatterySample>,
+    now: Long,
+    rangeDays: Int,
+    onPick: (BatteryPart, BatterySample) -> Unit,
+) {
+    val colors = BatteryPart.entries.associateWith { partColor(it) }
+    val hairline = Look.colors.hairline
+    val description = stringResource(R.string.battery_history_title)
+    Canvas(
+        Modifier.fillMaxWidth().height(180.dp)
+            .semantics { contentDescription = description }
+            .pointerInput(samples, now, rangeDays) {
+                detectTapGestures { tap ->
+                    val start = now - rangeDays * 86_400L
+                    val span = (rangeDays * 86_400L).toFloat()
+                    var best: Pair<BatteryPart, BatterySample>? = null
+                    var bestDistance = Float.MAX_VALUE
+                    for (part in BatteryPart.entries) {
+                        for (sample in samples) {
+                            val percent = sample.percent(part) ?: continue
+                            val x = (sample.epochSeconds - start) / span * size.width
+                            val y = size.height * (1f - percent / 100f)
+                            val distance = abs(tap.x - x) + abs(tap.y - y)
+                            if (distance < bestDistance) {
+                                bestDistance = distance
+                                best = part to sample
+                            }
+                        }
+                    }
+                    best?.let { onPick(it.first, it.second) }
+                }
+            },
+    ) {
+        val start = now - rangeDays * 86_400L
+        val span = (rangeDays * 86_400L).toFloat()
+        for (grid in 0..4) {
+            val y = size.height * grid / 4f
+            drawLine(hairline, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        }
+        val maxGap = if (rangeDays == 1) 2L * 3600 else 12L * 3600
+        for (part in BatteryPart.entries) {
+            val points = samples.mapNotNull { sample ->
+                sample.percent(part)?.let { sample.epochSeconds to it }
+            }
+            for ((a, b) in points.zipWithNext()) {
+                if (b.first - a.first > maxGap) continue
+                fun at(point: Pair<Long, Int>) = Offset(
+                    x = (point.first - start) / span * size.width,
+                    y = size.height * (1f - point.second / 100f),
+                )
+                drawLine(colors.getValue(part), at(a), at(b), strokeWidth = 3f, cap = StrokeCap.Round)
+            }
+            for (point in points) {
+                drawCircle(
+                    colors.getValue(part),
+                    radius = 3f,
+                    center = Offset(
+                        x = (point.first - start) / span * size.width,
+                        y = size.height * (1f - point.second / 100f),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun pointTimeText(epochSeconds: Long, now: Long): String {
+    val resources = LocalResources.current
+    val zone = ZoneId.systemDefault()
+    val date = Instant.ofEpochSecond(epochSeconds).atZone(zone).toLocalDate()
+    return if (date == LocalDate.now(zone)) {
+        val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+            .format(Instant.ofEpochSecond(epochSeconds).atZone(zone))
+        resources.getString(R.string.battery_graph_point_today, time)
+    } else {
+        lastReadingText(epochSeconds, now)
+    }
+}
+
+private fun axisLabel(now: Long, rangeDays: Int): String {
+    val zone = ZoneId.systemDefault()
+    val start = Instant.ofEpochSecond(now - rangeDays * 86_400L).atZone(zone)
+    val end = Instant.ofEpochSecond(now).atZone(zone)
+    return if (rangeDays == 1) {
+        val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+        time.format(start) + " · " + time.format(end)
+    } else {
+        val locale = Locale.getDefault()
+        start.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, locale) + " · " +
+            end.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, locale)
+    }
+}

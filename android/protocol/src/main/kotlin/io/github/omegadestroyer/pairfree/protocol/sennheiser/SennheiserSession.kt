@@ -349,7 +349,16 @@ public class SennheiserSession(public val model: SennheiserModel?, private val b
                 put(Command.FIRMWARE_VERSION, Value.Text("${model?.name ?: "Sennheiser"}_$firmware"))
             }
         }
-        current = current.copy(values = next)
+        val chargingBytes = charging
+        val charging = buildMap {
+            chargingBytes.getOrNull(0)?.let { put(Command.BATTERY_LEFT, it == 1) }
+            chargingBytes.getOrNull(1)?.let { put(Command.BATTERY_RIGHT, it == 1) }
+        }
+        val known = setOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT)
+        current = current.copy(
+            values = next,
+            batteryCharging = current.batteryCharging - known + charging,
+        )
     }
 
     /** The model number string the product reports (`Versions_GetModelId`), for the device report. */

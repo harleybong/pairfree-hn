@@ -174,7 +174,22 @@ public class SamsungSession(
             if (model.supports("case_battery", s.revision)) put(Command.BATTERY_CASE, Value.Number(s.int("battery_case")?.takeIf { it in 0..100 }))
             if (supports(s, "noise_control")) put(Command.ANC_MODE, Value.Number(s.int("noise_control_mode")?.let(::ancNumberOf)))
         }
-        state = state.copy(values = state.values + values)
+        val charging = buildMap {
+            if (model.form == Form.HEADPHONES) {
+                (s.flag("is_left_charging") ?: s.flag("is_right_charging"))?.let { put(Command.BATTERY_LEFT, it) }
+            } else {
+                s.flag("is_left_charging")?.let { put(Command.BATTERY_LEFT, it) }
+                s.flag("is_right_charging")?.let { put(Command.BATTERY_RIGHT, it) }
+            }
+            if (model.supports("case_battery", s.revision)) {
+                s.flag("is_case_charging")?.let { put(Command.BATTERY_CASE, it) }
+            }
+        }
+        val known = setOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE)
+        state = state.copy(
+            values = state.values + values,
+            batteryCharging = state.batteryCharging - known + charging,
+        )
     }
 
     /** An earbud's battery in percent; unknown while it is not connected. */

@@ -509,7 +509,15 @@ public class SonySession(tableSet: Int, public val model: SonyModel? = null) : S
             2, 10 -> mapOf(Command.BATTERY_CASE to level(2, dual = false))
             else -> return
         }
-        state = state.copy(values = state.values + values.mapValues { Value.Number(it.value) })
+        val charging = when (type) {
+            0, 8 -> mapOf(Command.BATTERY_LEFT to (p.u8(3) == 1))
+            1, 9 -> mapOf(Command.BATTERY_LEFT to (p.u8(3) == 1), Command.BATTERY_RIGHT to (p.u8(5) == 1))
+            else -> mapOf(Command.BATTERY_CASE to (p.u8(3) == 1))
+        }
+        state = state.copy(
+            values = state.values + values.mapValues { Value.Number(it.value) },
+            batteryCharging = state.batteryCharging + charging,
+        )
     }
 
     /** Puts the noise mode and the firmware where the shared screens read them. */

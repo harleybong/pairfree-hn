@@ -72,6 +72,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
 
     val connection: EarbudsConnection = hub.connection
 
+    /** A profile a notification button asked for, and the battery screen a low case alert asked for. */
+    val pendingProfile = hub.pendingProfile
+    val openBatteryFor = hub.openBatteryFor
+    fun clearPendingProfile() = hub.clearPendingProfile()
+    fun clearOpenBattery() = hub.clearOpenBattery()
+
     /** EQ profiles and the current EQ, kept on the phone; changes go out over [connection]. */
     val equalizer: Equalizer = hub.equalizer
 

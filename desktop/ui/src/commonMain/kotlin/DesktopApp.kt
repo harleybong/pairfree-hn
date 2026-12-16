@@ -1,5 +1,7 @@
 package io.github.omegadestroyer.pairfree.ui
 
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryAlert
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
@@ -524,8 +526,17 @@ class DesktopApp(
     }
 
     private fun batteryLine(state: EarbudState): String? {
-        fun part(prefix: String, v: Int?) = v?.let { "$prefix ${strings.text("percent", it)}" }
-        return listOfNotNull(part("L", state.batteryLeft), part("R", state.batteryRight), part("C", state.batteryCase)).takeIf { it.isNotEmpty() }?.joinToString("  ")
+        fun part(prefix: String, command: Command): String? {
+            val reading = state.battery(command) ?: return null
+            val percent = reading.percent ?: return null
+            val charging = if (reading.charging == true) " ⚡" else ""
+            return "$prefix ${strings.text("percent", percent)}$charging"
+        }
+        return listOfNotNull(
+            part("L", Command.BATTERY_LEFT),
+            part("R", Command.BATTERY_RIGHT),
+            part("C", Command.BATTERY_CASE),
+        ).takeIf { it.isNotEmpty() }?.joinToString("  ")
     }
 
     private fun content(theme: Theme, wide: Boolean): Widget {
@@ -573,7 +584,15 @@ class DesktopApp(
         if (status !is LinkStatus.Connected && status !is LinkStatus.Reconnecting) return Label(s.text("connecting"), theme.heading)
         page?.let { return it.build(state) }
         return when (tab) {
-            Tab.HOME -> HomeScreen(::act, current, state, status is LinkStatus.Connected, s, theme).build(
+            Tab.HOME -> HomeScreen(
+                ::act, current, state, status is LinkStatus.Connected, s, theme,
+                lastReading = run {
+                    val now = kotlin.time.Clock.System.now().epochSeconds
+                    val last = connection.batteryHistory(current.address)?.lastReading(BatteryPart.CASE, now)
+                    lastReadingText(s, last?.epochSeconds, now, connection.localTime())
+                },
+                onBattery = { openBattery(current, theme) },
+            ).build(
                 wide,
                 rows(SettingTab.HOME, theme),
                 top = listOf(
@@ -667,6 +686,32 @@ class DesktopApp(
                 invalidate()
             }
         }
+    }
+
+    /** The battery page for [d]: this computer's own history, estimate and low case alert. */
+    private fun openBattery(d: Paired, theme: Theme) {
+        openPage(
+            BatteryPage(
+                device = d,
+                connection = connection,
+                s = strings,
+                theme = theme,
+                changed = { invalidate() },
+                onClose = { closePage() },
+            ),
+        )
+    }
+
+    /**
+     * A low case reading this computer received: the tray balloon on Windows, the tray
+     * notice where the system has one. It never opens or holds a channel by itself.
+     */
+    fun batteryAlert(alert: BatteryAlert) {
+        host.notifyTray(
+            strings.text("battery_alert_notification_title", alert.device.shownName, alert.percent),
+            strings.text("battery_alert_notification_body"),
+        )
+        invalidate()
     }
 
     /** The edit page for [d]'s profiles, opened with the values kept for it and the rows it has now. */

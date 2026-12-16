@@ -86,17 +86,23 @@ public class AppleSession {
         if (d.isEmpty()) return
         batteryData = d.copyOf()
         val values = mutableMapOf<Command, Value>()
+        val charging = mutableMapOf<Command, Boolean>()
         for (i in 0 until d.u8(0)) {
             val at = 1 + i * BATTERY_RECORD
             if (at + BATTERY_RECORD - 1 >= d.size) break
             val level = d.u8(at + 2).takeIf { it <= 100 && d.u8(at + 3) != DISCONNECTED }
-            when (d.u8(at)) {
-                SINGLE, LEFT -> values[Command.BATTERY_LEFT] = Value.Number(level)
-                RIGHT -> values[Command.BATTERY_RIGHT] = Value.Number(level)
-                CASE -> values[Command.BATTERY_CASE] = Value.Number(level)
+            val command = when (d.u8(at)) {
+                SINGLE, LEFT -> Command.BATTERY_LEFT
+                RIGHT -> Command.BATTERY_RIGHT
+                CASE -> Command.BATTERY_CASE
+                else -> null
+            }
+            if (command != null) {
+                values[command] = Value.Number(level)
+                if (d.u8(at + 3) != DISCONNECTED) charging[command] = d.u8(at + 3) == 1
             }
         }
-        state = state.copy(values = state.values + values)
+        state = state.copy(values = state.values + values, batteryCharging = state.batteryCharging + charging)
     }
 
     /**

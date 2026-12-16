@@ -475,7 +475,10 @@ public class JblSession(initial: JblModel) {
 
     /** A protocol 4 battery: bit 7 charging, bits 0 to 6 the level. */
     private fun p4Battery(command: Command, v: ByteArray) {
-        state = state.copy(values = state.values + (command to Value.Number(level(v.u8(0) and LEVEL_BITS))))
+        state = state.copy(
+            values = state.values + (command to Value.Number(level(v.u8(0) and LEVEL_BITS))),
+            batteryCharging = state.batteryCharging + (command to (v.u8(0) and CHARGING_BIT != 0)),
+        )
     }
 
     private fun deviceInfo(p: ByteArray) {
@@ -570,7 +573,16 @@ public class JblSession(initial: JblModel) {
                 Command.BATTERY_CASE to Value.Number(level(p.u8(BATTERY_CASE))),
             )
         }
-        state = state.copy(values = state.values + values)
+        val charging = if (model.form == Form.HEADPHONES) {
+            mapOf(Command.BATTERY_LEFT to (p.u8(if (primary != null) 2 else 1) != 0))
+        } else {
+            mapOf(
+                Command.BATTERY_LEFT to (p.u8(1) != 0),
+                Command.BATTERY_RIGHT to (p.u8(2) != 0),
+                Command.BATTERY_CASE to (p.u8(5) != 0),
+            )
+        }
+        state = state.copy(values = state.values + values, batteryCharging = state.batteryCharging + charging)
     }
 
     /** Command 91's answer: the sub-command, then pairs of mode and value; the mode with a value is on. */
@@ -611,7 +623,10 @@ public class JblSession(initial: JblModel) {
     /** A battery feature: whether it is charging, then its level. */
     private fun unitBattery(command: Command, v: ByteArray) {
         if (v.size < 2) return
-        state = state.copy(values = state.values + (command to Value.Number(level(v.u8(1)))))
+        state = state.copy(
+            values = state.values + (command to Value.Number(level(v.u8(1)))),
+            batteryCharging = state.batteryCharging + (command to (v.u8(0) != 0)),
+        )
     }
 
     /** The firmware from its bytes; every byte FF means the earbuds have none to give for the moment (a Tour Pro 3 after a change, issue #1), so the last version stays. */
@@ -1658,6 +1673,7 @@ public class JblSession(initial: JblModel) {
         // Protocol 4: a size-1 feature's status in bit 7, level in bits 0 to 6; a size-2 feature's status in bit 15.
         const val STATUS_BIT = 0x80
         const val LEVEL_BITS = 0x7F
+        const val CHARGING_BIT = 0x80
         const val P4_STATUS16 = 0x8000
         const val P4_LEVEL16 = 0x7FFF
         const val SECONDS_PER_MINUTE = 60

@@ -18,9 +18,10 @@ public data class FirmwareVersion(val text: String) {
 /**
  * A battery reading: [level] of [levels], or a null level while it is unknown (an earbud away).
  * Most earbuds report a percentage ([PERCENT] levels); some report a few steps, such as fifths,
- * and the screens show those as bars, one per step, as the brand's own app does.
+ * and the screens show those as bars, one per step, as the brand's own app does. [charging]
+ * is null where the earbuds do not report it, so no screen invents a charging state.
  */
-public data class BatteryLevel(val level: Int?, val levels: Int = PERCENT) {
+public data class BatteryLevel(val level: Int?, val levels: Int = PERCENT, val charging: Boolean? = null) {
     public val isPercent: Boolean get() = levels == PERCENT
 
     /** The level as a percentage, for anything that needs one. */

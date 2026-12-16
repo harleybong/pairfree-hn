@@ -21,6 +21,7 @@ import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.Model
 import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
@@ -85,7 +86,9 @@ class StatusSettings(private val prefs: SharedPreferences) {
 
     /**
      * What the notification's button [n] (1 the one on the collapsed notification too, 2 the one shown expanded) does for the earbuds at [address] (issue 72):
-     * [NOISE] steps through the noise modes the model has, [NONE] hides the button, else a switch's key ([ToggleKeys]). By default the first steps the noise mode, the second turns game mode on or off.
+     * [NOISE] steps through the noise modes the model has, [NONE] hides the button, a profile
+     * action ([profileOf]) applies that use profile, else a switch's key ([ToggleKeys]). By
+     * default the first steps the noise mode, the second turns game mode on or off.
      */
     fun button(address: String, n: Int): String =
         prefs.getString(KEY_BUTTON + n + "_" + address, null) ?: if (n == 1) NOISE else ToggleKeys.keyOf(Command.GAME_MODE)
@@ -100,6 +103,23 @@ class StatusSettings(private val prefs: SharedPreferences) {
     companion object {
         const val NOISE = "noise"
         const val NONE = "none"
+        const val PROFILE_GAME = "profile_game"
+        const val PROFILE_MUSIC = "profile_music"
+        const val PROFILE_STREET = "profile_street"
+
+        /** The use profile a button action applies, or null for the other actions. */
+        fun profileOf(action: String): UseProfile? = when (action) {
+            PROFILE_GAME -> UseProfile.GAME
+            PROFILE_MUSIC -> UseProfile.MUSIC
+            PROFILE_STREET -> UseProfile.STREET
+            else -> null
+        }
+
+        fun actionOf(profile: UseProfile): String = when (profile) {
+            UseProfile.GAME -> PROFILE_GAME
+            UseProfile.MUSIC -> PROFILE_MUSIC
+            UseProfile.STREET -> PROFILE_STREET
+        }
         const val KEY_BUTTON = "status_button_"
         private const val KEY_CHOICE = "status_choice_"
         private const val KEY_FAST_PAIR = "fast_pair_"

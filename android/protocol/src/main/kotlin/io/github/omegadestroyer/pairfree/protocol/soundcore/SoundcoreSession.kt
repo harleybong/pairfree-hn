@@ -131,7 +131,20 @@ public class SoundcoreSession(public val model: String) : FitTest {
                     s.flag("ldac")?.let { put(Command.LDAC, Value.Switch(it)) }
                     s.flag("dual_connections_enabled")?.let { put(Command.MULTIPOINT, Value.Switch(it)) }
                 }
-                state = state.copy(values = state.values + values)
+                val charging = buildMap {
+                    if (l.has("single_battery_charging_first")) {
+                        s.byte("single_battery_charging_first")?.let {
+                            put(Command.BATTERY_LEFT, it != 0)
+                        }
+                    }
+                }
+                val updated = values.keys.intersect(
+                    setOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE),
+                )
+                state = state.copy(
+                    values = state.values + values,
+                    batteryCharging = state.batteryCharging - updated + charging,
+                )
             }
             // Whether the earbuds are beeping (left, right, case), also when the Soundcore app or a touch stopped them.
             SoundcoreCommand.DEVICE_INFO -> if (beeps && body.size >= 2) {
@@ -147,13 +160,15 @@ public class SoundcoreSession(public val model: String) : FitTest {
                 val scale = l.battery ?: return false
                 val dual = !l.singleBattery && (l.has("dual_battery") || l.has("dual_battery_level"))
                 if (body.size < (if (dual) 2 else 1)) return false
+                val batteryValues = buildMap {
+                    put(Command.BATTERY_LEFT, steps(scale.reading(body.u8(0))))
+                    if (dual) put(Command.BATTERY_RIGHT, steps(scale.reading(body.u8(1))))
+                    val case = l.case
+                    if (model == A3936 && case != null && body.size >= 3) put(Command.BATTERY_CASE, steps(case.reading(body.u8(2))))
+                }
                 state = state.copy(
-                    values = state.values + buildMap {
-                        put(Command.BATTERY_LEFT, steps(scale.reading(body.u8(0))))
-                        if (dual) put(Command.BATTERY_RIGHT, steps(scale.reading(body.u8(1))))
-                        val case = l.case
-                        if (model == A3936 && case != null && body.size >= 3) put(Command.BATTERY_CASE, steps(case.reading(body.u8(2))))
-                    },
+                    values = state.values + batteryValues,
+                    batteryCharging = state.batteryCharging - batteryValues.keys,
                 )
             }
             // The earbuds' notice holds the state's block, or more bytes after it (the Liberty 4 Pro's has a fifth).

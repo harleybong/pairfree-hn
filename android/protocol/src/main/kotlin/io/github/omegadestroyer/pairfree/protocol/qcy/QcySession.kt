@@ -53,10 +53,10 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
     private var maxEq: Int? = null                      // item 44: the most bands the earbuds take (QCY's app trims a longer EQ to it)
 
     init {
-        advert?.let { battery(byteArrayOf(raw(it.left), raw(it.right), raw(it.case))) }
+        advert?.let { battery(byteArrayOf(raw(it.left, it.leftCharging), raw(it.right, it.rightCharging), raw(it.case, it.caseCharging))) }
     }
 
-    private fun raw(level: Int?): Byte = (level ?: 0).toByte()
+    private fun raw(level: Int?, charging: Boolean): Byte = ((level ?: 0) or if (charging && level != null) 0x80 else 0).toByte()
 
     /** What is read on opening the channel: the version, battery and settings, then each item the model has. */
     override fun start(): List<ByteArray> = buildList {
@@ -299,12 +299,18 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
     private fun battery(v: ByteArray) {
         if (v.size < 3) return
         fun level(i: Int) = (v[i].toInt() and 0x7F).takeIf { it in 1..100 }
-        val values = if (form == Form.EARBUDS) {
-            mapOf(Command.BATTERY_LEFT to Value.Number(level(0)), Command.BATTERY_RIGHT to Value.Number(level(1)), Command.BATTERY_CASE to Value.Number(level(2)))
+        fun charging(i: Int) = v[i].toInt() and 0x80 != 0
+        val values: Map<Command, Value>
+        val chargingBy: Map<Command, Boolean>
+        if (form == Form.EARBUDS) {
+            values = mapOf(Command.BATTERY_LEFT to Value.Number(level(0)), Command.BATTERY_RIGHT to Value.Number(level(1)), Command.BATTERY_CASE to Value.Number(level(2)))
+            chargingBy = mapOf(Command.BATTERY_LEFT to charging(0), Command.BATTERY_RIGHT to charging(1), Command.BATTERY_CASE to charging(2))
         } else {
-            mapOf(Command.BATTERY_LEFT to Value.Number(level(0) ?: level(1)))
+            val side = if (level(0) != null) 0 else 1
+            values = mapOf(Command.BATTERY_LEFT to Value.Number(level(side)))
+            chargingBy = mapOf(Command.BATTERY_LEFT to charging(side))
         }
-        state = state.copy(values = state.values + values)
+        state = state.copy(values = state.values + values, batteryCharging = state.batteryCharging + chargingBy)
     }
 
     /** The version: ASCII on some models, else three bytes (or six, left then right). */
