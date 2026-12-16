@@ -11,8 +11,12 @@ import kotlin.test.assertTrue
 
 class BatteryHistoryTest {
     private class MapStore(val map: MutableMap<String, String> = mutableMapOf()) : TextStore {
+        val puts = mutableMapOf<String, Int>()
         override fun get(key: String): String? = map[key]
-        override fun put(key: String, value: String) { map[key] = value }
+        override fun put(key: String, value: String) {
+            puts[key] = (puts[key] ?: 0) + 1
+            map[key] = value
+        }
     }
 
     private fun state(left: Int?, right: Int?, case: Int?, caseCharging: Boolean? = null): EarbudState {
@@ -55,6 +59,40 @@ class BatteryHistoryTest {
         store.saveSettings(BatteryAlertSettings(enabled = false, threshold = 30))
         assertNull(store.record(state(70, 70, 90), t0 + 21600))
         assertNull(store.record(state(70, 70, 20), t0 + 25200))
+    }
+
+    @Test fun alertStateIsOnlyWrittenWhenItsFieldsChange() {
+        val backing = MapStore()
+        val store = BatteryHistoryStore(backing, "AA")
+        val alertKey = "battery_alert_AA"
+        val t0 = 3_000_000L
+
+        // The preview default needs no write at all: off, with a 20 percent limit.
+        assertEquals(BatteryAlertSettings(enabled = false, threshold = 20), store.settings())
+        assertNull(store.record(state(70, 70, 10), t0))
+        assertEquals(0, backing.puts[alertKey] ?: 0)
+
+        store.saveSettings(BatteryAlertSettings(enabled = true, threshold = 20))
+        assertEquals(1, backing.puts[alertKey])
+        store.saveSettings(BatteryAlertSettings(enabled = true, threshold = 20))
+        assertEquals(1, backing.puts[alertKey])
+
+        // Above the limit while already armed, then the same low reading again:
+        // neither changes alerted or armed, so neither writes the alert fields.
+        assertNull(store.record(state(70, 70, 25), t0 + 3600))
+        assertEquals(20, store.record(state(70, 70, 20), t0 + 7200))
+        assertEquals(2, backing.puts[alertKey])
+        assertNull(store.record(state(70, 70, 20), t0 + 10800))
+        assertNull(store.record(state(70, 70, 15), t0 + 14400))
+        assertEquals(2, backing.puts[alertKey])
+
+        // A much lower reading fires again, and rising above the limit rearms.
+        assertEquals(10, store.record(state(70, 70, 10), t0 + 18000))
+        assertEquals(3, backing.puts[alertKey])
+        assertNull(store.record(state(70, 70, 80), t0 + 21600))
+        assertEquals(4, backing.puts[alertKey])
+        assertNull(store.record(state(70, 70, 80), t0 + 25200))
+        assertEquals(4, backing.puts[alertKey])
     }
 
     @Test fun estimateNeedsObservedDrainAndCharges() {

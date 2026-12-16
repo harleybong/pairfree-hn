@@ -379,6 +379,8 @@ class Hub(private val app: Application) {
     companion object {
         const val LOG_TAG = "PairFree"
         const val EXTRA_OPEN_BATTERY = "io.github.omegadestroyer.pairfree.OPEN_BATTERY"
+        /** The distinct action of a notification profile button that opens the app for its restart confirmation. */
+        const val ACTION_PENDING_PROFILE = "io.github.omegadestroyer.pairfree.action.PENDING_PROFILE"
         const val EXTRA_PENDING_PROFILE = "io.github.omegadestroyer.pairfree.PENDING_PROFILE"
         const val EXTRA_PROFILE_ADDRESS = "io.github.omegadestroyer.pairfree.PROFILE_ADDRESS"
         private const val BATTERY_CHANNEL = "battery"

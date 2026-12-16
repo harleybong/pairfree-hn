@@ -43,10 +43,16 @@ class MainActivity : ComponentActivity() {
      */
     private fun shared(intent: Intent?) {
         intent?.getStringExtra(Hub.EXTRA_OPEN_BATTERY)?.let { hub.askBattery(it) }
-        val profile = intent?.getStringExtra(Hub.EXTRA_PENDING_PROFILE)
-            ?.let { name -> UseProfile.entries.firstOrNull { it.name == name } }
-        val address = intent?.getStringExtra(Hub.EXTRA_PROFILE_ADDRESS)
-        if (profile != null && address != null) hub.askProfile(address, profile)
+        // Only the profile button's own activity action carries a pending profile.
+        // The extras alone prove nothing: PendingIntent identity ignores them, so
+        // an ordinary open must never be mistaken for that tap. The screen redoes
+        // the restart guard from the live state before anything is applied.
+        if (intent?.action == Hub.ACTION_PENDING_PROFILE) {
+            val profile = intent.getStringExtra(Hub.EXTRA_PENDING_PROFILE)
+                ?.let { name -> UseProfile.entries.firstOrNull { it.name == name } }
+            val address = intent.getStringExtra(Hub.EXTRA_PROFILE_ADDRESS)
+            if (profile != null && address != null) hub.askProfile(address, profile)
+        }
         val files = when (intent?.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()

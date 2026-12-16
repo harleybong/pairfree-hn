@@ -65,11 +65,13 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
     }
 
     fun saveSettings(settings: BatteryAlertSettings) {
-        val old = fields(store.get(settingsKey))
         val threshold = settings.threshold.takeIf { it in THRESHOLDS } ?: 20
+        val next = BatteryAlertSettings(settings.enabled, threshold)
+        if (next == settings()) return
+        val old = fields(store.get(settingsKey))
         store.put(
             settingsKey,
-            "enabled=${if (settings.enabled) 1 else 0};threshold=$threshold" +
+            "enabled=${if (next.enabled) 1 else 0};threshold=$threshold" +
                 ";alerted=${old["alerted"] ?: "-"};armed=${old["armed"] ?: "1"}",
         )
     }
@@ -106,8 +108,10 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
         if (case == null) return null
         val settings = settings()
         val fields = fields(store.get(settingsKey)).toMutableMap()
-        var alerted = fields["alerted"]?.toIntOrNull()
-        var armed = fields["armed"] != "0"
+        val oldAlerted = fields["alerted"]?.toIntOrNull()
+        val oldArmed = fields["armed"] != "0"
+        var alerted = oldAlerted
+        var armed = oldArmed
         var fire: Int? = null
         if (case > settings.threshold) {
             armed = true
@@ -117,11 +121,16 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
             armed = false
             alerted = case
         }
-        fields["enabled"] = if (settings.enabled) "1" else "0"
-        fields["threshold"] = settings.threshold.toString()
-        fields["alerted"] = alerted?.toString() ?: "-"
-        fields["armed"] = if (armed) "1" else "0"
-        store.put(settingsKey, fields.entries.joinToString(";") { "${it.key}=${it.value}" })
+        // Readings arrive far more often than the alert state changes. Writing the
+        // same fields back on every one only churns the settings text on both
+        // Android and desktop, which share this store, so write on a real change.
+        if (alerted != oldAlerted || armed != oldArmed) {
+            fields["enabled"] = if (settings.enabled) "1" else "0"
+            fields["threshold"] = settings.threshold.toString()
+            fields["alerted"] = alerted?.toString() ?: "-"
+            fields["armed"] = if (armed) "1" else "0"
+            store.put(settingsKey, fields.entries.joinToString(";") { "${it.key}=${it.value}" })
+        }
         return fire
     }
 

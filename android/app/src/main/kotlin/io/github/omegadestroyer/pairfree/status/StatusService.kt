@@ -259,16 +259,26 @@ class StatusService : Service() {
     }
 
     /**
-     * A profile from a notification button. With the channel open and no restart in the
-     * way it applies at once. A profile that would restart the earbuds opens PairFree on
-     * the confirmation the screens show, and so does a tap with no channel open, which is
-     * the QCY case in the background: PairFree does not hold that channel just for this,
-     * so the screen asks for the tap there instead of opening it briefly and racing the
-     * computer for the advert.
+     * A profile from a notification button, with the restart guard redone at the tap
+     * from the live state: the notification was built from an older reading, and a
+     * switch changed since then can turn a direct apply into a restart. With the
+     * channel open to these earbuds and no restart in the way it applies at once.
+     *
+     * A profile that would restart the earbuds, and a tap with no channel open (the
+     * QCY case in the background, where PairFree does not hold that channel just for
+     * this), normally never reaches here: the button itself is an activity
+     * PendingIntent with its own action and extras, so Android opens PairFree on the
+     * confirmation without a service trampoline in between. This path is only the
+     * race where the state changed after the notification was built. It does not
+     * start an activity from the service; it keeps the request pending for the
+     * screen, which redoes the guard again, and rebuilds the notification so the
+     * next tap is the activity button.
      */
+    @SuppressLint("MissingPermission") // canNotify checks the notification permission
     private fun runProfile(profile: UseProfile, earbuds: Paired) {
         val connection = hub.connection
-        if (connection.status.value is LinkStatus.Connected) {
+        val status = connection.status.value
+        if (status is LinkStatus.Connected && status.device.address == earbuds.address) {
             val settings = connection.profileStore(earbuds.address)?.load(profile) ?: Profiles.defaults(profile)
             if (!Profiles.needsRestart(settings, connection.state.value, connection.settings.value)) {
                 connection.applyProfile(profile)
@@ -276,12 +286,13 @@ class StatusService : Service() {
             }
         }
         hub.askProfile(earbuds.address, profile)
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(Hub.EXTRA_PENDING_PROFILE, profile.name)
-                .putExtra(Hub.EXTRA_PROFILE_ADDRESS, earbuds.address)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
+        if (canNotify(this)) {
+            val notification = StatusNotification.build(
+                this, earbuds, connection.state.value, connection.status.value, connection.settings.value,
+            )
+            shown = key(notification)
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+        }
     }
 
     /** Off, cancelling, transparency, and round again, in the order the Home tab shows them; only the modes the model has (issue 66: the Dime Evo has no noise cancelling). */
@@ -444,8 +455,18 @@ internal object StatusNotification {
         val look: LookSpec,
         val first: String,
         val second: String,
+        /** Whether each button is a profile that must open the app instead of applying from the service. */
+        val firstOpensProfile: Boolean,
+        val secondOpensProfile: Boolean,
+        val address: String?,
     ) {
-        val key: String get() = listOf(title, line, noise, game, gameBlocked, look.id, first, second).joinToString("|")
+        // The button kind and the address are part of what shows: a state change
+        // that turns a direct profile apply into a restart, or another pair of
+        // earbuds with the same name, must rebuild the PendingIntents too.
+        val key: String get() = listOf(
+            title, line, noise, game, gameBlocked, look.id, first, second,
+            firstOpensProfile, secondOpensProfile, address,
+        ).joinToString("|")
     }
 
     /** What a notification for [device] in [state] would show, as the key [StatusService] compares. */
@@ -486,14 +507,37 @@ internal object StatusNotification {
             else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) } else switchLabel(second)
         }
         val gameBlocked = second == ToggleKeys.keyOf(Command.GAME_MODE) && state.switch(Command.GAME_MODE) == false && connected && device != null && state.blockedByLdac(Command.GAME_MODE, modelOf(device, state))
-        return Shows(title, line, noise, game, gameBlocked, Looks.chosen(this), first, second)
+        // A profile button opens the app when applying it would restart the
+        // earbuds, and when no channel is open to these earbuds at all. Only a
+        // profile that applies with no restart goes through the service.
+        fun opensProfile(action: String): Boolean {
+            val profile = StatusSettings.profileOf(action) ?: return false
+            val earbuds = device ?: return false
+            val channelOpen = status is LinkStatus.Connected && status.device.address == earbuds.address
+            if (!channelOpen) return true
+            val profileSettings = hub.connection.profileStore(earbuds.address)?.load(profile)
+                ?: Profiles.defaults(profile)
+            return Profiles.needsRestart(profileSettings, state, groups)
+        }
+        return Shows(
+            title, line, noise, game, gameBlocked, Looks.chosen(this), first, second,
+            opensProfile(first), opensProfile(second), device?.address,
+        )
     }
 
     fun build(context: Context, device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): Notification = with(context) {
         val shows = shows(device, state, status, groups)
         val (title, line, noise, game, gameBlocked, look, first) = shows
-        val nextNoise = action(context, StatusService.ACTION_NEXT_NOISE)
-        val toggleGame = action(context, StatusService.ACTION_GAME_MODE)
+        val nextNoise = if (shows.firstOpensProfile && device != null) {
+            profileActivity(context, device, StatusSettings.profileOf(first)!!, 1)
+        } else {
+            action(context, StatusService.ACTION_NEXT_NOISE)
+        }
+        val toggleGame = if (shows.secondOpensProfile && device != null) {
+            profileActivity(context, device, StatusSettings.profileOf(shows.second)!!, 2)
+        } else {
+            action(context, StatusService.ACTION_GAME_MODE)
+        }
 
         val small = RemoteViews(packageName, R.layout.status_notification).apply {
             setTextViewText(R.id.status_title, title)
@@ -561,6 +605,26 @@ internal object StatusNotification {
 
     private fun action(context: Context, action: String): PendingIntent =
         PendingIntent.getService(context, action.hashCode(), Intent(context, StatusService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
+
+    /**
+     * The activity button for a profile that needs the app open: its own action,
+     * distinct from an ordinary open, with the profile and the earbuds in extras
+     * and a request code of its own per earbuds, button and profile. Extras are
+     * not part of a PendingIntent's identity, so the action and request code are
+     * what keep this tap from colliding with the open and battery intents.
+     */
+    private fun profileActivity(context: Context, device: Paired, profile: UseProfile, button: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(Hub.ACTION_PENDING_PROFILE)
+            .putExtra(Hub.EXTRA_PENDING_PROFILE, profile.name)
+            .putExtra(Hub.EXTRA_PROFILE_ADDRESS, device.address)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val requestCode = "profile:${device.address}:$button:${profile.name}".hashCode()
+        return PendingIntent.getActivity(
+            context, requestCode, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
 
     /** Left, case and right, as the earbuds report them: percent, or steps such as 3/5. One battery shows alone. */
     private fun Context.batteryLine(state: EarbudState): String? {

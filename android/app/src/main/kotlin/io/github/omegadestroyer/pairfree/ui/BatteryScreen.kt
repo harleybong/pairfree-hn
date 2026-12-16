@@ -75,28 +75,45 @@ internal fun BatteryScreen(
     var picked by remember(device.address) { mutableStateOf<Pair<BatteryPart, BatterySample>?>(null) }
     var alert by remember(device.address) { mutableStateOf(connection.batteryAlertSettings(device.address)) }
     val context = LocalContext.current
+    // Turning the alert on asks for notification permission first, as the preview
+    // has it. The choice is only saved once Android grants it, so the switch never
+    // sits on with no way to announce. It starts off, with a 20 percent limit,
+    // from BatteryAlertSettings until the user turns it on here.
+    val pendingAlert = remember(device.address) { mutableStateOf<BatteryAlertSettings?>(null) }
     val notifyPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { granted ->
+        val pending = pendingAlert.value
+        pendingAlert.value = null
+        if (granted && pending != null) {
+            alert = pending
+            connection.setBatteryAlert(device.address, pending)
+        }
+    }
     var askNotifyPermission by remember(device.address) { mutableStateOf(false) }
 
     fun saveAlert(next: BatteryAlertSettings) {
-        alert = next
-        connection.setBatteryAlert(device.address, next)
         if (
-            next.enabled &&
+            next.enabled && !alert.enabled &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            pendingAlert.value = next
             askNotifyPermission = true
+            return
         }
+        alert = next
+        connection.setBatteryAlert(device.address, next)
     }
 
     if (askNotifyPermission) {
         AppDialog(
             stringResource(R.string.battery_alert_permission_title),
-            onDismiss = { askNotifyPermission = false },
+            onDismiss = {
+                askNotifyPermission = false
+                pendingAlert.value = null
+            },
         ) {
             Text(
                 stringResource(R.string.battery_alert_permission_body),
@@ -105,7 +122,10 @@ internal fun BatteryScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppButton(
                     stringResource(R.string.battery_alert_permission_not_now),
-                    { askNotifyPermission = false },
+                    {
+                        askNotifyPermission = false
+                        pendingAlert.value = null
+                    },
                     Modifier.weight(1f),
                 )
                 AppButton(

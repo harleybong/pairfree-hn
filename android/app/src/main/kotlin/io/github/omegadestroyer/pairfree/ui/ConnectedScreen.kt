@@ -182,13 +182,18 @@ internal fun ConnectedScreen(
     // confirmation here; with no channel yet it says to tap the profile, as the preview
     // has it, instead of holding the QCY channel in the background.
     var confirmingPending by remember(device.address) { mutableStateOf<UseProfile?>(null) }
-    LaunchedEffect(pendingProfile, live) {
+    // The guard is redone here from the live state and rows, not trusted from
+    // when the notification was built or tapped. State and rows are effect keys
+    // so a first reading that lands after the tap decides, and a channel that
+    // just opened gets a moment to report before an empty state is believed.
+    LaunchedEffect(pendingProfile, live, state, profileGroups) {
         val profile = pendingProfile ?: return@LaunchedEffect
         if (!live || connection == null) {
             showNotice(resources.getString(R.string.status_profile_tap))
             onPendingProfileDone()
             return@LaunchedEffect
         }
+        if (state.values.isEmpty() && profileGroups.isEmpty()) delay(FIRST_READ_WAIT_MS)
         val settings = connection.profileStore(device.address)?.load(profile) ?: Profiles.defaults(profile)
         if (Profiles.needsRestart(settings, state, profileGroups)) {
             confirmingPending = profile
@@ -364,6 +369,9 @@ private const val HEARING_MIN_BANDS = 3
 
 /** How long a short notice (a profile applied, settings reapplied) stays at the foot of the screen. */
 private const val NOTICE_MS = 4_000L
+
+/** How long a pending profile waits for the first state reading on a channel that just opened. */
+private const val FIRST_READ_WAIT_MS = 3_000L
 
 /** The model's table entry, as its brand finds it from the name and what the earbuds have answered so far. */
 
