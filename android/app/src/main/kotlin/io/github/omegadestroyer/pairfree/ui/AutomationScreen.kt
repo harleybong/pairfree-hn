@@ -13,7 +13,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -150,6 +149,11 @@ private fun RuleRow(rule: AutomationRule, onToggle: (Boolean) -> Unit, onEdit: (
             val whenText = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(last))
             Text(stringResource(R.string.automation_last_run, whenText), style = Look.type.small, color = Look.colors.secondaryText)
         }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Text(stringResource(R.string.automation_no_notifications), style = Look.type.small, color = Look.colors.secondaryText)
+        }
         if (rule.trigger == AutomationTrigger.TIME && rule.approximate) {
             Text(stringResource(R.string.automation_approximate), style = Look.type.small, color = Look.colors.secondaryText)
         }
@@ -205,7 +209,8 @@ private fun daysLabel(mask: Int): String = when (mask) {
         R.string.automation_day_thu, R.string.automation_day_fri, R.string.automation_day_sat,
         R.string.automation_day_sun,
     ).filterIndexed { index, _ -> mask and (1 shl index) != 0 }
-        .joinToString(" ") { stringResource(it) }
+        .map { stringResource(it) }
+        .joinToString(" ")
 }
 
 private enum class PermissionStep { NOTIFICATIONS, EXACT, LOCATION, BACKGROUND }
