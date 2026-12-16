@@ -189,6 +189,9 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus) {
         if (paired.isNotEmpty()) {
             var settingsOpen by remember { mutableStateOf(false) }
             var settingsTick by remember { mutableStateOf(0) }
+            // One pair open at a time: every pair's section stacked at once buried the
+            // rest of this screen under the first pair's panel (2026-12-16).
+            var openAddress by remember { mutableStateOf<String?>(null) }
             AppButton(
                 stringResource(R.string.notification_settings),
                 { settingsOpen = !settingsOpen },
@@ -196,9 +199,14 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus) {
             )
             if (settingsOpen) {
                 for (device in paired) {
-                    Text(device.shownName, style = Look.type.heading)
+                    val open = openAddress == device.address
+                    AppButton(
+                        device.shownName + if (open) " ▾" else " ▸",
+                        { openAddress = if (open) null else device.address },
+                        Modifier.fillMaxWidth(),
+                    )
                     // Reading the tick makes the section redraw with the choice just made.
-                    if (settingsTick >= 0) StatusSection(
+                    if (open && settingsTick >= 0) StatusSection(
                         vm.statusUiFor(device),
                         object : EarbudsActions by vm {
                             override fun chooseStatus(choice: StatusChoice) {
