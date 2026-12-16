@@ -132,7 +132,7 @@ that item, and the earbuds then report it on `1002`. They also report changes ma
 | `2C` | Wearing detection | on (01) or off (02), the music action, the noise action, and on some models the tone (OpenQCY: the N70's in-ear detection) |
 | `2D` | Spatial audio | 01 on, 02 off |
 | `40` | Adaptive volume | 01 on, 02 off |
-| `4A` | Game mode pro | 01 on, 00 off: the MeloBuds A30's game mode (QCY Audio's `gameModePro`); the earbuds restart when it opens or closes, and it conflicts with LDAC and two devices |
+| `4A` | Game mode pro | 01 on, 00 off: the MeloBuds A30's game mode (QCY Audio's `gameModePro`); the earbuds restart when it opens or closes, and it conflicts with LDAC and two devices: with either on they silently refuse the write and do not restart (the owner's A30, two devices on, 2026-12-15), so PairFree turns the conflicting switches off first, in the same sequence |
 | `FE` | Request | the item to report |
 
 **List-picking rows (2026-11-13):** panel rows of type 1000 or 111 that give a list: the music mode (item `2E`, cmdid 46: music `01`, gaming `03`, movie `04`; four models) and the touch

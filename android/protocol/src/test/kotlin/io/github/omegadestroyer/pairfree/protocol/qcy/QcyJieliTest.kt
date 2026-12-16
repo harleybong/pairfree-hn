@@ -212,6 +212,24 @@ class QcyJieliTest {
             assertEquals("fe014a", hex(frame(s.takeReadBacks().single()).payload))
             assertEquals("4a0101", hex(frame(s.set(Command.GAME_MODE, 1)!!.single()).payload))
         }
+        // With two devices on (and LDAC off, as the owner's A30 reported), the earbuds refuse game mode alone:
+        // the conflicting switch goes off first, in the same sequence, then game mode on.
+        val s = QcyJieliSession(QcyModels.of(32886))
+        s.start()
+        s.receive(answer(JieliWire.CUSTOM, "230100".hexBytes(), sn = 91))
+        s.receive(answer(JieliWire.CUSTOM, "240101".hexBytes(), sn = 92))
+        s.receive(answer(JieliWire.CUSTOM, "4a0100".hexBytes(), sn = 93))
+        assertEquals(listOf("240100", "4a0101"), s.set(Command.GAME_MODE, 1)!!.map { hex(frame(it).payload) })
+        assertEquals(false, s.state.switch(Command.MULTIPOINT))
+        assertEquals(true, s.state.switch(Command.GAME_MODE))
+        assertEquals(listOf("fe0124", "fe014a"), s.takeReadBacks().map { hex(frame(it).payload) })
+        // LDAC on conflicts the same way, and both together go off before game mode.
+        val t = QcyJieliSession(QcyModels.of(32886))
+        t.start()
+        t.receive(answer(JieliWire.CUSTOM, "230101".hexBytes(), sn = 91))
+        t.receive(answer(JieliWire.CUSTOM, "240101".hexBytes(), sn = 92))
+        t.receive(answer(JieliWire.CUSTOM, "4a0100".hexBytes(), sn = 93))
+        assertEquals(listOf("230100", "240100", "4a0101"), t.set(Command.GAME_MODE, 1)!!.map { hex(frame(it).payload) })
     }
 
     @Test
