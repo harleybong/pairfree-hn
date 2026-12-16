@@ -75,7 +75,13 @@ earbuds by scanning (`BleScanManager`):
   On that A30 the socket was refused all the same, so the whole opening is bounded to about a
   minute and then fails with its report, instead of the 124 s the report showed. Clearing
   the app's data also made the A30 connect once, which is the same state being reset by hand: the
-  channel the status notification holds is dropped and the earbuds advertise again.
+  channel the status notification holds is dropped and the earbuds advertise again. Turning the
+  status notification off made it connect too (owner, 2026-12-15, on 1.2.4), so the notification
+  no longer holds a QCY channel past the screens and never opens one on its own in the
+  background: closing the screens closes the channel cleanly, the earbuds advertise again, and
+  the next open finds them and starts the notification again once they are connected. One
+  opening at a time for the same earbuds, shared by the screens and the notification, and a
+  failure stays on show with its report until the user retries.
 - **Which advert (2026-11-20, issue #67):** QCY's app takes the LE side's address only from an advert that carries
   an earbud's battery (`EarphoneListManager.updateDeviceBleMac` skips `Devicebind.isNoBattery()`, both earbuds 0 or
   over 100), and keeps the latest one. PairFree takes an advert with a battery, one without only when no other came

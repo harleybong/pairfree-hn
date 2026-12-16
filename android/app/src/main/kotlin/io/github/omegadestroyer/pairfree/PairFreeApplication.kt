@@ -21,6 +21,7 @@ import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.bluetooth.AndroidTransport
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.androidPlatform
+import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Bond
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
@@ -122,7 +123,30 @@ class Hub(private val app: Application) {
     /** The screens are on view, or not: they need the channel only while they are. */
     fun screens(visible: Boolean) {
         screensVisible = visible
+        if (!visible) releaseQcyChannel()
         releaseIfUnused()
+    }
+
+    /**
+     * QCY earbuds are found by their advert, and they stop advertising while PairFree holds
+     * their LE channel. Holding that channel for the status notification after the screens
+     * close left the MeloBuds A30 unreachable on the next open: no advert, the remembered LE
+     * side gone and the classic serial channel refused, while turning the notification off,
+     * which dropped the channel cleanly, made it connect again (owner, 2026-12-15). So the
+     * notification does not hold a QCY channel past the screens: it is closed cleanly here,
+     * the earbuds advertise again, and the next open finds them and starts the notification
+     * again once they are connected. Other brands keep the held channel as before.
+     */
+    private fun releaseQcyChannel() {
+        if (widgetHolds) return
+        val device = when (val status = connection.status.value) {
+            is LinkStatus.Connecting -> status.device
+            is LinkStatus.Reconnecting -> status.device
+            is LinkStatus.Connected -> status.device
+            is LinkStatus.Failed -> status.device
+            else -> null
+        }
+        if (device?.brand == Brand.QCY) connection.disconnect(keepFailure = true)
     }
 
     /** The status notification holds the channel, or lets it go. */
@@ -138,7 +162,7 @@ class Hub(private val app: Application) {
     }
 
     private fun releaseIfUnused() {
-        if (!screensVisible && !notificationHolds && !widgetHolds) connection.disconnect()
+        if (!screensVisible && !notificationHolds && !widgetHolds) connection.disconnect(keepFailure = true)
     }
 
     fun hasPermission(): Boolean =

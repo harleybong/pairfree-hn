@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import io.github.omegadestroyer.pairfree.MainActivity
 import io.github.omegadestroyer.pairfree.R
+import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.hub
@@ -110,10 +111,15 @@ class StatusService : Service() {
         val hub = hub
         val target = if (hub.hasPermission()) hub.pairedEarbuds().firstOrNull { it.address == address } else null
         val status = hub.connection.status.value
-        val onIt = target != null && (
-            (status as? LinkStatus.Connected)?.device?.address == target.address ||
-                (status as? LinkStatus.Reconnecting)?.device?.address == target.address
-            )
+        // Connecting counts too: an opening already under way for these earbuds is this
+        // notification's opening as much as the screens', and starting another one would
+        // cancel it (EarbudsConnection.connect also refuses a second opening now).
+        val onIt = target != null && when (status) {
+            is LinkStatus.Connected -> status.device.address == target.address
+            is LinkStatus.Reconnecting -> status.device.address == target.address
+            is LinkStatus.Connecting -> status.device.address == target.address
+            else -> false
+        }
         // Android wants the notification at once, on every start: the earbuds as they stand when
         // the channel is open already, else connecting. A placeholder here would stay until the
         // earbuds next change something.
@@ -121,6 +127,12 @@ class StatusService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         shown = key(first)
         if (target == null) return stop()
+        // QCY earbuds are opened by the screens, never by this notification on its own: an
+        // opening started in the background when the earbuds connect for sound holds their LE
+        // channel, they stop advertising, and the next open cannot find them again, which is
+        // what turning the notification off used to fix by hand (MeloBuds A30, 2026-12-15).
+        // The notification starts once the screens have them connected (Hub.releaseQcyChannel).
+        if (target.brand == Brand.QCY && !onIt && !hub.screensAreVisible) return stop()
         if (device?.address != target.address) since = SystemClock.elapsedRealtime()
         device = target
         hub.audio.start()
@@ -188,7 +200,7 @@ class StatusService : Service() {
                     // No retry while the screens are showing the failure: each retry put the
                     // notification back on Connecting and took the error, and its copyable
                     // report, off the screen (MeloBuds A30, 2026-12-15).
-                    if (status.reason == LinkStatus.Reason.COULD_NOT_OPEN && retries < MAX_RETRIES && !hub.screensAreVisible && hub.hasPermission() &&
+                    if (status.reason == LinkStatus.Reason.COULD_NOT_OPEN && current.brand != Brand.QCY && retries < MAX_RETRIES && !hub.screensAreVisible && hub.hasPermission() &&
                         hub.audio.connected(current.address) != false
                     ) {
                         retries++

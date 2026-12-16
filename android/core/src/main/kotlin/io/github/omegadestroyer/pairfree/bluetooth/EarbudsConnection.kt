@@ -181,8 +181,23 @@ class EarbudsConnection(
     /** The last raw reply to each of SOUNDPEATS' GETs, for the device report and a recording's own reads. Empty for other brands. */
     val lastReplies: Map<Command, ByteArray> get() = (driver as? SoundpeatsDriver)?.replies ?: emptyMap()
 
-    /** Opens the control channel to [device]. On Android the caller holds the Bluetooth permission. */
+    /**
+     * Opens the control channel to [device]. On Android the caller holds the Bluetooth permission.
+     * One opening at a time for the same earbuds: the screens and the status notification share
+     * this connection, and a second call while it is connecting, reconnecting or connected used
+     * to cancel the opening already under way and start over, so the two could keep cancelling
+     * each other and the earbuds never finished connecting (MeloBuds A30, 2026-12-15). A failed
+     * attempt is not in the way: connecting again after one starts a fresh opening.
+     */
     fun connect(device: Paired) {
+        val current = _status.value
+        val currentDevice = when (current) {
+            is LinkStatus.Connecting -> current.device
+            is LinkStatus.Reconnecting -> current.device
+            is LinkStatus.Connected -> current.device
+            else -> null
+        }
+        if (currentDevice?.address == device.address) return
         disconnect()
         _state.value = EarbudState()
         _settings.value = emptyList()
@@ -311,15 +326,20 @@ class EarbudsConnection(
         driver?.factoryResetConfirmedByUser()
     }
 
-    /** Closes the channel. Safe to call at any time, including while connecting. */
-    fun disconnect() {
+    /**
+     * Closes the channel. Safe to call at any time, including while connecting. With
+     * [keepFailure] the last failure stays on show instead of turning into Idle: releasing the
+     * channel because nobody needs it any more must not take the error, and its copyable
+     * report, away before the user has seen it.
+     */
+    fun disconnect(keepFailure: Boolean = false) {
         attempt = null
         link?.close()             // unblocks a pending connect or read
         link = null
         driver = null
         session?.cancel()
         session = null
-        _status.value = LinkStatus.Idle
+        if (!keepFailure || _status.value !is LinkStatus.Failed) _status.value = LinkStatus.Idle
     }
 
     /** Reports a failure of [token]'s attempt, unless [disconnect] or a newer attempt replaced it. */
