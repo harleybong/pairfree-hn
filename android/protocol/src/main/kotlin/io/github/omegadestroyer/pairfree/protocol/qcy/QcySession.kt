@@ -512,6 +512,17 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
     /** Turns a switch item on (01) or off ([offByte]), as QCY's app sends the bytes of the model's control panel (`SingleSwitchItemView`, `sub_items`). */
     private fun switch(item: Int, on: Boolean): ByteArray {
         val off = offByte(item)
+        // gameModePro is not a single switch in QCY's app: ItemViewGameConfig sends two bytes, the switch and
+        // the "sync game sound effect" checkbox after it, and reads the checkbox from the second byte. A
+        // one-byte write left the A30 alternating game mode and two devices instead of holding both on as
+        // QCY's app held them (owner's video, 2026-12-16), so keep the second byte the earbuds reported,
+        // defaulting to the checkbox on when they have not reported one yet.
+        if (item == QcyItem.GAME_MODE_PRO) {
+            val follow = values[item]?.getOrNull(1) ?: ON
+            values[item] = byteArrayOf(if (on) ON else off, follow)
+            readBacks += request(item)
+            return command(item, if (on) ON.toInt() else off.toInt(), follow.toInt())
+        }
         values[item] = byteArrayOf(if (on) ON else off)
         readBacks += request(item)
         return command(item, if (on) ON.toInt() else off.toInt())

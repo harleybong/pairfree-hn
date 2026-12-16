@@ -202,15 +202,17 @@ class QcyJieliTest {
     @Test
     fun theMeloBudsA30GameModeIsItem4A() {
         // QCY Audio's configuration for the A30 (8076 and 807D) declares gameModePro on item 4A, on 01 and off 00,
-        // and warns the earbuds restart when it opens or closes. The earbuds do not answer item 09.
+        // and warns the earbuds restart when it opens or closes. The earbuds do not answer item 09. Its
+        // ItemViewGameConfig writes two bytes: the switch and the "sync game sound effect" checkbox after it.
+        // A one-byte write left the A30 alternating game mode and two devices (owner's video, 2026-12-16).
         for (vendorId in listOf(32886, 32893)) {
             val s = QcyJieliSession(QcyModels.of(vendorId))
             assertTrue(s.start().map { hex(frame(it).payload) }.contains("fe014a"))
-            s.receive(answer(JieliWire.CUSTOM, "4a0101".hexBytes(), sn = 99))
+            s.receive(answer(JieliWire.CUSTOM, "4a020101".hexBytes(), sn = 99))
             assertEquals(true, s.state.switch(Command.GAME_MODE))
-            assertEquals("4a0100", hex(frame(s.set(Command.GAME_MODE, 0)!!.single()).payload))
+            assertEquals("4a020001", hex(frame(s.set(Command.GAME_MODE, 0)!!.single()).payload))
             assertEquals("fe014a", hex(frame(s.takeReadBacks().single()).payload))
-            assertEquals("4a0101", hex(frame(s.set(Command.GAME_MODE, 1)!!.single()).payload))
+            assertEquals("4a020101", hex(frame(s.set(Command.GAME_MODE, 1)!!.single()).payload))
         }
         // With two devices on (and LDAC off, as the owner's A30 reported), the earbuds refuse game mode alone:
         // the conflicting switch goes off first, in the same sequence, then game mode on.
@@ -219,17 +221,31 @@ class QcyJieliTest {
         s.receive(answer(JieliWire.CUSTOM, "230100".hexBytes(), sn = 91))
         s.receive(answer(JieliWire.CUSTOM, "240101".hexBytes(), sn = 92))
         s.receive(answer(JieliWire.CUSTOM, "4a0100".hexBytes(), sn = 93))
-        assertEquals(listOf("240100", "4a0101"), s.set(Command.GAME_MODE, 1)!!.map { hex(frame(it).payload) })
+        assertEquals(listOf("240100", "4a020101"), s.set(Command.GAME_MODE, 1)!!.map { hex(frame(it).payload) })
         assertEquals(false, s.state.switch(Command.MULTIPOINT))
         assertEquals(true, s.state.switch(Command.GAME_MODE))
         assertEquals(listOf("fe0124", "fe014a"), s.takeReadBacks().map { hex(frame(it).payload) })
+        // The complete sequence from the owner's video: game mode on first, then two devices on by hand.
+        // Two devices is a plain one-byte write, and both switches read back on together.
+        val u = QcyJieliSession(QcyModels.of(32886))
+        u.start()
+        u.receive(answer(JieliWire.CUSTOM, "230100".hexBytes(), sn = 91))
+        u.receive(answer(JieliWire.CUSTOM, "240100".hexBytes(), sn = 92))
+        u.receive(answer(JieliWire.CUSTOM, "4a020000".hexBytes(), sn = 93))
+        assertEquals("4a020100", hex(frame(u.set(Command.GAME_MODE, 1)!!.single()).payload))
+        u.receive(answer(JieliWire.CUSTOM, "4a020100".hexBytes(), sn = 94))
+        assertEquals("240101", hex(frame(u.set(Command.MULTIPOINT, 1)!!.single()).payload))
+        u.receive(answer(JieliWire.CUSTOM, "240101".hexBytes(), sn = 95))
+        u.receive(answer(JieliWire.CUSTOM, "4a020100".hexBytes(), sn = 96))
+        assertEquals(true, u.state.switch(Command.GAME_MODE))
+        assertEquals(true, u.state.switch(Command.MULTIPOINT))
         // LDAC on conflicts the same way, and both together go off before game mode.
         val t = QcyJieliSession(QcyModels.of(32886))
         t.start()
         t.receive(answer(JieliWire.CUSTOM, "230101".hexBytes(), sn = 91))
         t.receive(answer(JieliWire.CUSTOM, "240101".hexBytes(), sn = 92))
         t.receive(answer(JieliWire.CUSTOM, "4a0100".hexBytes(), sn = 93))
-        assertEquals(listOf("230100", "240100", "4a0101"), t.set(Command.GAME_MODE, 1)!!.map { hex(frame(it).payload) })
+        assertEquals(listOf("230100", "240100", "4a020101"), t.set(Command.GAME_MODE, 1)!!.map { hex(frame(it).payload) })
     }
 
     @Test
