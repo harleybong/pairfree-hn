@@ -307,7 +307,7 @@ private fun RuleEditor(
         )
         Label(stringResource(R.string.automation_rule_name))
         NameField(draft.name, stringResource(R.string.automation_rule_name_hint)) { draft = draft.copy(name = it) }
-        ValueRow(stringResource(R.string.automation_device), draft.deviceName) { pickingDevice = true }
+        ValueRow(stringResource(R.string.automation_device), draft.deviceName, { pickingDevice = true })
         Segmented(
             options = AutomationTrigger.entries,
             selected = draft.trigger,
@@ -318,9 +318,10 @@ private fun RuleEditor(
             ValueRow(
                 stringResource(R.string.automation_hour),
                 "%02d:%02d".format(draft.hour, draft.minute),
-            ) {
-                TimePickerDialog(context, { _, hour, minute -> draft = draft.copy(hour = hour, minute = minute) }, draft.hour, draft.minute, true).show()
-            }
+                {
+                    TimePickerDialog(context, { _, hour, minute -> draft = draft.copy(hour = hour, minute = minute) }, draft.hour, draft.minute, true).show()
+                },
+            )
             Label(stringResource(R.string.automation_repeat))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val dayNames = listOf(
