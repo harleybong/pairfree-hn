@@ -475,10 +475,13 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
                 readBacks += request(other)
             }
         }
-        // gameModePro (the MeloBuds A30's item 4A) conflicts with LDAC and two devices: with either on, the earbuds
-        // silently refuse the write, the read-back still says off and they do not restart (the owner's A30, with two
-        // devices on and LDAC off, 2026-12-15). Turn the conflicting switches off first, in the same sequence, then
-        // game mode on, so one restart settles all three. QCY Audio's panel only warns about the restart.
+        // gameModePro (the MeloBuds A30's item 4A) is refused while LDAC or two devices is on: the earbuds silently
+        // refuse the write, the read-back still says off and they do not restart (the owner's A30, with two devices
+        // on and LDAC off, 2026-12-15). Yet game mode and two devices stay on together once game mode went on
+        // first, as the same earbuds held both in QCY's app (2026-12-16, LDAC off), and QCY Audio's panel declares
+        // no conflict between them, only LDAC against both. Turn the switches off first, in the same sequence,
+        // then game mode on; the driver puts two devices back on after the restart (QcyMultipointRestore), and
+        // LDAC stays off.
         if (command == Command.GAME_MODE && value == 1 && gameModeItem == QcyItem.GAME_MODE_PRO) {
             val offs = listOf(QcyItem.LDAC, QcyItem.MULTIPOINT).filter { on(it) == true }.map { switch(it, false) }
             if (offs.isNotEmpty()) return (offs + switch(gameModeItem, true)).also { refresh() }

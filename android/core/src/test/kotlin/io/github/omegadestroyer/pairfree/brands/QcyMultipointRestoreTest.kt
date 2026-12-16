@@ -1,0 +1,104 @@
+package io.github.omegadestroyer.pairfree.brands
+
+import io.github.omegadestroyer.pairfree.eq.TextStore
+import io.github.omegadestroyer.pairfree.protocol.Command
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * Game mode and two devices together on the MeloBuds A30: the earbuds refuse game mode
+ * while two devices is on, but hold both once game mode went on first (the owner's A30
+ * in QCY's app, 2026-12-16, LDAC off). PairFree turns two devices off for the game mode
+ * write and puts it back once, on the channel after the restart.
+ */
+class QcyMultipointRestoreTest {
+    private class MapStore(val map: MutableMap<String, String> = mutableMapOf()) : TextStore {
+        override fun get(key: String): String? = map[key]
+        override fun put(key: String, value: String) {
+            map[key] = value
+        }
+    }
+
+    private val address = "AA:BB:CC:DD:EE:01"
+
+    @Test
+    fun twoDevicesGoesBackOnOnceAfterTheRestart() {
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        val before = Any()
+        restore.turningGameModeOn(multipoint = true, talk = before)
+        // The same channel, showing the switches as the write left them: no restore yet.
+        assertFalse(restore.decide(before, gameMode = true, multipoint = false, ldac = false))
+        // A later channel, as a new driver after the app closed would see it: the
+        // intention survived in the settings, and two devices goes back on.
+        val reopened = QcyMultipointRestore(store, address)
+        val after = Any()
+        assertFalse(reopened.decide(after, gameMode = true, multipoint = null, ldac = false), "not reported yet")
+        assertTrue(reopened.decide(after, gameMode = true, multipoint = false, ldac = false))
+        // Exactly once: a refusal or a drop after that never loops.
+        assertFalse(reopened.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+    }
+
+    @Test
+    fun twoDevicesOffIsNeverTurnedOn() {
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        restore.turningGameModeOn(multipoint = false, talk = Any())
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+        restore.turningGameModeOn(multipoint = null, talk = Any())
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+        assertEquals(emptyMap<String, String>(), store.map.filterValues { it.isNotEmpty() })
+    }
+
+    @Test
+    fun ldacStaysOffAndBlocksTheRestore() {
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        restore.turningGameModeOn(multipoint = true, talk = Any())
+        // LDAC on when the earbuds report back: no restore, and no second chance later.
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = true))
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+    }
+
+    @Test
+    fun aRefusedGameModeWriteDropsTheIntention() {
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        val talk = Any()
+        restore.turningGameModeOn(multipoint = true, talk = talk)
+        // The read-back on the same channel: game mode still off, two devices off.
+        assertFalse(restore.decide(talk, gameMode = false, multipoint = false, ldac = false))
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+    }
+
+    @Test
+    fun manualChangesDropTheIntention() {
+        for ((command, value) in listOf(
+            Command.MULTIPOINT to 0,
+            Command.MULTIPOINT to 1,
+            Command.LDAC to 1,
+            Command.GAME_MODE to 0,
+        )) {
+            val store = MapStore()
+            val restore = QcyMultipointRestore(store, address)
+            restore.turningGameModeOn(multipoint = true, talk = Any())
+            restore.userSet(command, value)
+            assertFalse(
+                restore.decide(Any(), gameMode = true, multipoint = false, ldac = false),
+                "$command $value",
+            )
+        }
+    }
+
+    @Test
+    fun alreadyTogetherNeedsNothing() {
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        restore.turningGameModeOn(multipoint = true, talk = Any())
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = true, ldac = false))
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+    }
+}

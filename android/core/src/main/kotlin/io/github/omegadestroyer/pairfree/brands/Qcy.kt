@@ -18,6 +18,7 @@ import io.github.omegadestroyer.pairfree.protocol.Models
 import io.github.omegadestroyer.pairfree.protocol.qcy.Capsule
 import io.github.omegadestroyer.pairfree.protocol.qcy.JieliWire
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyControl
+import io.github.omegadestroyer.pairfree.protocol.qcy.QcyItem
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyModels
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyProtocol
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcySession
@@ -181,6 +182,44 @@ class QcyDriver(host: DriverHost, private val device: Paired) : TalkDriver<ByteA
 
     /** What the scan found before the channel opened; used again on a reconnect. */
     internal var found: QcyFound? = null
+
+    /** Two devices going back on after game mode, on the models whose game mode is gameModePro. */
+    private val multipointRestore = QcyMultipointRestore(host.textStore, device.address)
+    private var restoring = false
+
+    override fun set(command: Command, payload: IntArray) {
+        val value = payload.singleOrNull()
+        if (value != null) {
+            if (command == Command.GAME_MODE && value == 1 &&
+                session?.model?.item("game_mode") == QcyItem.GAME_MODE_PRO
+            ) {
+                multipointRestore.turningGameModeOn(host.state.value.switch(Command.MULTIPOINT), talk)
+            } else {
+                multipointRestore.userSet(command, value)
+            }
+        }
+        super.set(command, payload)
+    }
+
+    override fun publish(talk: QcyTalk) {
+        super.publish(talk)
+        if (restoring) return
+        val state = talk.state
+        val restore = multipointRestore.decide(
+            talk,
+            state.switch(Command.GAME_MODE),
+            state.switch(Command.MULTIPOINT),
+            state.switch(Command.LDAC),
+        )
+        if (!restore) return
+        val out = talk.set(Command.MULTIPOINT, 1) ?: return
+        restoring = true
+        try {
+            if (send(talk, out)) super.publish(talk)
+        } finally {
+            restoring = false
+        }
+    }
 
     override fun talk(opened: ControlLink): QcyTalk {
         val found = found
