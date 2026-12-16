@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -127,7 +128,7 @@ internal fun ProfilesSection(
     onEdit: () -> Unit,
     onNotice: (String) -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val store = remember(device.address) { connection.profileStore(device.address) }
     var confirming by remember(device.address) { mutableStateOf<UseProfile?>(null) }
     val active = store?.let { Profiles.activeProfile(state, groups, it) }
@@ -136,14 +137,14 @@ internal fun ProfilesSection(
         onApplyingChange(profile)
         connection.applyProfile(profile) { result ->
             onApplyingChange(null)
-            val name = context.getString(profileName(profile))
+            val name = resources.getString(profileName(profile))
             onNotice(
                 when {
-                    result.failed > 0 -> context.getString(R.string.profile_failed)
-                    result.skipped > 0 -> context.resources.getQuantityString(
+                    result.failed > 0 -> resources.getString(R.string.profile_failed)
+                    result.skipped > 0 -> resources.getQuantityString(
                         R.plurals.profile_applied_skipped, result.skipped, name, result.skipped,
                     )
-                    else -> context.getString(R.string.profile_applied, name)
+                    else -> resources.getString(R.string.profile_applied, name)
                 },
             )
         }

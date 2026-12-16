@@ -41,7 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -147,13 +147,13 @@ internal fun ConnectedScreen(
     var applyingProfile by remember(device.address) { mutableStateOf<UseProfile?>(null) }
     // A reapply that finished before this screen opened is not announced again; one that
     // finishes while it is open is, on whichever tab.
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var announcedReapply by remember(device.address) { mutableStateOf(lastReapply) }
     LaunchedEffect(lastReapply) {
         val result = lastReapply
         if (result != null && result !== announcedReapply) {
             announcedReapply = result
-            showNotice(context.getString(if (result.failed > 0) R.string.reapply_failed else R.string.reapply_done))
+            showNotice(resources.getString(if (result.failed > 0) R.string.reapply_failed else R.string.reapply_done))
         }
     }
     var fitTest by rememberSaveable { mutableStateOf(false) }
