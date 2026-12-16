@@ -59,6 +59,9 @@ fun PairFreeApp(vm: AppViewModel = viewModel()) {
     val capture by vm.capture.collectAsStateWithLifecycle()
     val earbuds by vm.connection.state.collectAsStateWithLifecycle()
     val localSleep = rememberLocalSleepSelection()
+    var automationFor by remember { mutableStateOf<String?>(null) }
+    var automationOpen by remember { mutableStateOf(false) }
+    val pairedForAutomation by vm.paired.collectAsStateWithLifecycle()
     Box(
         Modifier
             .fillMaxSize()
@@ -69,10 +72,11 @@ fun PairFreeApp(vm: AppViewModel = viewModel()) {
         // One call site for both, so the open tab survives a reconnect.
         val shown = (current as? LinkStatus.Connected)?.device ?: (current as? LinkStatus.Reconnecting)?.device
         when {
+            automationOpen -> AutomationScreen(pairedForAutomation, automationFor) { automationOpen = false }
             capture != Capture.Closed -> CaptureScreen(capture, vm, earbuds.firmware?.code.takeIf { status is LinkStatus.Connected })
             !hasPermission -> PermissionScreen(vm::onPermissionResult)
-            shown != null -> ConnectedScreen(vm, shown, live = current is LinkStatus.Connected, localSleep = localSleep)
-            else -> NotConnectedScreen(vm, current)
+            shown != null -> ConnectedScreen(vm, shown, live = current is LinkStatus.Connected, localSleep = localSleep, onAutomation = { automationFor = shown.address; automationOpen = true })
+            else -> NotConnectedScreen(vm, current) { automationFor = null; automationOpen = true }
         }
     }
 }
@@ -117,7 +121,7 @@ private fun PermissionScreen(onResult: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus) {
+private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomation: () -> Unit = {}) {
     val paired by vm.paired.collectAsStateWithLifecycle()
     val bluetoothOn by vm.bluetoothOn.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -226,6 +230,11 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus) {
                 }
             }
         }
+        AppButton(
+            stringResource(R.string.automation_title),
+            onAutomation,
+            Modifier.fillMaxWidth(),
+        )
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())
         AppButton(

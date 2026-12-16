@@ -87,7 +87,7 @@ internal enum class Tab(@StringRes val title: Int) {
 
 /** The tabs for connected earbuds. [live] is false while the channel is being reopened; the last state stays. */
 @Composable
-internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, localSleep: LocalSleepSelection) {
+internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, localSleep: LocalSleepSelection, onAutomation: () -> Unit = {}) {
     val state by vm.connection.state.collectAsStateWithLifecycle()
     val model = modelOf(device, state)
     LaunchedEffect(device.address, model) { vm.openEqualizer(device, model) }
@@ -110,6 +110,7 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
         pendingProfile = pendingProfile?.takeIf { it.address == device.address }?.profile,
         onPendingProfileDone = vm::clearPendingProfile,
         openBattery = openBatteryFor == device.address,
+        onAutomation = onAutomation,
         onOpenBatteryDone = vm::clearOpenBattery,
     )
 }
@@ -144,6 +145,8 @@ internal fun ConnectedScreen(
     /** A low case alert asked for this device's battery screen. */
     openBattery: Boolean = false,
     onOpenBatteryDone: () -> Unit = {},
+    /** Opens automation for this device (the approved preview, section 5). */
+    onAutomation: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var editProfiles by rememberSaveable { mutableStateOf(false) }
@@ -323,7 +326,7 @@ internal fun ConnectedScreen(
                     connection = connection, profileGroups = profileGroups,
                     applyingProfile = applyingProfile, onApplyingChange = { applyingProfile = it },
                     onEditProfiles = { editProfiles = true }, onNotice = showNotice,
-                    onOpenBattery = { batteryScreen = true },
+                    onOpenBattery = { batteryScreen = true }, onAutomation = onAutomation,
                 ) { tab = Tab.SOUND }
                 // With no equalizer to offer yet, a recording from the official app adds it.
                 Tab.SOUND -> SoundScreen(
@@ -405,6 +408,7 @@ private fun HomeScreen(
     onEditProfiles: () -> Unit = {},
     onNotice: (String) -> Unit = {},
     onOpenBattery: () -> Unit = {},
+    onAutomation: () -> Unit = {},
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
@@ -482,6 +486,7 @@ private fun HomeScreen(
         // noise and EQ controls (the approved preview, sections 1 and 2).
         if (connection != null) {
             ProfilesSection(device, state, profileGroups, connection, live, applyingProfile, onApplyingChange, onEditProfiles, onNotice)
+            AppButton(stringResource(R.string.automation_for_device), onAutomation, Modifier.fillMaxWidth())
             ReapplySection(device, connection)
         }
 

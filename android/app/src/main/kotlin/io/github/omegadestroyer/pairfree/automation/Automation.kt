@@ -1,0 +1,199 @@
+package io.github.omegadestroyer.pairfree.automation
+
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.util.Calendar
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** What starts an automation rule (the approved preview, section 5). Android only. */
+enum class AutomationTrigger { TIME, PLACE }
+
+/** For a place rule: arriving at the place, or leaving it. */
+enum class PlaceMoment { ARRIVE, LEAVE }
+
+/**
+ * One automation rule: apply [profile] to the earbuds at [address] at a time or at a place.
+ * [daysMask] bit 0 is Monday and bit 6 is Sunday; zero means every day. A place is kept only
+ * on this phone: [latitude] and [longitude] never leave it.
+ */
+data class AutomationRule(
+    val id: Long,
+    val name: String,
+    val address: String,
+    val deviceName: String,
+    val profile: UseProfile,
+    val enabled: Boolean = true,
+    val trigger: AutomationTrigger = AutomationTrigger.TIME,
+    val hour: Int = 8,
+    val minute: Int = 0,
+    val daysMask: Int = 0,
+    val placeName: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val radiusMeters: Int = 200,
+    val moment: PlaceMoment = PlaceMoment.ARRIVE,
+    val lastRunMs: Long? = null,
+    /** The user chose the approximate time instead of the exact alarm permission. */
+    val approximate: Boolean = false,
+) {
+    val hasPlace: Boolean get() = latitude != null && longitude != null
+}
+
+/** A rule that fired while its earbuds were not connected, waiting up to [deadlineMs] for them. */
+data class PendingAutomation(val ruleId: Long, val deadlineMs: Long)
+
+/** The rules, the pending window and the last known inside-or-outside of each place, on this phone only. */
+class AutomationStore(private val prefs: SharedPreferences) {
+    fun rules(): List<AutomationRule> =
+        prefs.getString(KEY_RULES, "").orEmpty().lineSequence().mapNotNull(::decodeRule).toList()
+
+    fun rule(id: Long): AutomationRule? = rules().firstOrNull { it.id == id }
+
+    fun save(rule: AutomationRule) {
+        val all = rules().filter { it.id != rule.id } + rule
+        prefs.edit { putString(KEY_RULES, all.joinToString("\n") { encodeRule(it) }) }
+    }
+
+    fun remove(id: Long) {
+        prefs.edit {
+            putString(KEY_RULES, rules().filter { it.id != id }.joinToString("\n") { encodeRule(it) })
+            remove(insideKey(id))
+        }
+        clearPending(id)
+    }
+
+    fun pending(): List<PendingAutomation> =
+        prefs.getString(KEY_PENDING, "").orEmpty().lineSequence().mapNotNull { line ->
+            val parts = line.split("|")
+            val id = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+            val deadline = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+            PendingAutomation(id, deadline)
+        }.toList()
+
+    fun addPending(pending: PendingAutomation) {
+        val all = pending().filter { it.ruleId != pending.ruleId } + pending
+        prefs.edit { putString(KEY_PENDING, all.joinToString("\n") { "${it.ruleId}|${it.deadlineMs}" }) }
+    }
+
+    fun clearPending(ruleId: Long) {
+        prefs.edit {
+            putString(KEY_PENDING, pending().filter { it.ruleId != ruleId }.joinToString("\n") { "${it.ruleId}|${it.deadlineMs}" })
+        }
+    }
+
+    /** Whether the phone was last seen inside the rule's place; null while never seen. */
+    fun inside(ruleId: Long): Boolean? = when (prefs.getString(insideKey(ruleId), null)) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
+
+    fun setInside(ruleId: Long, inside: Boolean) {
+        prefs.edit { putString(insideKey(ruleId), if (inside) "1" else "0") }
+    }
+
+    private fun insideKey(id: Long) = "automation_inside_$id"
+
+    companion object {
+        private const val KEY_RULES = "automation_rules_v1"
+        private const val KEY_PENDING = "automation_pending_v1"
+
+        /** How long a fired rule waits for its earbuds to connect (the approved preview). */
+        const val PENDING_WINDOW_MS = 2L * 60 * 60 * 1000
+    }
+}
+
+private fun enc(text: String): String = URLEncoder.encode(text, "UTF-8")
+private fun dec(text: String): String = URLDecoder.decode(text, "UTF-8")
+
+internal fun encodeRule(rule: AutomationRule): String = listOf(
+    rule.id.toString(), enc(rule.name), enc(rule.address), enc(rule.deviceName), rule.profile.name,
+    if (rule.enabled) "1" else "0", rule.trigger.name, rule.hour.toString(), rule.minute.toString(),
+    rule.daysMask.toString(), enc(rule.placeName), rule.latitude?.toString() ?: "-",
+    rule.longitude?.toString() ?: "-", rule.radiusMeters.toString(), rule.moment.name,
+    rule.lastRunMs?.toString() ?: "-", if (rule.approximate) "1" else "0",
+).joinToString("|")
+
+internal fun decodeRule(line: String): AutomationRule? {
+    if (line.isBlank()) return null
+    val p = line.split("|")
+    if (p.size < 17) return null
+    return try {
+        AutomationRule(
+            id = p[0].toLong(), name = dec(p[1]), address = dec(p[2]), deviceName = dec(p[3]),
+            profile = UseProfile.valueOf(p[4]), enabled = p[5] == "1",
+            trigger = AutomationTrigger.valueOf(p[6]), hour = p[7].toInt().coerceIn(0, 23),
+            minute = p[8].toInt().coerceIn(0, 59), daysMask = p[9].toInt() and 0x7F,
+            placeName = dec(p[10]), latitude = p[11].toDoubleOrNull(), longitude = p[12].toDoubleOrNull(),
+            radiusMeters = p[13].toInt().takeIf { it in listOf(100, 200, 500) } ?: 200,
+            moment = PlaceMoment.valueOf(p[14]), lastRunMs = p[15].toLongOrNull(),
+            approximate = p[16] == "1",
+        )
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+/** Monday is bit 0 and Sunday bit 6, as the editor's day chips read. */
+internal fun dayBit(calendar: Calendar): Int = when (calendar.get(Calendar.DAY_OF_WEEK)) {
+    Calendar.MONDAY -> 0
+    Calendar.TUESDAY -> 1
+    Calendar.WEDNESDAY -> 2
+    Calendar.THURSDAY -> 3
+    Calendar.FRIDAY -> 4
+    Calendar.SATURDAY -> 5
+    else -> 6
+}
+
+/** The next time [rule] fires after [nowMs], or null for a place rule or a disabled one. */
+internal fun nextOccurrence(rule: AutomationRule, nowMs: Long): Long? {
+    if (!rule.enabled || rule.trigger != AutomationTrigger.TIME) return null
+    val at = Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        set(Calendar.HOUR_OF_DAY, rule.hour)
+        set(Calendar.MINUTE, rule.minute)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    repeat(8) {
+        val dayOk = rule.daysMask == 0 || rule.daysMask and (1 shl dayBit(at)) != 0
+        if (dayOk && at.timeInMillis > nowMs) return at.timeInMillis
+        at.add(Calendar.DAY_OF_YEAR, 1)
+    }
+    return null
+}
+
+/** Great-circle distance in metres, for the place check. */
+internal fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val earth = 6_371_000.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+    return 2 * earth * asin(sqrt(a).coerceAtMost(1.0))
+}
+
+/**
+ * What a fresh location means for a place rule: the new inside state, and whether the rule
+ * fires. Leaving needs the phone clearly out, past the radius with a fifth to spare, so a
+ * reading wobbling on the edge does not fire arrive and leave in turn. A first reading inside
+ * counts as arriving; a first reading outside fires nothing.
+ */
+internal fun placeReading(rule: AutomationRule, wasInside: Boolean?, distance: Double): Pair<Boolean, Boolean> {
+    val inside = when {
+        distance <= rule.radiusMeters -> true
+        distance > rule.radiusMeters * 1.2 -> false
+        else -> wasInside ?: false
+    }
+    val fires = when (rule.moment) {
+        PlaceMoment.ARRIVE -> inside && wasInside != true
+        PlaceMoment.LEAVE -> !inside && wasInside == true
+    }
+    return inside to fires
+}

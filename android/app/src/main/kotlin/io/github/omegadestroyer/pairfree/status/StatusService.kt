@@ -430,6 +430,7 @@ class ConnectionReceiver : BroadcastReceiver() {
         io.github.omegadestroyer.pairfree.widget.PairFreeWidget.requestRefresh(context)
         io.github.omegadestroyer.pairfree.widget.PairFreeWidget.refreshSoon(context)
         if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) io.github.omegadestroyer.pairfree.widget.WidgetService.syncIfWanted(context, device.address)
+        if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) io.github.omegadestroyer.pairfree.automation.Automation.onEarbudsConnected(context, device.address)
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> StatusService.startIfWanted(context, device.address, fromBackground = true)
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> StatusService.stop(context, device.address)

@@ -28,6 +28,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Automation by time and place (the approved preview, section 5), Android only. Each is
+         asked for only when a rule that needs it is saved, after an explanation in PairFree:
+         exact alarms for a rule's minute, location for a place rule, and boot so rules are
+         scheduled again after a restart. The place stays on the phone. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- The in-app update check and APK download, only when the user asks for them. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -124,6 +134,23 @@
             android:name=".widget.WidgetService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Automation: the service that applies a rule's profile, and the receiver its alarms,
+             location updates and boot rescheduling land on. -->
+        <service
+            android:name=".automation.AutomationService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".automation.AutomationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- The quick settings tile (docs/DESIGN.md, Quick settings tile): Android binds it, so it is exported behind the
              system's BIND_QUICK_SETTINGS_TILE permission. -->

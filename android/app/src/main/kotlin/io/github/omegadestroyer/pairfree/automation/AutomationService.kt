@@ -1,0 +1,173 @@
+package io.github.omegadestroyer.pairfree.automation
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import io.github.omegadestroyer.pairfree.Languages
+import io.github.omegadestroyer.pairfree.R
+import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
+import io.github.omegadestroyer.pairfree.bluetooth.ProfileResult
+import io.github.omegadestroyer.pairfree.hub
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+
+/**
+ * Applies an automation rule's profile with PairFree closed, as the widget service applies a
+ * tap: opens the channel only where the earbuds are connected for sound, applies the profile
+ * (its restart waits are the connection's own), and lets the channel go again unless the
+ * screens or the status notification hold it. The QCY channel is never held waiting.
+ */
+class AutomationService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val queue = Channel<Long>(Channel.UNLIMITED)
+    private var worker = false
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Languages.wrap(newBase))
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        createChannel(this)
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        val ruleId = intent?.getLongExtra(Automation.EXTRA_RULE, -1) ?: -1
+        if (ruleId >= 0) queue.trySend(ruleId)
+        if (!worker) {
+            worker = true
+            scope.launch { work() }
+        }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun work() {
+        while (true) {
+            val ruleId = queue.tryReceive().getOrNull() ?: break
+            try {
+                apply(ruleId)
+            } catch (_: RuntimeException) {
+                // A rule that failed leaves the earbuds as they were; its notice says so.
+            }
+        }
+        hub.automation(holds = false)
+        worker = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private suspend fun apply(ruleId: Long) {
+        val hub = hub
+        val rule = Automation.store(this).rule(ruleId)?.takeIf { it.enabled } ?: return
+        if (!hub.hasPermission()) return Automation.notifyFailed(this, rule)
+        val device = hub.pairedEarbuds().firstOrNull { it.address == rule.address }
+            ?: return Automation.notifyFailed(this, rule)
+        val connection = hub.connection
+        val onIt = (connection.status.value as? LinkStatus.Connected)?.device?.address == device.address
+        // Not here for sound after all: back to the pending window instead of opening a
+        // channel to earbuds that are on the other device.
+        if (!onIt && !connectedForSound(device.address)) {
+            val pending = PendingAutomation(rule.id, System.currentTimeMillis() + AutomationStore.PENDING_WINDOW_MS)
+            Automation.store(this).addPending(pending)
+            Automation.rescheduleAll(this)
+            return
+        }
+        hub.automation(holds = true)
+        if (!onIt) {
+            connection.connect(device)
+            withTimeoutOrNull(CONNECT_MS) {
+                connection.status.first { it is LinkStatus.Connected && it.device.address == device.address }
+            } ?: return Automation.notifyFailed(this, rule)
+        }
+        // The profile is planned from what the earbuds report; give their first answers a
+        // moment to land so a restart the profile does not need is not asked for.
+        withTimeoutOrNull(STATE_MS) { connection.settings.first { it.isNotEmpty() } }
+        val result = withTimeoutOrNull(APPLY_MS) {
+            suspendCancellableCoroutine<ProfileResult> { continuation ->
+                connection.applyProfile(rule.profile) { outcome ->
+                    if (continuation.isActive) continuation.resume(outcome)
+                }
+            }
+        }
+        // The read-back of the last write lands about three seconds after it; closing sooner
+        // would drop the answer and, on QCY, the multipoint restore that rides it.
+        delay(LET_GO_MS)
+        if (result != null && (result.applied > 0 || result.failed == 0)) {
+            Automation.recordRun(this, rule)
+            Automation.notifyApplied(this, rule)
+        } else {
+            Automation.notifyFailed(this, rule)
+        }
+    }
+
+    private suspend fun connectedForSound(address: String): Boolean {
+        repeat(AUDIO_TRIES) {
+            when (hub.audio.connected(address)) {
+                true -> return true
+                false -> return false
+                null -> delay(AUDIO_STEP_MS)
+            }
+        }
+        return false
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        hub.automation(holds = false)
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL = "automation_work"
+        private const val NOTIFICATION_ID = 4
+        private const val CONNECT_MS = 45_000L
+        private const val STATE_MS = 5_000L
+        private const val APPLY_MS = 120_000L
+        private const val LET_GO_MS = 6_500L
+        private const val AUDIO_TRIES = 8
+        private const val AUDIO_STEP_MS = 250L
+
+        /** Starts the service for [ruleId]; false where Android refuses a background start. */
+        fun apply(context: Context, ruleId: Long): Boolean {
+            val intent = Intent(context, AutomationService::class.java).putExtra(Automation.EXTRA_RULE, ruleId)
+            return try {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (_: IllegalStateException) {
+                // Android refused: the rule waits in its pending window for the next connection.
+                val pending = PendingAutomation(ruleId, System.currentTimeMillis() + AutomationStore.PENDING_WINDOW_MS)
+                Automation.store(context).addPending(pending)
+                Automation.rescheduleAll(context)
+                false
+            }
+        }
+
+        private fun createChannel(context: Context) {
+            val channel = NotificationChannel(CHANNEL, context.getString(R.string.automation_channel), NotificationManager.IMPORTANCE_MIN)
+            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        }
+
+        private fun notification(context: Context): Notification =
+            NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_status)
+                .setContentTitle(context.getString(R.string.automation_working, context.getString(R.string.app_name)))
+                .setOngoing(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .build()
+    }
+}

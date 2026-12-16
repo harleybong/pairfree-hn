@@ -654,6 +654,32 @@ first row and 5 to 8 the second (1x1: slot 1; 2x1: 1-2; 3x1: 1-3; 4x1: 1-4; 2x2:
   (`Hub.widget`). Tapping earbuds other than the ones connected switches the channel to them.
 - Sub-mode words are the Controls tab's (`optionLabel`); an option it has no words for shows its key, spaced.
 
+### Automation (owner, 2026-12-16)
+
+Automation by time and place is Android only, a declared sync exception: it depends on the
+phone's permissions and sensors, and the desktop says so under the profiles instead of
+showing a broken feature. A rule applies a use profile (Game, Music or Street) to one pair
+of earbuds, at a time on chosen days or on arriving at or leaving a place with a radius of
+100, 200 or 500 metres. The place is kept only on the phone and never sent anywhere.
+
+No permission is asked for on opening the screen. Each is explained inside PairFree first
+and asked only when a rule that needs it is saved: notifications, the exact alarm (or the
+approximate time the user chooses instead), and location including in the background for a
+place rule. Without background location a place rule stays inactive and says so, with a
+button to review the permission. Time rules ride `AlarmManager`, exact where allowed;
+place rules ride one shared `LocationManager` stream, five minutes and fifty metres apart
+at most, delivered by PendingIntent. Leaving needs the phone clearly out, past the radius
+with a fifth to spare, so a reading on the edge does not fire arrive and leave in turn.
+Rules are scheduled again on boot and on clock or time zone changes.
+
+Creating the rule is the restart confirmation: applying asks nothing, and the save screen
+warns that the profile may restart the earbuds. Where the earbuds are connected for sound,
+`AutomationService` opens the channel only to apply the profile and lets it go after, as
+the widget service does; the QCY channel is never held in the background waiting. Where
+they are not connected, the rule waits in a pending window of up to two hours and applies
+when they connect, or is skipped with a notice when the window runs out. Success, failure
+and skipping each post a notification, and the rule list shows the last run.
+
 ## Device drawings
 
 - Source files are SVG under `assets/devices/soundpeats/<model>/<look>/`; only `studio` exists

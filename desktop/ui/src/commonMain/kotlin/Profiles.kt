@@ -121,6 +121,8 @@ internal fun profilesPanel(
         Row(cards, 12f),
     )
     if (applying != null && !live) parts += Label(s.text("profile_restarting"), theme.small, theme.accent)
+    // Automation by time and place is Android only, a declared sync exception (preview, section 5).
+    parts += Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText)
     if (notice != null) parts += Label(notice, theme.small, theme.accent)
     return Panel(Column(parts, 12f))
 }

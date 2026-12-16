@@ -142,6 +142,7 @@ class Hub(private val app: Application) {
     private var screensVisible = false
     private var notificationHolds = false
     private var widgetHolds = false
+    private var automationHolds = false
 
     /** Whether the screens are on view: the status notification does not retry over a failure they are showing. */
     val screensAreVisible: Boolean get() = screensVisible
@@ -164,7 +165,7 @@ class Hub(private val app: Application) {
      * again once they are connected. Other brands keep the held channel as before.
      */
     private fun releaseQcyChannel() {
-        if (widgetHolds) return
+        if (widgetHolds || automationHolds) return
         val device = when (val status = connection.status.value) {
             is LinkStatus.Connecting -> status.device
             is LinkStatus.Reconnecting -> status.device
@@ -187,8 +188,14 @@ class Hub(private val app: Application) {
         releaseIfUnused()
     }
 
+    /** An automation rule holds the channel while it applies its profile, or lets it go. */
+    fun automation(holds: Boolean) {
+        automationHolds = holds
+        releaseIfUnused()
+    }
+
     private fun releaseIfUnused() {
-        if (!screensVisible && !notificationHolds && !widgetHolds) connection.disconnect(keepFailure = true)
+        if (!screensVisible && !notificationHolds && !widgetHolds && !automationHolds) connection.disconnect(keepFailure = true)
     }
 
     fun hasPermission(): Boolean =
