@@ -132,6 +132,9 @@ internal object LeScan {
     }
 
     private const val SCAN_MS = 10_000L
+
+    /** QCY's app restarts its scan about every 20 s, as Android's finder cycles; one desktop cycle matches it. */
+    private const val QCY_SCAN_MS = 20_000L
     private const val HARMAN_SERVICE = "fddf"
     private const val SAME_ADDRESS = 3
     private const val ADDRESS_CRC = 2
@@ -166,7 +169,7 @@ internal object LeScan {
         var withoutBattery: QcyFound? = null
         val senders = mutableSetOf<String>()
         log("scanning for QCY earbuds")
-        scan(SCAN_MS, log) { a ->
+        scan(QCY_SCAN_MS, log) { a ->
             val advert = a.manufacturer[company]?.let(QcyAdvert::parse) ?: return@scan false
             if (!advert.matches(address)) return@scan false
             if (senders.add(a.address) && !advert.hasBattery) log("advert without batteries (earbuds in their case?), looking for another")

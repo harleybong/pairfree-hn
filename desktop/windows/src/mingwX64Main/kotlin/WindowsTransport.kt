@@ -11,7 +11,10 @@ import io.github.omegadestroyer.pairfree.brands.LeTarget
 import io.github.omegadestroyer.pairfree.brands.LocalTime
 import io.github.omegadestroyer.pairfree.brands.PlatformInfo
 import io.github.omegadestroyer.pairfree.brands.QcyFound
+import io.github.omegadestroyer.pairfree.brands.QcyLeMemoryStore
 import io.github.omegadestroyer.pairfree.brands.Transport
+import io.github.omegadestroyer.pairfree.eq.TextStore
+import io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvert
 import io.github.omegadestroyer.pairfree.protocol.jbl.JblModel
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
@@ -27,7 +30,9 @@ import platform.windows.SYSTEMTIME
  * Windows' Bluetooth as the brands open their channels through it: the classic serial channel (Winsock) and Bluetooth LE (the Windows
  * Runtime's GATT and advertisement APIs). The AirPods' channel is not here (docs/DESKTOP.md): Windows gives programs no L2CAP.
  */
-class WindowsTransport : Transport {
+class WindowsTransport(settings: TextStore? = null) : Transport {
+    private val qcyMemory = QcyLeMemoryStore(settings)
+
     override val isOn: Boolean get() = true
 
     override fun notPermitted(failure: Throwable): Boolean = false
@@ -81,7 +86,33 @@ class WindowsTransport : Transport {
 
     override suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget? = LeScan.findJbl(model, address, hostName(), log)
 
-    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? = LeScan.findQcy(company, address, log)
+    /**
+     * As Android's QcyFinder: scan in cycles, remember the LE side of an advert with
+     * batteries, and when no advert comes, try the remembered side directly. A pair
+     * that stops advertising after a restart is reached the same way on both.
+     */
+    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? {
+        val remembered = qcyMemory.load(address)
+        val rounds = if (remembered == null) cycles.coerceAtLeast(1) else 1
+        repeat(rounds) { round ->
+            val found = LeScan.findQcy(company, address, log)
+            if (found != null) {
+                if (found.advert.hasBattery) qcyMemory.save(address, found.target.address, found.advert.vendorId)
+                return found
+            }
+            if (round + 1 < rounds) log("no advert yet, scanning again")
+        }
+        if (remembered != null) {
+            log("no advert, trying the remembered LE address of this pair")
+            val advert = QcyAdvert(remembered.vendorId, address, address, null, null, null)
+            return QcyFound(WinLeTarget(remembered.leAddress), advert, remembered = true)
+        }
+        return null
+    }
+
+    override fun forgetQcy(address: String) {
+        qcyMemory.forget(address)
+    }
 
     override suspend fun findSennheiser(names: List<String>, address: String, log: (String) -> Unit): LeTarget? = LeScan.findSennheiser(names, address, log)
 

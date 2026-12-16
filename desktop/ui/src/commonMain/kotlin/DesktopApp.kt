@@ -9,6 +9,7 @@ import io.github.omegadestroyer.pairfree.eq.EqProfile
 import io.github.omegadestroyer.pairfree.eq.EqOpener
 import io.github.omegadestroyer.pairfree.eq.Equalizer
 import io.github.omegadestroyer.pairfree.protocol.Command
+import io.github.omegadestroyer.pairfree.protocol.ConnectionReport
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.brands.ReportInfo
 import io.github.omegadestroyer.pairfree.brands.SoundcoreDriver
@@ -241,6 +242,11 @@ class DesktopApp(
     }
     private var controlsSide = Side.LEFT
     private var reportCopied = false
+    private var connectionReportCopied = false
+
+    private companion object {
+        const val ISSUES = "https://github.com/harleybong/pairfree-hn/issues"
+    }
     private val rowState = RowState()
     private val rowCallbacks = RowCallbacks(
         change = { change -> act { changeSetting(change) } },
@@ -464,12 +470,26 @@ class DesktopApp(
         val status = connection.status.value
         val state = connection.state.value
         if (status is LinkStatus.Failed) {
+            // The failed pair names the message and its official app, not the pair
+            // selected in the sidebar: a QCY failure beside an Edifier selection used
+            // to say to close Edifier Connect (2026-12-16). Android does the same.
+            val failed = status.device
             val reason = when (status.reason) {
                 LinkStatus.Reason.BLUETOOTH_OFF -> s.text("failed_bluetooth_off")
-                LinkStatus.Reason.LOST -> s.text("failed_lost", current.name)
-                else -> s.text("failed_could_not_open", current.name, Brands[current.brand].officialApp)
+                LinkStatus.Reason.LOST -> s.text("failed_lost", failed.name)
+                else -> s.text("failed_could_not_open", failed.name, Brands[failed.soldAs ?: failed.brand].officialApp)
             }
-            return Panel(Column(listOf(Label(reason, theme.body), Button(s.text("try_again"), "retry", true) { act { connect(current) } }), 12f))
+            val rows = mutableListOf<Widget>(Label(reason, theme.body))
+            connectionReport()?.let { report ->
+                rows += Button(s.text("copy_connection_report"), "copy_connection_report") {
+                    host.copyText(report)
+                    connectionReportCopied = true
+                    invalidate()
+                }
+                if (connectionReportCopied) rows += Label(s.text("connection_report_copied"), theme.small, theme.secondaryText)
+            }
+            rows += Button(s.text("try_again"), "retry", true) { act { connect(current) } }
+            return Panel(Column(rows, 12f))
         }
         if (status is LinkStatus.Idle) {
             return Panel(Column(listOf(Label(s.text("disconnected"), theme.body), Button(s.text("connect"), "connect_again", true) { act { connect(current) } }), 12f))
@@ -609,12 +629,21 @@ class DesktopApp(
         )
     }
 
+    /** The connection report for the last failed attempt, as Android offers it; null when nothing failed. */
+    private fun connectionReport(): String? {
+        val attempt = (connection.status.value as? LinkStatus.Failed)?.attempt ?: return null
+        return ConnectionReport.text(
+            ConnectionReport.Attempt(attempt.name, listOf("App" to "PairFree $APP_VERSION") + attempt.facts, attempt.steps),
+            ISSUES,
+        )
+    }
+
     /** The report to paste into an issue: what the earbuds answered, as their brand's driver writes it. */
     private fun deviceReport(): String {
         val now = kotlin.time.Clock.System.now().toString()
         val date = now.take(16).replace('T', ' ') + " UTC"
         val d = (connection.status.value as? LinkStatus.Connected)?.device
-        val info = ReportInfo(d, APP_VERSION, date, "https://github.com/Omega-Destroyer/PairFree/issues", connection.platform)
+        val info = ReportInfo(d, APP_VERSION, date, ISSUES, connection.platform)
         return connection.driver?.report(info) ?: SoundpeatsDriver.plainReport(info, connection.lastReplies, connection.state.value)
     }
 
