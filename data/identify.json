@@ -1,5 +1,5 @@
 {
-  "_about": "How PairFree tells which brand a paired device is, before it connects (docs/DESIGN.md, Finding the earbuds). In order: a service only that brand's devices list (each brand's own code holds its services); else a whole word of the name in brand_words, for exactly one brand; else the name is exactly one of a brand's model names (Sony's names hold no brand word, so its model names are matched as Sony matches them). A name that matches not_ours, or that two brands claim, is left out rather than guessed. The model comes from the earbuds once connected wherever their protocol reports it; the name only gives the first guess. names is the test corpus: real Bluetooth names (from issues, device reports and the brands' own model lists) with the brand each must give, null for devices that are not ours, and the model where the name decides it. Every detection bug gets an entry here.",
+  "_about": "How PairFree tells which brand a paired device is, before it connects (docs/DESIGN.md, Finding the earbuds). In order: a whole word of the name in brand_words, for exactly one brand; else the name is exactly one of a brand's model names (Sony's names hold no brand word, so its model names are matched as Sony matches them); else a service only that brand's devices list (each brand's own code holds its services). The name decides over a listed service because services collide across brands. A name that matches not_ours is left out; a name two brands claim is left to a single listed service, else left out rather than guessed. The model comes from the earbuds once connected wherever their protocol reports it; the name only gives the first guess. names is the test corpus: real Bluetooth names (from issues, device reports and the brands' own model lists) with the brand each must give, null for devices that are not ours, and the model where the name decides it. Every detection bug gets an entry here.",
   "brand_words": {
     "SOUNDPEATS": [
       "SOUNDPEATS",
@@ -1003,6 +1003,22 @@
       "uuids": [
         "00003300-0000-1000-8000-00805f9b34fb"
       ],
+      "brand": "EDIFIER"
+    },
+    {
+      "name": "QCY MeloBuds A30",
+      "uuids": ["0000bf00-0000-1000-8000-00805f9b34fb", "EDF00000-EDFE-DFED-FEDF-EDFEDFEDFEDF", "0000A002-0000-1000-8000-00805F9B34FB"],
+      "brand": "QCY",
+      "note": "Windows report 2026-12-16: the A30 listed a UUID the Edifier catalogue claims for its ZX3 and was taken for Edifier; the announced name decides over a listed service"
+    },
+    {
+      "name": "EDIFIER ZX3",
+      "uuids": ["0000bf00-0000-1000-8000-00805f9b34fb", "4809bf01-1a48-11e9-ab14-d663bd873d93"],
+      "brand": "EDIFIER"
+    },
+    {
+      "name": "ZX3",
+      "uuids": ["0000bf00-0000-1000-8000-00805f9b34fb"],
       "brand": "EDIFIER"
     }
   ]

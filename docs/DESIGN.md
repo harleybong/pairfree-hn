@@ -527,13 +527,15 @@ PairFree decides the **brand** of each paired audio device first, then lets that
 (`Identify` in the protocol module, from `data/identify.json`):
 
 1. A name in `not_ours` is left out.
-2. A service only one brand's devices list decides (Soundcore's vendor service, the Galaxy Buds' own services,
-   Sony's, Bose's, Apple's, Nothing's, the Pixel Buds' two). The standard serial service and Airoha's decide nothing: many brands
+2. A whole word of the name that names one brand (`brand_words`: "JBL", "Galaxy", "soundcore", ...), or the name
+   as exactly one brand's model name (Sony's, whose names hold no brand word, as Sony matches them), decides
+   over a listed service: services collide across brands (a QCY MeloBuds A30 on Windows listed a UUID the
+   Edifier catalogue claims for its ZX3 and was taken for Edifier), while the announced name is the earbuds' own.
+3. Else a service only one brand's devices list decides (Soundcore's vendor service, the Galaxy Buds' own services,
+   Sony's, Bose's, Apple's, Nothing's, the Pixel Buds' two, QCY's JieLi service). The standard serial service and Airoha's decide nothing: many brands
    offer them.
-3. Else a whole word of the name that names one brand (`brand_words`: "JBL", "Galaxy", "soundcore", ...).
-4. Else the name is exactly one brand's model name (Sony's, whose names hold no brand word, as Sony matches them).
 
-Two brands claiming a device leave it out rather than guess. The **model** comes from the earbuds once
+A name two brands claim is left to a single listed service, else left out rather than guess. The **model** comes from the earbuds once
 connected wherever their protocol reports one (product ids, model ids, firmware codes); the name only gives the
 first guess. `names` in `data/identify.json` is the test corpus, and every detection bug gets an entry there;
 `IdentifyTest` also checks that every model name in each brand's table comes out as that brand.

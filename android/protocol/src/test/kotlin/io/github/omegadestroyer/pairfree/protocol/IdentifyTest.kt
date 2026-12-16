@@ -53,6 +53,27 @@ class IdentifyTest {
         }
     }
 
+    /** The announced name decides over a listed service, because services collide across brands. */
+    @Test
+    fun theNameDecidesOverACollidingService() {
+        val edifierZx3Search = "0000bf00-0000-1000-8000-00805f9b34fb"
+        val edifierSpp = "EDF00000-EDFE-DFED-FEDF-EDFEDFEDFEDF"
+        val qcyJieli = "0000A002-0000-1000-8000-00805F9B34FB"
+        // The Windows report of 2026-12-16: a QCY MeloBuds A30 listing the ZX3 search UUID was taken for Edifier.
+        assertEquals(Maker.QCY, Identify.maker("QCY MeloBuds A30", listOf(edifierZx3Search, edifierSpp, qcyJieli)))
+        assertEquals(Maker.QCY, Identify.maker("QCY MeloBuds A30", listOf(edifierSpp)))
+        // A model name without the brand word decides too.
+        assertEquals(Maker.QCY, Identify.maker("Melobuds ANC", listOf(edifierSpp)))
+        // A real ZX3 stays Edifier, by brand word, by model name, and by its service alone under a silent name.
+        assertEquals(Maker.EDIFIER, Identify.maker("EDIFIER ZX3", listOf(edifierZx3Search, "4809bf01-1a48-11e9-ab14-d663bd873d93")))
+        assertEquals(Maker.EDIFIER, Identify.maker("ZX3", listOf(edifierZx3Search)))
+        assertEquals(Maker.EDIFIER, Identify.maker("Headphones", listOf("4809a501-1a48-11e9-ab14-d663bd873d93")))
+        // Another JieLi brand listing QCY's service keeps its own name.
+        assertEquals(Maker.SOUNDPEATS, Identify.maker("SOUNDPEATS Capsule3 Pro", listOf(qcyJieli)))
+        // A silent name with two brands' services is still left out.
+        assertEquals(null, Identify.maker("Headphones", listOf(edifierSpp, qcyJieli)))
+    }
+
     /** Every Skullcandy product, with the brand word in front, is Skullcandy's (its own names are too generic to stand alone: Mod, Rail, Dime). */
     @Test
     fun everySkullcandyProductWithItsBrandWord() {

@@ -22,7 +22,9 @@ import io.github.omegadestroyer.pairfree.protocol.nothing.NothingModels
 import io.github.omegadestroyer.pairfree.protocol.nothing.NothingWire
 import io.github.omegadestroyer.pairfree.protocol.onemore.OneMoreModels
 import io.github.omegadestroyer.pairfree.protocol.pixel.PixelModels
+import io.github.omegadestroyer.pairfree.protocol.qcy.JieliWire
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyModels
+import io.github.omegadestroyer.pairfree.protocol.qcy.QcyWire
 import io.github.omegadestroyer.pairfree.protocol.samsung.SamsungModels
 import io.github.omegadestroyer.pairfree.protocol.sennheiser.Gaia2Models
 import io.github.omegadestroyer.pairfree.protocol.sennheiser.Gaia2Wire
@@ -46,11 +48,13 @@ public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE
  * picks the model, and its protocol reports the model once connected.
  *
  * 1. A name in the not-ours list ([IdentifyTables.NOT_OURS]) is no brand of ours.
- * 2. A service only one brand's devices list decides; with two such brands the name (steps 3 and 4) decides between those two, else nothing.
- * 3. Else a whole word of the name that is one brand's ([IdentifyTables.BRAND_WORDS]).
- * 4. Else the name is exactly a model name of one brand (Sony's as Sony matches them: its names hold no brand word).
+ * 2. A whole word of the name that is one brand's ([IdentifyTables.BRAND_WORDS]), or the name as exactly one
+ *    brand's model name, decides over a listed service: services collide across brands (a QCY MeloBuds A30 on
+ *    Windows listed a UUID the Edifier catalogue claims for its ZX3, and was taken for Edifier), while the
+ *    name the earbuds announce is theirs. Sony's model names match as Sony matches them: they hold no brand word.
+ * 3. Else a service only one brand's devices list decides; with two such brands and a silent name, nothing.
  *
- * Two brands claiming a device at any step leave it out rather than guess.
+ * Two brands claiming a device by name leave it out rather than guess, unless one listed service decides.
  */
 public object Identify {
     private val WORD_SPLIT = Regex("[^A-Z0-9+]+")
@@ -65,15 +69,15 @@ public object Identify {
         if (notOursWords.any { phrase -> containsPhrase(words, phrase) }) return null
         val serviceUuids = uuids.map { it.lowercase() }
         val byService = Maker.entries.filter { hasOwnService(it, serviceUuids) }
-        // Two brands' services on one device (a user's "Nothing Ear" listed Nothing's and another brand's, issue #30) are told apart by the name, never guessed.
-        val only = byService.singleOrNull()
-        if (only != null && only != Maker.ONEPLUS) return only
-        // OnePlus's service may sit on other makers' OPPO-based chips (a hypothesis for issue #30), so a name that is another brand's decides over it.
-        if (only == Maker.ONEPLUS) return byName(Maker.entries.filter { it != Maker.ONEPLUS }, n, words)?.value ?: Maker.ONEPLUS
-        return byName(byService.ifEmpty { Maker.entries }, n, words)?.value
+        // The name decides over a listed service: services collide across brands (OnePlus's may sit on other
+        // makers' OPPO-based chips, issue #30; a QCY MeloBuds A30 on Windows listed a UUID the Edifier
+        // catalogue claims for its ZX3 and was taken for Edifier), while the announced name is the earbuds' own.
+        byName(Maker.entries, n, words)?.value?.let { return it }
+        // A silent or ambiguous name leaves it to the services: one brand's service decides, two leave it out.
+        return byService.singleOrNull()
     }
 
-    /** Steps 3 and 4 over [candidates]: a brand word of the name, else the name as a model name; null when neither says. */
+    /** Step 2 over [candidates]: a brand word of the name, else the name as a model name; null when neither says. */
     private fun byName(candidates: List<Maker>, name: String, words: List<String>): Claim? =
         single(candidates.filter { m -> brandWords.getValue(m.name).any { w -> w in words } })
             ?: single(candidates.filter { modelName(it, name) })
@@ -98,12 +102,14 @@ public object Identify {
             Maker.NOTHING -> NothingWire.SERVICE_UUID.lowercase() in list
             Maker.ONEPLUS -> OneplusWire.SPP_UUID.lowercase() in list
             Maker.PIXEL -> PixelModels.hasService(list)
+            // QCY's JieLi RCSP service and its older custom service; other JieLi brands may list them too, so the name still decides first.
+            Maker.QCY -> JieliWire.SERVICE.lowercase() in list || QcyWire.SERVICE.lowercase() in list
             // Sennheiser's GAIA 3 serial service (its own UUID, not Qualcomm's) and the one that differs in its last letter for GAIA v2: Smart Control opens them.
             Maker.SENNHEISER -> SennheiserWire.CLASSIC_UUID.lowercase() in list || Gaia2Wire.SPP_UUID.lowercase() in list || NautilusWire.SPP_UUID.lowercase() in list
             // The standard serial service, and Airoha's and JieLi's, which other brands' earbuds offer too.
             // Skullcandy's own serial services: the AT one its Airoha earbuds list and Bragi's RPC one (docs/skullcandy/PROTOCOL.md section 9).
             Maker.SKULLCANDY -> SkullcandyServices.AT.lowercase() in list || SkullcandyServices.RPC.lowercase() in list
-            Maker.SOUNDPEATS, Maker.JBL, Maker.QCY, Maker.ONEMORE, Maker.EARFUN, Maker.CAMBRIDGE, Maker.JABRA, Maker.HUAWEI, Maker.BASEUS, Maker.DELL, Maker.FAIRBUDS, Maker.MOONDROP -> false
+            Maker.SOUNDPEATS, Maker.JBL, Maker.ONEMORE, Maker.EARFUN, Maker.CAMBRIDGE, Maker.JABRA, Maker.HUAWEI, Maker.BASEUS, Maker.DELL, Maker.FAIRBUDS, Maker.MOONDROP -> false
         }
     }
 
