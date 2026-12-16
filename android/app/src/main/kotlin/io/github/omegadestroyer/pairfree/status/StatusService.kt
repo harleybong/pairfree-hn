@@ -42,6 +42,7 @@ import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.widget.WidgetOptions
 import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.Setting
+import io.github.omegadestroyer.pairfree.protocol.SettingGroup
 import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
 import io.github.omegadestroyer.pairfree.widget.WidgetLabels
@@ -58,10 +59,11 @@ import kotlinx.coroutines.launch
 
 /**
  * PairFree's status notification (docs/DESIGN.md, Notification). While earbuds whose choice is
- * PairFree's ([StatusChoice]) are connected, it holds the channel through the [hub] and shows
- * their battery and noise mode, with a button for the next noise mode and one for game mode,
- * each where the earbuds have it. It ends when the earbuds disconnect, when the user picks
- * another choice or other earbuds, or when the channel cannot be opened. That the earbuds are
+ * PairFree's ([StatusChoice]) are connected, it shows their battery and noise mode, with a
+ * button for the next noise mode and one for game mode, each where the earbuds have it. For
+ * QCY earbuds it stays after their control channel is let go in the background, showing the
+ * last reading without holding that channel. It ends when the earbuds disconnect or when the
+ * user picks another choice or other earbuds. That the earbuds are
  * gone it learns from Android's disconnect broadcast and from Bluetooth turning off, and, should
  * a broadcast not arrive, from their sound profiles ([io.github.omegadestroyer.pairfree.bluetooth.AudioLinks]).
  */
@@ -70,6 +72,10 @@ class StatusService : Service() {
     private var watching: Job? = null
     private var device: Paired? = null
     private var shown: String? = null
+
+    /** The last reading of [device], kept for a QCY notification whose channel was let go. */
+    private var lastState = EarbudState()
+    private var lastGroups: List<SettingGroup> = emptyList()
 
     /** When the notification started, so earbuds that are still connecting get a moment. */
     private var since = 0L
@@ -126,7 +132,18 @@ class StatusService : Service() {
         // Android wants the notification at once, on every start: the earbuds as they stand when
         // the channel is open already, else connecting. A placeholder here would stay until the
         // earbuds next change something.
-        val first = if (onIt) StatusNotification.build(this, target, hub.connection.state.value, status, hub.connection.settings.value) else StatusNotification.build(this, target, EarbudState(), LinkStatus.Idle, emptyList())
+        val released = target?.brand == Brand.QCY && !onIt
+        val firstState = when {
+            onIt -> hub.connection.state.value
+            released && device?.address == target?.address -> lastState
+            else -> EarbudState()
+        }
+        val firstGroups = when {
+            onIt -> hub.connection.settings.value
+            released && device?.address == target?.address -> lastGroups
+            else -> emptyList()
+        }
+        val first = StatusNotification.build(this, target, firstState, if (onIt) status else LinkStatus.Idle, firstGroups, channelReleased = released)
         ServiceCompat.startForeground(this, NOTIFICATION_ID, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         shown = key(first)
         if (target == null) return stop()
@@ -134,14 +151,18 @@ class StatusService : Service() {
         // opening started in the background when the earbuds connect for sound holds their LE
         // channel, they stop advertising, and the next open cannot find them again, which is
         // what turning the notification off used to fix by hand (MeloBuds A30, 2026-12-15).
-        // The notification starts once the screens have them connected (Hub.releaseQcyChannel).
-        if (target.brand == Brand.QCY && !onIt && !hub.screensAreVisible) return stop()
-        if (device?.address != target.address) since = SystemClock.elapsedRealtime()
+        // The notification itself still starts and stays, with the last reading when there
+        // is one, and opening PairFree is what opens the channel again.
+        if (device?.address != target.address) {
+            since = SystemClock.elapsedRealtime()
+            lastState = EarbudState()
+            lastGroups = emptyList()
+        }
         device = target
         hub.audio.start()
         listen()
         hub.notification(holds = true)
-        if (!onIt) hub.connection.connect(target)
+        if (!onIt && QcyNotificationPolicy.openChannelOnShow(target.brand, hub.screensAreVisible)) hub.connection.connect(target)
         if (watching == null) {
             watching = scope.launch {
                 launch { watchLink() }
@@ -189,13 +210,28 @@ class StatusService : Service() {
         combine(hub.connection.status, hub.connection.state, hub.connection.settings) { s, st, groups -> Triple(s, st, groups) }.collect { (status, state, groups) ->
             val current = device ?: return@collect
             when (status) {
-                // Not on to the lines below: they would post a notification again after stop() took it down.
-                is LinkStatus.Idle -> return@collect stop()
+                is LinkStatus.Idle -> {
+                    // The QCY channel being let go behind the screens is not the earbuds
+                    // going away: the notification stays with the last reading while they
+                    // are connected for sound, and watchLink ends it when they are not.
+                    // An Idle on the screens is the user switching earbuds, and ends it.
+                    if (!QcyNotificationPolicy.keepAfterChannelLoss(current.brand, hub.screensAreVisible, hub.audio.connected(current.address), SystemClock.elapsedRealtime() - since < LINK_GRACE_MS)) {
+                        return@collect stop()
+                    }
+                }
                 is LinkStatus.Connected -> {
                     retries = 0
                     if (status.device.address != current.address) {
                         // The screens switched earbuds: follow them if the user wants this notification for them.
-                        if (wanted(this, status.device)) device = status.device else return@collect stop()
+                        if (wanted(this, status.device)) {
+                            device = status.device
+                            lastState = EarbudState()
+                            lastGroups = emptyList()
+                        } else return@collect stop()
+                    }
+                    if (device?.address == status.device.address) {
+                        lastState = state
+                        lastGroups = groups
                     }
                 }
                 is LinkStatus.Failed -> {
@@ -209,7 +245,7 @@ class StatusService : Service() {
                         retries++
                         delay(RETRY_MS)
                         hub.connection.connect(current)
-                    } else {
+                    } else if (!QcyNotificationPolicy.keepAfterFailure(current.brand, hub.audio.connected(current.address), SystemClock.elapsedRealtime() - since < LINK_GRACE_MS)) {
                         return@collect stop()
                     }
                 }
@@ -217,11 +253,14 @@ class StatusService : Service() {
             }
             // Building the notification (two RemoteViews and its PendingIntents) only pays when what it
             // shows changes: state and settings arrive in bursts that often leave it as it was.
-            val key = StatusNotification.showsKey(this, device, state, status, groups)
+            val released = device?.brand == Brand.QCY && status !is LinkStatus.Connected && status !is LinkStatus.Connecting && status !is LinkStatus.Reconnecting
+            val shownState = if (released) lastState else state
+            val shownGroups = if (released) lastGroups else groups
+            val key = StatusNotification.showsKey(this, device, shownState, status, shownGroups, channelReleased = released)
             if (key != shown) {
                 shown = key
                 if (canNotify(this)) {
-                    NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, StatusNotification.build(this, device, state, status, groups))
+                    NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, StatusNotification.build(this, device, shownState, status, shownGroups, channelReleased = released))
                 }
             }
         }
@@ -239,7 +278,14 @@ class StatusService : Service() {
             delay(PUT_BACK_MS)
             if (device != earbuds || !canNotify(this@StatusService)) return@launch
             val hub = hub
-            val notification = StatusNotification.build(this@StatusService, earbuds, hub.connection.state.value, hub.connection.status.value, hub.connection.settings.value)
+            val status = hub.connection.status.value
+            val released = earbuds.brand == Brand.QCY && status !is LinkStatus.Connected && status !is LinkStatus.Connecting && status !is LinkStatus.Reconnecting
+            val notification = StatusNotification.build(
+                this@StatusService, earbuds,
+                if (released) lastState else hub.connection.state.value, status,
+                if (released) lastGroups else hub.connection.settings.value,
+                channelReleased = released,
+            )
             shown = key(notification)
             NotificationManagerCompat.from(this@StatusService).notify(NOTIFICATION_ID, notification)
         }
@@ -287,8 +333,12 @@ class StatusService : Service() {
         }
         hub.askProfile(earbuds.address, profile)
         if (canNotify(this)) {
+            val released = earbuds.brand == Brand.QCY && status !is LinkStatus.Connected && status !is LinkStatus.Connecting && status !is LinkStatus.Reconnecting
             val notification = StatusNotification.build(
-                this, earbuds, connection.state.value, connection.status.value, connection.settings.value,
+                this, earbuds,
+                if (released) lastState else connection.state.value, status,
+                if (released) lastGroups else connection.settings.value,
+                channelReleased = released,
             )
             shown = key(notification)
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
@@ -329,6 +379,8 @@ class StatusService : Service() {
         watching = null
         device = null
         shown = null
+        lastState = EarbudState()
+        lastGroups = emptyList()
         if (listening) {
             listening = false
             unregisterReceiver(links)
@@ -422,6 +474,25 @@ class StatusService : Service() {
     }
 }
 
+/**
+ * When a QCY status notification stays without its control channel. The channel is let go
+ * behind the screens so the earbuds advertise again and the other device can take the
+ * control, but the notification the user configured is about the earbuds being connected
+ * for sound, so it stays with the last reading until they disconnect. It never opens the
+ * QCY channel on its own in the background.
+ */
+internal object QcyNotificationPolicy {
+    fun keepAfterChannelLoss(
+        brand: Brand, screensVisible: Boolean, audioConnected: Boolean?, withinGrace: Boolean,
+    ): Boolean = brand == Brand.QCY && !screensVisible && (audioConnected != false || withinGrace)
+
+    fun keepAfterFailure(brand: Brand, audioConnected: Boolean?, withinGrace: Boolean): Boolean =
+        brand == Brand.QCY && (audioConnected != false || withinGrace)
+
+    fun openChannelOnShow(brand: Brand, screensVisible: Boolean): Boolean =
+        brand != Brand.QCY || screensVisible
+}
+
 /** Starts the status notification when supported earbuds connect, and ends it when they disconnect. */
 class ConnectionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -459,27 +530,42 @@ internal object StatusNotification {
         /** Whether each button is a profile that must open the app instead of applying from the service. */
         val firstOpensProfile: Boolean,
         val secondOpensProfile: Boolean,
+        /** Whether each button opens PairFree because the QCY channel was let go. */
+        val firstOpensApp: Boolean,
+        val secondOpensApp: Boolean,
         val address: String?,
+        val channelReleased: Boolean,
     ) {
         // The button kind and the address are part of what shows: a state change
         // that turns a direct profile apply into a restart, or another pair of
         // earbuds with the same name, must rebuild the PendingIntents too.
         val key: String get() = listOf(
             title, line, noise, game, gameBlocked, look.id, first, second,
-            firstOpensProfile, secondOpensProfile, address,
+            firstOpensProfile, secondOpensProfile, firstOpensApp, secondOpensApp, address, channelReleased,
         ).joinToString("|")
     }
 
     /** What a notification for [device] in [state] would show, as the key [StatusService] compares. */
-    fun showsKey(context: Context, device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): String =
-        with(context) { shows(device, state, status, groups).key }
+    fun showsKey(
+        context: Context, device: Paired?, state: EarbudState, status: LinkStatus,
+        groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>,
+        channelReleased: Boolean = false,
+    ): String = with(context) { shows(device, state, status, groups, channelReleased).key }
 
-    private fun Context.shows(device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): Shows {
+    private fun Context.shows(
+        device: Paired?, state: EarbudState, status: LinkStatus,
+        groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>,
+        channelReleased: Boolean = false,
+    ): Shows {
         val title = device?.shownName ?: getString(R.string.app_name)
-        val connected = status is LinkStatus.Connected
-        val line = when (status) {
-            is LinkStatus.Connected -> batteryLine(state) ?: getString(R.string.status_connected)
-            is LinkStatus.Reconnecting -> getString(R.string.status_reconnecting)
+        // A released QCY channel still shows the last reading of earbuds connected for
+        // sound. The buttons that need the channel open PairFree instead, through
+        // opensProfile below and the service refusing a write with no channel open.
+        val connected = status is LinkStatus.Connected || channelReleased
+        val line = when {
+            channelReleased -> batteryLine(state) ?: getString(R.string.status_connected)
+            status is LinkStatus.Connected -> batteryLine(state) ?: getString(R.string.status_connected)
+            status is LinkStatus.Reconnecting -> getString(R.string.status_reconnecting)
             else -> getString(R.string.status_connecting)
         }
         // What the two buttons do for these earbuds (issue 72): the noise modes, a switch the earbuds offer, or nothing.
@@ -522,22 +608,30 @@ internal object StatusNotification {
         }
         return Shows(
             title, line, noise, game, gameBlocked, Looks.chosen(this), first, second,
-            opensProfile(first), opensProfile(second), device?.address,
+            opensProfile(first), opensProfile(second),
+            channelReleased && first != StatusSettings.NONE && StatusSettings.profileOf(first) == null,
+            channelReleased && second != StatusSettings.NONE && StatusSettings.profileOf(second) == null,
+            device?.address, channelReleased,
         )
     }
 
-    fun build(context: Context, device: Paired?, state: EarbudState, status: LinkStatus, groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>): Notification = with(context) {
-        val shows = shows(device, state, status, groups)
+    fun build(
+        context: Context, device: Paired?, state: EarbudState, status: LinkStatus,
+        groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>,
+        channelReleased: Boolean = false,
+    ): Notification = with(context) {
+        val shows = shows(device, state, status, groups, channelReleased)
         val (title, line, noise, game, gameBlocked, look, first) = shows
-        val nextNoise = if (shows.firstOpensProfile && device != null) {
-            profileActivity(context, device, StatusSettings.profileOf(first)!!, 1)
-        } else {
-            action(context, StatusService.ACTION_NEXT_NOISE)
+        val openApp = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val nextNoise = when {
+            shows.firstOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(first)!!, 1)
+            shows.firstOpensApp -> openApp
+            else -> action(context, StatusService.ACTION_NEXT_NOISE)
         }
-        val toggleGame = if (shows.secondOpensProfile && device != null) {
-            profileActivity(context, device, StatusSettings.profileOf(shows.second)!!, 2)
-        } else {
-            action(context, StatusService.ACTION_GAME_MODE)
+        val toggleGame = when {
+            shows.secondOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(shows.second)!!, 2)
+            shows.secondOpensApp -> openApp
+            else -> action(context, StatusService.ACTION_GAME_MODE)
         }
 
         val small = RemoteViews(packageName, R.layout.status_notification).apply {
@@ -564,7 +658,7 @@ internal object StatusNotification {
             setViewVisibility(R.id.status_buttons, if (noise == null && game == null) View.GONE else View.VISIBLE)
         }
 
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = openApp
         NotificationCompat.Builder(context, StatusService.CHANNEL)
             .setSmallIcon(R.drawable.ic_status)
             // The look's accent on the icon. The rest stays in the system's own notification styles, which every look sits on.

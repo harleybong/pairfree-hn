@@ -550,8 +550,15 @@ uncategorised goes in `not_ours`.
 ### Notification (owner, 2026-10-13; the choice with Fast Pair, 2026-10-14)
 
 - Shown while supported earbuds are connected (`status/StatusService.kt`, a connected-device
-  foreground service holding the channel), with their name, battery for left, case and right
-  (percent, or steps such as 3/5), and the noise mode.
+  foreground service), with their name, battery for left, case and right
+  (percent, or steps such as 3/5), and the noise mode. QCY earbuds stop advertising while
+  PairFree holds their LE channel, so that channel is let go 15 s after the screens hide,
+  long enough for a quick leave and return not to reconnect, and the notification then
+  stays with the last reading while the earbuds are connected for sound, without holding
+  the channel or opening it again in the background. Its buttons open PairFree until the
+  screens reconnect. Other brands keep the held channel as before. On the desktop, hiding
+  to the tray is an explicit act, so the QCY channel is still let go at once there and the
+  tray menu offers to connect the control again.
 - It ends when the earbuds disconnect: on Android's disconnect broadcast, when Bluetooth turns
   off, and, should the broadcast not arrive, once the earbuds are no longer connected for sound
   (A2DP, hands-free or LE Audio, through Android's profile proxies; `bluetooth/AudioLinks.kt`),

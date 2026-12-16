@@ -52,6 +52,8 @@ import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -143,6 +145,7 @@ class Hub(private val app: Application) {
     private var notificationHolds = false
     private var widgetHolds = false
     private var automationHolds = false
+    private var qcyRelease: Job? = null
 
     /** Whether the screens are on view: the status notification does not retry over a failure they are showing. */
     val screensAreVisible: Boolean get() = screensVisible
@@ -150,8 +153,31 @@ class Hub(private val app: Application) {
     /** The screens are on view, or not: they need the channel only while they are. */
     fun screens(visible: Boolean) {
         screensVisible = visible
-        if (!visible) releaseQcyChannel()
+        if (visible) {
+            qcyRelease?.cancel()
+            qcyRelease = null
+        } else {
+            scheduleQcyRelease()
+        }
         releaseIfUnused()
+    }
+
+    /**
+     * Leaving PairFree for a moment, to answer something or check another app, is not closing
+     * it: the QCY channel stays for [QCY_RELEASE_GRACE_MS], so coming straight back does not
+     * reconnect. Once the grace passes with the screens still hidden, the channel is let go
+     * as before and the earbuds advertise again for the next open or for the other device.
+     */
+    private fun scheduleQcyRelease() {
+        qcyRelease?.cancel()
+        qcyRelease = scope.launch {
+            delay(QCY_RELEASE_GRACE_MS)
+            qcyRelease = null
+            if (!screensVisible) {
+                releaseQcyChannel()
+                releaseIfUnused()
+            }
+        }
     }
 
     /**
@@ -160,9 +186,11 @@ class Hub(private val app: Application) {
      * close left the MeloBuds A30 unreachable on the next open: no advert, the remembered LE
      * side gone and the classic serial channel refused, while turning the notification off,
      * which dropped the channel cleanly, made it connect again (owner, 2026-12-15). So the
-     * notification does not hold a QCY channel past the screens: it is closed cleanly here,
-     * the earbuds advertise again, and the next open finds them and starts the notification
-     * again once they are connected. Other brands keep the held channel as before.
+     * notification does not hold a QCY channel past the screens for good: after the grace in
+     * [scheduleQcyRelease] it is closed cleanly here, the earbuds advertise again, and the
+     * next open finds them. The notification itself stays while the earbuds are connected
+     * for sound, showing the last reading, without holding this channel. Other brands keep
+     * the held channel as before.
      */
     private fun releaseQcyChannel() {
         if (widgetHolds || automationHolds) return
@@ -185,12 +213,14 @@ class Hub(private val app: Application) {
     /** The home screen widget holds the channel while it applies a tap, or lets it go. */
     fun widget(holds: Boolean) {
         widgetHolds = holds
+        if (!holds && !screensVisible && qcyRelease == null) releaseQcyChannel()
         releaseIfUnused()
     }
 
     /** An automation rule holds the channel while it applies its profile, or lets it go. */
     fun automation(holds: Boolean) {
         automationHolds = holds
+        if (!holds && !screensVisible && qcyRelease == null) releaseQcyChannel()
         releaseIfUnused()
     }
 
@@ -396,6 +426,8 @@ class Hub(private val app: Application) {
         private const val KEY_OWN_SESSIONS = "own_sessions"
 
         /** Frames this close to PairFree's own session count as its own. */
+        /** How long a QCY channel survives the screens hiding, so a quick return does not reconnect. */
+        private const val QCY_RELEASE_GRACE_MS = 15_000L
         private const val OWN_MARGIN_MS = 1_500L
         private const val OWN_SESSIONS_KEPT_MS = 7L * 24 * 60 * 60 * 1000
         private const val MAX_OWN_SESSIONS = 200
