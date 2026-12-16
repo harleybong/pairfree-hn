@@ -40,6 +40,9 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.automation.Automation
 import io.github.omegadestroyer.pairfree.automation.AutomationRule
+import io.github.omegadestroyer.pairfree.automation.DAYS_MASK_ALL
+import io.github.omegadestroyer.pairfree.automation.DAYS_MASK_WEEKDAYS
+import io.github.omegadestroyer.pairfree.automation.DAYS_MASK_WEEKENDS
 import io.github.omegadestroyer.pairfree.automation.AutomationTrigger
 import io.github.omegadestroyer.pairfree.automation.PlaceMoment
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
@@ -201,9 +204,9 @@ private fun ruleLine(rule: AutomationRule): String {
 
 @Composable
 private fun daysLabel(mask: Int): String = when (mask) {
-    0, 0x7F -> stringResource(R.string.automation_every_day)
-    0x1F -> stringResource(R.string.automation_weekdays)
-    0x60 -> stringResource(R.string.automation_weekends)
+    0, DAYS_MASK_ALL -> stringResource(R.string.automation_every_day)
+    DAYS_MASK_WEEKDAYS -> stringResource(R.string.automation_weekdays)
+    DAYS_MASK_WEEKENDS -> stringResource(R.string.automation_weekends)
     else -> listOf(
         R.string.automation_day_mon, R.string.automation_day_tue, R.string.automation_day_wed,
         R.string.automation_day_thu, R.string.automation_day_fri, R.string.automation_day_sat,
@@ -337,8 +340,8 @@ private fun RuleEditor(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip(stringResource(R.string.automation_every_day), draft.daysMask == 0) { draft = draft.copy(daysMask = 0) }
-                Chip(stringResource(R.string.automation_weekdays), draft.daysMask == 0x1F) { draft = draft.copy(daysMask = 0x1F) }
-                Chip(stringResource(R.string.automation_weekends), draft.daysMask == 0x60) { draft = draft.copy(daysMask = 0x60) }
+                Chip(stringResource(R.string.automation_weekdays), draft.daysMask == DAYS_MASK_WEEKDAYS) { draft = draft.copy(daysMask = DAYS_MASK_WEEKDAYS) }
+                Chip(stringResource(R.string.automation_weekends), draft.daysMask == DAYS_MASK_WEEKENDS) { draft = draft.copy(daysMask = DAYS_MASK_WEEKENDS) }
             }
             Text(stringResource(R.string.automation_exact_note), style = Look.type.small, color = Look.colors.secondaryText)
         } else {

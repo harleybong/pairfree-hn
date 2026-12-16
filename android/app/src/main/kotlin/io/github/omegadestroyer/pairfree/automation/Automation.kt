@@ -15,6 +15,11 @@ import kotlin.math.sqrt
 /** What starts an automation rule (the approved preview, section 5). Android only. */
 enum class AutomationTrigger { SCHEDULE, PLACE }
 
+/** Day masks for a schedule rule: bit 0 is Monday and bit 6 is Sunday. */
+const val DAYS_MASK_ALL = 127
+const val DAYS_MASK_WEEKDAYS = 31
+const val DAYS_MASK_WEEKENDS = 96
+
 /** For a place rule: arriving at the place, or leaving it. */
 enum class PlaceMoment { ARRIVE, LEAVE }
 
