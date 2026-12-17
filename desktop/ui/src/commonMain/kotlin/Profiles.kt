@@ -184,7 +184,7 @@ private fun checkRow(
 
 /** A tick box: filled with a check where it is on, an outline where it is not. */
 private class CheckBox(private val checked: Boolean) : Widget() {
-    override fun height(ctx: Ctx, width: Float) = 22f
+    override fun measure(ctx: Ctx, width: Float) = 22f
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
@@ -202,7 +202,7 @@ private class CheckBox(private val checked: Boolean) : Widget() {
 
 /** A profile's mark: a gamepad, a note, or wind, drawn with the toolkit's lines and circles. */
 private class ProfileMark(private val profile: UseProfile, private val color: Int) : Widget() {
-    override fun height(ctx: Ctx, width: Float) = 24f
+    override fun measure(ctx: Ctx, width: Float) = 24f
 
     override fun draw(ctx: Ctx) {
         val c = ctx.canvas
@@ -237,7 +237,7 @@ private val spinnerStart = TimeSource.Monotonic.markNow()
 
 /** A turning arc while a profile applies, in the mark's place. */
 private class SpinnerMark(private val color: Int) : Widget() {
-    override fun height(ctx: Ctx, width: Float) = 24f
+    override fun measure(ctx: Ctx, width: Float) = 24f
 
     override fun draw(ctx: Ctx) {
         val c = ctx.canvas

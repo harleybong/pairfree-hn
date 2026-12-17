@@ -215,7 +215,7 @@ private fun partColor(part: BatteryPart, theme: Theme): Int = when (part) {
 }
 
 private class LegendDot(private val color: Int) : Widget() {
-    override fun height(ctx: Ctx, width: Float) = 12f
+    override fun measure(ctx: Ctx, width: Float) = 12f
 
     override fun draw(ctx: Ctx) {
         ctx.canvas.fillCircle(x + 5f, y + h / 2f, 5f, color)
@@ -235,7 +235,7 @@ private class BatteryGraph(
     private val theme: Theme,
     private val onPick: (BatteryPart, BatterySample) -> Unit,
 ) : Clickable("battery_graph", true, {}) {
-    override fun height(ctx: Ctx, width: Float) = 180f
+    override fun measure(ctx: Ctx, width: Float) = 180f
 
     override fun press(px: Float, py: Float) {
         val start = now - rangeDays * 86_400L
