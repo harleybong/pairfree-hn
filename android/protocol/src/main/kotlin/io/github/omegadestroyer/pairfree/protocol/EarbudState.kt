@@ -21,6 +21,8 @@ public data class EarbudState(
     val noiseModeValues: List<Int>? = null,
     /** Charging by battery command, only where the earbuds report it (QCY bit 7, Nothing bit 7). */
     val batteryCharging: Map<Command, Boolean> = emptyMap(),
+    /** Product name read from the accessory when its protocol reports a model identity. */
+    val modelName: String? = null,
 ) {
     /** Applies one received frame. Frames that are not replies the app understands are ignored. */
     public fun update(frame: Frame): EarbudState {

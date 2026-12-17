@@ -351,6 +351,13 @@ abstract class BrandSpec(val brand: Brand) {
     /** True when finding the earbuds may take an LE scan, so the permission is asked for when the user opens them. */
     open val needsScan: Boolean get() = false
 
+    /**
+     * How an advert of the brand's own earbuds places a paired device whose name tells nothing, as the vendor's app finds them (owner,
+     * 2026-12-15, issue #393; docs/DESIGN.md, Finding the earbuds). Null where the brand's app does not match adverts to the paired address.
+     * The scan runs only when the user asks for it on the connect screen ("Find renamed earbuds"), never for a device already placed.
+     */
+    open val placeByAdvert: io.github.omegadestroyer.pairfree.protocol.AdvertRule? get() = null
+
     /** True when this device may need the scan: by default the brand's [needsScan]; Sennheiser's only for the products Smart Control opens over LE. */
     open fun needsScan(device: Paired): Boolean = needsScan
 
@@ -499,6 +506,15 @@ interface PersonifiHost {
     /** True on the open-fit models. */
     val openFit: Boolean
 
+    /** False on the models whose wizard tests the nine frequencies only (PersoniFi 2.0). */
+    val extraTones: Boolean get() = true
+
+    /** True on the Club One, whose test is PersoniFi 1's: the earbuds' output level is set for each tone and the user answers with buttons. */
+    val version1: Boolean get() = false
+
+    /** PersoniFi 1: the earbuds' output level (0 to 1) for the tone in one ear. */
+    fun volume(left: Boolean, value: Float) {}
+
     /** The setup flow starts. */
     fun begin()
 
@@ -537,6 +553,10 @@ object Brands {
             SoundpeatsSpec, SoundcoreSpec, SamsungSpec, SonySpec, BoseSpec, JblSpec, AppleSpec, NothingSpec, PixelSpec,
             QcySpec, OneMoreSpec, EarfunSpec, CambridgeSpec, OneplusSpec, SennheiserSpec, JabraSpec, SkullcandySpec, HuaweiSpec, BaseusSpec, DellSpec, FairbudsSpec, MoondropSpec,
             EdifierSpec,
+            YandexSpec, BeyerdynamicSpec,
+            TeufelSpec,
+            MotorolaSpec,
+            KzSpec,
         )
     }
 

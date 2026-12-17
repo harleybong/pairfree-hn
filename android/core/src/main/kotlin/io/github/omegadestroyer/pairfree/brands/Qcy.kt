@@ -17,6 +17,7 @@ import io.github.omegadestroyer.pairfree.protocol.Model
 import io.github.omegadestroyer.pairfree.protocol.Models
 import io.github.omegadestroyer.pairfree.protocol.qcy.Capsule
 import io.github.omegadestroyer.pairfree.protocol.qcy.JieliWire
+import io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvertRule
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyControl
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyItem
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyModels
@@ -40,9 +41,14 @@ object QcySpec : BrandSpec(Brand.QCY) {
 
     override val rows get() = io.github.omegadestroyer.pairfree.rows.QcyRows.data
 
+    override val rowFormat get() = QcyRowFormat
+
 
     /** QCY's earbuds are always found by a scan (docs/qcy/PROTOCOL.md section 2). */
     override val needsScan: Boolean get() = true
+
+    /** A renamed pair is placed by the advert that carries its address (docs/DESIGN.md, Finding the earbuds). */
+    override val placeByAdvert get() = QcyAdvertRule
 
     override fun eqNote(device: Paired): EqNote = EqNote.QCY
 
@@ -174,7 +180,8 @@ object QcySpec : BrandSpec(Brand.QCY) {
     /** Opens the LE channel to what a scan, or the memory of one, found. */
     private suspend fun connectFound(env: OpenEnv, driver: QcyDriver, found: QcyFound): ControlLink {
         driver.found = found
-        val jieli = QcyModels.of(found.advert.vendorId)?.protocol.let { it == QcyProtocol.JIELI || it == QcyProtocol.JIELI_CUSTOM }
+        // A model the table lacks is told as QCY's app tells it, by the vendor id (QcyModels.protocolOf): the C50i that advertises 0x9073 is JieLi's (issue #131).
+        val jieli = QcyModels.protocolOf(found.advert.vendorId).let { it == QcyProtocol.JIELI || it == QcyProtocol.JIELI_CUSTOM }
         val service = if (jieli) JieliWire.SERVICE else QcyWire.SERVICE
         env.note("LE (GATT) service $service")
         // A remembered side gets one connection, not the official app's four: on the MeloBuds A30 the
@@ -262,7 +269,7 @@ class QcyDriver(host: DriverHost, private val device: Paired) : TalkDriver<ByteA
         val value = payload.singleOrNull()
         if (value != null) {
             if (command == Command.GAME_MODE && value == 1 &&
-                session?.model?.item("game_mode") == QcyItem.GAME_MODE_PRO
+                session?.model?.item("game_mode") == QcyItem.GAME_CONFIG
             ) {
                 multipointRestore.turningGameModeOn(host.state.value.switch(Command.MULTIPOINT), talk)
             } else {

@@ -14,9 +14,11 @@ import io.github.omegadestroyer.pairfree.brands.SoundpeatsDriver
 import io.github.omegadestroyer.pairfree.brands.Transport
 import io.github.omegadestroyer.pairfree.eq.TextStore
 import io.github.omegadestroyer.pairfree.protocol.Command
+import io.github.omegadestroyer.pairfree.protocol.ConnectionLog
 import io.github.omegadestroyer.pairfree.protocol.ConnectionReport
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Maker
+import io.github.omegadestroyer.pairfree.protocol.ReportDetail
 import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import io.github.omegadestroyer.pairfree.protocol.SettingGroup
 import io.github.omegadestroyer.pairfree.protocol.Value
@@ -166,14 +168,36 @@ class EarbudsConnection(
     private var startedAt: TimeMark = TimeSource.Monotonic.markNow()
     private var opening = false
 
+    // What the links and the conversation said, kept after opening so a device report can show why a channel stayed
+    // silent (a release build has no logcat). Messages are kept as their direction and time only ([ConnectionLog]).
+    // The links write from their own threads, so the log is replaced whole each time.
+    private val diagnostics = MutableStateFlow(ConnectionLog())
+
+    private fun record(line: String) {
+        log?.invoke(line)
+        val ms = startedAt.elapsedNow().inWholeMilliseconds
+        diagnostics.update { it.add(ms, line) }
+    }
+
     private fun note(step: String) {
         val line = "+${startedAt.elapsedNow().inWholeMilliseconds} $step"
         steps.update { it + line }
     }
 
+    /** The last lines of the link and conversation for a device report, as [detail] allows; empty before a connection. */
+    fun diagnosticsReport(detail: ReportDetail): String {
+        val lines = diagnostics.value.lines(detail, MAX_REPORT_LINES)
+        if (lines.isEmpty()) return ""
+        return buildString {
+            appendLine()
+            appendLine("Connection log (last ${lines.size} lines, milliseconds since the attempt began; no message contents):")
+            lines.forEach { appendLine("  $it") }
+        }
+    }
+
     /** What a driver may use of this connection. */
     private val host = object : DriverHost {
-        override val log: ((String) -> Unit)? get() = this@EarbudsConnection.log
+        override val log: ((String) -> Unit)? get() = this@EarbudsConnection::record
         override val state: MutableStateFlow<EarbudState> get() = _state
         override val settings: MutableStateFlow<List<SettingGroup>> get() = _settings
         override val extra: MutableStateFlow<Any?> get() = _extra
@@ -192,11 +216,11 @@ class EarbudsConnection(
     /** What opening a channel may use of this connection. */
     private val env = object : OpenEnv {
         override val transport: Transport get() = this@EarbudsConnection.transport
-        override val log: ((String) -> Unit)? get() = this@EarbudsConnection.log
+        override val log: ((String) -> Unit)? get() = this@EarbudsConnection::record
 
-        /** [log], and while a channel opens, the links' lines as steps of the report too. */
+        /** [record], and while a channel opens, the links' lines as steps of the failure report too. */
         override val linkLog: (String) -> Unit = { line ->
-            this@EarbudsConnection.log?.invoke(line)
+            this@EarbudsConnection.record(line)
             if (opening) this@EarbudsConnection.note(line)
         }
         override fun note(step: String) = this@EarbudsConnection.note(step)
@@ -236,6 +260,7 @@ class EarbudsConnection(
         val token = Any()
         attempt = token
         steps.value = emptyList()
+        diagnostics.value = ConnectionLog()
         startedAt = TimeSource.Monotonic.markNow()
         val spec = Brands[device.brand]
         val driver = spec.driver(device, host)
@@ -665,5 +690,7 @@ class EarbudsConnection(
 
         /** How often the settling is checked. */
         const val REAPPLY_SETTLE_STEP_MS = 100L
+        /** How many lines of the connection log a device report shows. */
+        const val MAX_REPORT_LINES = 150
     }
 }

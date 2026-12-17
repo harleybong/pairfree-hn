@@ -187,20 +187,42 @@ public class JblSession(initial: JblModel) {
     /** True on the open-fit models, whose 250 Hz tone the library does not get. */
     public val personifiOpenFit: Boolean get() = JblHarmanKit.PERSONIFI_OPEN in model.extras
 
+    /** False on PersoniFi 2.0's models, whose wizard (`uj.k`) tests the nine frequencies only, with no extra tone between them. */
+    public val personifiExtraTones: Boolean get() = extras.kit.personifi?.fileTests != true
+
     /** The frequency of the tone the earbuds have ready, once they said (the wizard waits for the one it asked for); null until then. */
     public val personifiReadyHz: Int? get() = extras.kit.personifi?.confirmedHz
 
     /** The hearing test's status as the earbuds last reported it: 1 on, 3 and 4 failed (a call, or the earbuds lost focus). */
     public val personifiStatus: Int? get() = extras.kit.personifi?.testStatus
 
-    /** The test starts: the setup flow flag (the frames go out with [takeEqWrite]). */
-    public fun personifiBegin() { eqOut = extras.kit.personifi?.begin().orEmpty() }
+    /** True on the Club One, whose test is PersoniFi 1's ([JblPersonifi1]): the earbuds' own output level is set for each tone. */
+    public val personifiVersion1: Boolean get() = model.personifiVersion == 1
+
+    /** The test starts: the setup flow flag, or on PersoniFi 1 both test modes on, `AA 47` (the frames go out with [takeEqWrite]). */
+    public fun personifiBegin() { eqOut = if (personifiVersion1) listOf(testModes(MODE_ON, MODE_ON)) else extras.kit.personifi?.begin().orEmpty() }
+
+    /** PersoniFi 1: the earbuds' output level for the tone in one ear, `AA 4A` with a request kind and a float for each ear (`PersoniFiVolumeRequest`). */
+    public fun personifiVolume(left: Boolean, volume: Float) {
+        val out = ByteArray(10)
+        fun put(at: Int, kind: Int, value: Float) {
+            out[at] = kind.toByte()
+            val bits = value.toRawBits()
+            for (i in 0 until 4) out[at + 1 + i] = (bits ushr (8 * i)).toByte()
+        }
+        put(0, if (left) VOLUME_VALID else VOLUME_IGNORE, if (left) volume else 0f)
+        put(5, if (left) VOLUME_IGNORE else VOLUME_VALID, if (left) 0f else volume)
+        eqOut = listOf(JblPacket(PF1_VOLUME, out, wide = false))
+    }
+
+    /** `AA 47` with the PersoniFi mode and the hearing test mode (0 off, 1 on, 2 left as it is). */
+    private fun testModes(personifi: Int, hearing: Int): JblPacket = JblPacket(PF1_MODES, byteArrayOf(personifi.toByte(), hearing.toByte(), 0), wide = false)
 
     /** A tone starts in one earbud. */
     public fun personifiTone(left: Boolean, hz: Int) { eqOut = extras.kit.personifi?.tone(left, hz).orEmpty() }
 
     /** The test is over or left: the hearing test mode and the flag off. */
-    public fun personifiEnd() { eqOut = extras.kit.personifi?.end().orEmpty() }
+    public fun personifiEnd() { eqOut = if (personifiVersion1) listOf(testModes(MODE_OFF, MODE_OFF)) else extras.kit.personifi?.end().orEmpty() }
 
     /**
      * Puts [curve] on the earbuds as the app does after the test (`hh.c.Y0` with no keeping: category 201, A2 or protocol 4's EQ info), and turns PersoniFi on, as the
@@ -209,7 +231,12 @@ public class JblSession(initial: JblModel) {
     public fun personifiApply(curve: JblPersonifi.Curve): Boolean {
         if (!personifiTest) return false
         val spec = model.eq ?: return false
-        val eqCurve = curve.eq()
+        var eqCurve = curve.eq()
+        // PersoniFi 2.0's wizard sends the calibration the app works out from the design EQ it holds, or -1 when it holds none (`ak.k.b`); 3.0's sends none.
+        // PersoniFi 1 (the Club One, a BES model) does the same (`gn/i0.u`, `AppUtils.getCalib`).
+        if (spec.calibrate && (personifiVersion1 || (model.personifiVersion == 2 && spec.path != JblEqSpec.Path.CLUB))) {
+            eqCurve = eqCurve.copy(calibration = designEq?.let { JblCalibration.of(it, eqCurve.bands) } ?: NO_DESIGN_EQ)
+        }
         if (spec.path == JblEqSpec.Path.AIROHA) {
             // MmiStage_SetPersoniFiEQ: the band count, the left gain in hundredths of a dB (four bytes), each band's type, frequency, gain and Q in hundredths, and with 24 bands the right gain.
             eqOut = listOf(RacePacket(JblRace.PERSONIFI_EQ_SET, JblPersonifiMode.raceEq(eqCurve))) + extras.kit.personifi?.change(SettingChange.Toggle(JblPersonifiMode.KEY, true)).orEmpty()
@@ -219,7 +246,9 @@ public class JblSession(initial: JblModel) {
             // ClubOneControl.setEQSettings2: the user's slot is picked (40), then the curve goes as the older 41 transfer in PersoniFi's category.
             val raw = JblEq.write41(eqCurve, graphic = false, personify = true)
             rawOut = raw.toSet()
-            eqOut = listOf(JblEq.preset40(JblEq41.USER_INDEX)) + raw + extras.kit.personifi?.change(SettingChange.Toggle(JblPersonifiMode.KEY, true)).orEmpty()
+            // PersoniFi 1 turns PersoniFi on with the same `AA 47` the test modes use; the hearing test mode is left as it is.
+            val on = if (personifiVersion1) listOf(testModes(MODE_ON, MODE_KEEP)) else extras.kit.personifi?.change(SettingChange.Toggle(JblPersonifiMode.KEY, true)).orEmpty()
+            eqOut = listOf(JblEq.preset40(JblEq41.USER_INDEX)) + raw + on
             return true
         }
         val write: JblFrame = if (spec.path == JblEqSpec.Path.P4) JblEq.p4Write(eqCurve, keep = false) else JblEq.write(eqCurve, spec.path == JblEqSpec.Path.A2_Q10)
@@ -1573,6 +1602,15 @@ public class JblSession(initial: JblModel) {
     private companion object {
         /** The calibration JBL's app sends when it holds no design EQ (AppUtils.getCalib). */
         const val NO_DESIGN_EQ = -1f
+
+        // PersoniFi 1 (the Club One): `AA 47` test modes, `AA 4A` the earbuds' output level, and the request kinds of its two ears.
+        const val PF1_MODES = 0x47
+        const val PF1_VOLUME = 0x4A
+        const val MODE_OFF = 0
+        const val MODE_ON = 1
+        const val MODE_KEEP = 2
+        const val VOLUME_IGNORE = 0
+        const val VOLUME_VALID = 1
 
         /** The MTU PairFree asks for on Harman's service, until the link reports the one agreed. */
         const val DEFAULT_MTU = 512
