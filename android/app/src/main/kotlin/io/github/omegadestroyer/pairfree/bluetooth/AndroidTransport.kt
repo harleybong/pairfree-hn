@@ -12,6 +12,7 @@ import io.github.omegadestroyer.pairfree.brands.GattChannel
 import io.github.omegadestroyer.pairfree.brands.GattSpec
 import io.github.omegadestroyer.pairfree.brands.LeTarget
 import io.github.omegadestroyer.pairfree.brands.LocalTime
+import io.github.omegadestroyer.pairfree.brands.PropertyGattChannel
 import io.github.omegadestroyer.pairfree.brands.QcyFound
 import io.github.omegadestroyer.pairfree.brands.Transport
 import io.github.omegadestroyer.pairfree.protocol.jbl.JblModel
@@ -122,13 +123,25 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
         mtuDelayMs = spec.mtuDelayMs,
         maxWriteBytes = spec.maxWriteBytes,
         discoverFirst = spec.discoverFirst,
+        classic = spec.classic,
     )
 
     override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int): ControlLink =
         EnvelopeGattLink(contextForLe(), deviceOf(target), UUID.fromString(service), log, attempts)
 
+    override fun propertyGatt(target: LeTarget, aliases: Map<Int, String>, log: (String) -> Unit): PropertyGattChannel =
+        EnvelopeGattLink(contextForLe(), deviceOf(target), null, log, aliases.mapValues { UUID.fromString(it.value) })
+
     override fun appleChannel(address: String, log: (String) -> Unit): ControlLink =
         AppleLink(adapter ?: throw IOException("no Bluetooth adapter"), remote(address), log)
+
+    private val leAddresses by lazy { context?.getSharedPreferences("le_addresses", Context.MODE_PRIVATE) }
+
+    override fun rememberedLe(address: String): String? = leAddresses?.getString(address.uppercase(), null)
+
+    override fun rememberLe(address: String, leAddress: String) {
+        leAddresses?.edit()?.putString(address.uppercase(), leAddress.uppercase())?.apply()
+    }
 
     override suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget? =
         adapter?.let { JblFinder(it, log).find(model, address) }?.let(::Target)
