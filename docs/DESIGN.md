@@ -552,10 +552,13 @@ uncategorised goes in `not_ours`.
 - Shown while supported earbuds are connected (`status/StatusService.kt`, a connected-device
   foreground service), with their name, battery for left, case and right
   (percent, or steps such as 3/5), and the noise mode. QCY earbuds stop advertising while
-  PairFree holds their LE channel, so that channel is let go 15 s after the screens hide,
-  long enough for a quick leave and return not to reconnect, and the notification then
-  stays with the last reading while the earbuds are connected for sound, without holding
-  the channel or opening it again in the background. Its buttons open PairFree until the
+  PairFree holds their LE channel, so that channel is let go two minutes after the screens
+  hide, long enough for leaving to answer something and coming back not to reconnect, and
+  the notification then stays with the last reading, without holding the channel or opening
+  it again in the background. The release is marked as PairFree's own, so the ACL disconnect
+  Android answers it with does not end the notification, and with multipoint the sound being
+  on the other device does not end it either; sound that was on this phone and then goes
+  still does. Its buttons open PairFree until the
   screens reconnect. Other brands keep the held channel as before. On the desktop, hiding
   to the tray is an explicit act, so the QCY channel is still let go at once there and the
   tray menu offers to connect the control again.

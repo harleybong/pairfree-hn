@@ -16,6 +16,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -146,6 +147,8 @@ class Hub(private val app: Application) {
     private var widgetHolds = false
     private var automationHolds = false
     private var qcyRelease: Job? = null
+    private var qcyReleasedAddress: String? = null
+    private var qcyReleasedAt = 0L
 
     /** Whether the screens are on view: the status notification does not retry over a failure they are showing. */
     val screensAreVisible: Boolean get() = screensVisible
@@ -156,6 +159,7 @@ class Hub(private val app: Application) {
         if (visible) {
             qcyRelease?.cancel()
             qcyRelease = null
+            qcyReleasedAddress = null
         } else {
             scheduleQcyRelease()
         }
@@ -201,8 +205,20 @@ class Hub(private val app: Application) {
             is LinkStatus.Failed -> status.device
             else -> null
         }
-        if (device?.brand == Brand.QCY) connection.disconnect(keepFailure = true)
+        if (device?.brand == Brand.QCY) {
+            // Recorded before disconnecting: Android answers this deliberate release
+            // with the same ACL disconnect broadcast as earbuds going into their case,
+            // and the status notification must not treat its own release as the
+            // earbuds leaving (MeloBuds A30, 2026-12-16, still on v1.3.1).
+            qcyReleasedAddress = device.address
+            qcyReleasedAt = SystemClock.elapsedRealtime()
+            connection.disconnect(keepFailure = true)
+        }
     }
+
+    /** Whether PairFree itself let go of the QCY channel at [address] just now. */
+    fun qcyReleaseWasIntentional(address: String): Boolean =
+        qcyReleasedAddress == address && SystemClock.elapsedRealtime() - qcyReleasedAt < QCY_RELEASE_MARK_MS
 
     /** The status notification holds the channel, or lets it go. */
     fun notification(holds: Boolean) {
@@ -427,7 +443,8 @@ class Hub(private val app: Application) {
 
         /** Frames this close to PairFree's own session count as its own. */
         /** How long a QCY channel survives the screens hiding, so a quick return does not reconnect. */
-        private const val QCY_RELEASE_GRACE_MS = 15_000L
+        private const val QCY_RELEASE_GRACE_MS = 120_000L
+        private const val QCY_RELEASE_MARK_MS = 30_000L
         private const val OWN_MARGIN_MS = 1_500L
         private const val OWN_SESSIONS_KEPT_MS = 7L * 24 * 60 * 60 * 1000
         private const val MAX_OWN_SESSIONS = 200

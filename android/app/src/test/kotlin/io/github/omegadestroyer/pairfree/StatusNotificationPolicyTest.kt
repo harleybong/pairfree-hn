@@ -29,6 +29,21 @@ class StatusNotificationPolicyTest {
         assertTrue(QcyNotificationPolicy.keepAfterFailure(Brand.QCY, audioConnected = false, withinGrace = true))
     }
 
+    @Test fun multipointSoundOnTheOtherDeviceKeepsTheNotification() {
+        // v1.3.1 still dropped it: the release broadcast and the sound check both
+        // treated sound on the PC as the earbuds leaving this phone for good.
+        assertTrue(QcyNotificationPolicy.keepAfterChannelLoss(Brand.QCY, screensVisible = false, audioConnected = false, withinGrace = false, channelReleased = true, audioSeenConnected = false))
+        assertTrue(QcyNotificationPolicy.keepAfterFailure(Brand.QCY, audioConnected = false, withinGrace = false, channelReleased = true, audioSeenConnected = false))
+        assertTrue(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false))
+    }
+
+    @Test fun soundThatWasHereAndWentEndsTheNotification() {
+        assertFalse(QcyNotificationPolicy.keepAfterChannelLoss(Brand.QCY, screensVisible = false, audioConnected = false, withinGrace = false, channelReleased = true, audioSeenConnected = true))
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = true))
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = false, audioSeenConnected = false))
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.SOUNDPEATS, audioConnected = false, channelReleased = true, audioSeenConnected = false))
+    }
+
     @Test fun otherBrandsKeepTheOldBehaviour() {
         assertFalse(QcyNotificationPolicy.keepAfterChannelLoss(Brand.SOUNDPEATS, screensVisible = false, audioConnected = true, withinGrace = true))
         assertFalse(QcyNotificationPolicy.keepAfterFailure(Brand.SOUNDPEATS, audioConnected = true, withinGrace = true))

@@ -76,6 +76,8 @@ class StatusService : Service() {
     /** The last reading of [device], kept for a QCY notification whose channel was let go. */
     private var lastState = EarbudState()
     private var lastGroups: List<SettingGroup> = emptyList()
+    private var channelReleased = false
+    private var audioSeenConnected = false
 
     /** When the notification started, so earbuds that are still connecting get a moment. */
     private var since = 0L
@@ -87,7 +89,7 @@ class StatusService : Service() {
             when (intent.action) {
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     val gone = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    if (gone != null && gone.address == device?.address) stop()
+                    if (gone != null && gone.address == device?.address && !hub.qcyReleaseWasIntentional(gone.address)) stop()
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED ->
                     if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_ON) != BluetoothAdapter.STATE_ON) stop()
@@ -107,7 +109,11 @@ class StatusService : Service() {
             ACTION_DISMISSED -> putBack()
             ACTION_STOP -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS)
-                if (address == null || address == device?.address) stop() else if (device == null) stop()
+                val fromDisconnect = intent.getBooleanExtra(EXTRA_FROM_DISCONNECT, false)
+                // The disconnect receiver also fires for PairFree's own QCY release;
+                // that stop is ignored, a stop the user asked for never is.
+                val ownRelease = fromDisconnect && address != null && hub.qcyReleaseWasIntentional(address)
+                if (!ownRelease && (address == null || address == device?.address || device == null)) stop()
             }
             else -> stop()
         }
@@ -157,6 +163,8 @@ class StatusService : Service() {
             since = SystemClock.elapsedRealtime()
             lastState = EarbudState()
             lastGroups = emptyList()
+            channelReleased = false
+            audioSeenConnected = false
         }
         device = target
         hub.audio.start()
@@ -195,7 +203,10 @@ class StatusService : Service() {
             val current = device ?: return
             if (hub.connection.status.value is LinkStatus.Connected) continue
             if (SystemClock.elapsedRealtime() - since < LINK_GRACE_MS) continue
-            if (hub.audio.connected(current.address) == false) return stop()
+            val audio = hub.audio.connected(current.address)
+            if (audio == true) audioSeenConnected = true
+            if (hub.qcyReleaseWasIntentional(current.address)) channelReleased = true
+            if (!QcyNotificationPolicy.keepAfterLinkCheck(current.brand, audio, channelReleased, audioSeenConnected)) return stop()
         }
     }
 
@@ -215,18 +226,23 @@ class StatusService : Service() {
                     // going away: the notification stays with the last reading while they
                     // are connected for sound, and watchLink ends it when they are not.
                     // An Idle on the screens is the user switching earbuds, and ends it.
-                    if (!QcyNotificationPolicy.keepAfterChannelLoss(current.brand, hub.screensAreVisible, hub.audio.connected(current.address), SystemClock.elapsedRealtime() - since < LINK_GRACE_MS)) {
+                    if (hub.qcyReleaseWasIntentional(current.address)) channelReleased = true
+                    val audio = hub.audio.connected(current.address)
+                    if (audio == true) audioSeenConnected = true
+                    if (!QcyNotificationPolicy.keepAfterChannelLoss(current.brand, hub.screensAreVisible, audio, SystemClock.elapsedRealtime() - since < LINK_GRACE_MS, channelReleased, audioSeenConnected)) {
                         return@collect stop()
                     }
                 }
                 is LinkStatus.Connected -> {
                     retries = 0
+                    channelReleased = false
                     if (status.device.address != current.address) {
                         // The screens switched earbuds: follow them if the user wants this notification for them.
                         if (wanted(this, status.device)) {
                             device = status.device
                             lastState = EarbudState()
                             lastGroups = emptyList()
+                            audioSeenConnected = false
                         } else return@collect stop()
                     }
                     if (device?.address == status.device.address) {
@@ -245,7 +261,7 @@ class StatusService : Service() {
                         retries++
                         delay(RETRY_MS)
                         hub.connection.connect(current)
-                    } else if (!QcyNotificationPolicy.keepAfterFailure(current.brand, hub.audio.connected(current.address), SystemClock.elapsedRealtime() - since < LINK_GRACE_MS)) {
+                    } else if (!QcyNotificationPolicy.keepAfterFailure(current.brand, hub.audio.connected(current.address), SystemClock.elapsedRealtime() - since < LINK_GRACE_MS, channelReleased || hub.qcyReleaseWasIntentional(current.address), audioSeenConnected)) {
                         return@collect stop()
                     }
                 }
@@ -378,6 +394,8 @@ class StatusService : Service() {
         watching?.cancel()
         watching = null
         device = null
+        channelReleased = false
+        audioSeenConnected = false
         shown = null
         lastState = EarbudState()
         lastGroups = emptyList()
@@ -412,6 +430,7 @@ class StatusService : Service() {
         /** Long enough for the swipe to finish before the notification comes back. */
         private const val PUT_BACK_MS = 600L
         private const val EXTRA_ADDRESS = "address"
+        private const val EXTRA_FROM_DISCONNECT = "fromDisconnect"
 
         /**
          * Earbuds can take a few seconds after connecting before their control channel opens. One
@@ -463,8 +482,9 @@ class StatusService : Service() {
         }
 
         /** Ends the notification, for the earbuds at [address] only when one is given. */
-        fun stop(context: Context, address: String? = null) {
-            val intent = Intent(context, StatusService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_ADDRESS, address)
+        fun stop(context: Context, address: String? = null, fromDisconnect: Boolean = false) {
+            val intent = Intent(context, StatusService::class.java).setAction(ACTION_STOP)
+                .putExtra(EXTRA_ADDRESS, address).putExtra(EXTRA_FROM_DISCONNECT, fromDisconnect)
             try {
                 context.startService(intent)
             } catch (_: IllegalStateException) {
@@ -484,10 +504,24 @@ class StatusService : Service() {
 internal object QcyNotificationPolicy {
     fun keepAfterChannelLoss(
         brand: Brand, screensVisible: Boolean, audioConnected: Boolean?, withinGrace: Boolean,
-    ): Boolean = brand == Brand.QCY && !screensVisible && (audioConnected != false || withinGrace)
+        channelReleased: Boolean = false, audioSeenConnected: Boolean = false,
+    ): Boolean = brand == Brand.QCY && !screensVisible &&
+        (audioConnected != false || withinGrace || (channelReleased && !audioSeenConnected))
 
-    fun keepAfterFailure(brand: Brand, audioConnected: Boolean?, withinGrace: Boolean): Boolean =
-        brand == Brand.QCY && (audioConnected != false || withinGrace)
+    fun keepAfterFailure(
+        brand: Brand, audioConnected: Boolean?, withinGrace: Boolean,
+        channelReleased: Boolean = false, audioSeenConnected: Boolean = false,
+    ): Boolean = brand == Brand.QCY &&
+        (audioConnected != false || withinGrace || (channelReleased && !audioSeenConnected))
+
+    /**
+     * The periodic sound check. With multipoint the sound can be on the other
+     * device, so this phone reporting no sound after PairFree let the channel
+     * go on purpose is not the earbuds leaving, unless sound was here and went.
+     */
+    fun keepAfterLinkCheck(
+        brand: Brand, audioConnected: Boolean?, channelReleased: Boolean, audioSeenConnected: Boolean,
+    ): Boolean = audioConnected != false || (brand == Brand.QCY && channelReleased && !audioSeenConnected)
 
     fun openChannelOnShow(brand: Brand, screensVisible: Boolean): Boolean =
         brand != Brand.QCY || screensVisible
@@ -504,7 +538,7 @@ class ConnectionReceiver : BroadcastReceiver() {
         if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) io.github.omegadestroyer.pairfree.automation.Automation.onEarbudsConnected(context, device.address)
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> StatusService.startIfWanted(context, device.address, fromBackground = true)
-            BluetoothDevice.ACTION_ACL_DISCONNECTED -> StatusService.stop(context, device.address)
+            BluetoothDevice.ACTION_ACL_DISCONNECTED -> StatusService.stop(context, device.address, fromDisconnect = true)
         }
     }
 }
