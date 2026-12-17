@@ -7,6 +7,7 @@ import io.github.omegadestroyer.pairfree.brands.GattChannel
 import io.github.omegadestroyer.pairfree.brands.GattPairing
 import io.github.omegadestroyer.pairfree.brands.GattSpec
 import io.github.omegadestroyer.pairfree.brands.LeTarget
+import io.github.omegadestroyer.pairfree.brands.PropertyGattChannel
 import io.github.omegadestroyer.pairfree.protocol.GattEnvelope
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
@@ -325,15 +326,25 @@ internal class WinRtGattChannel(private val address: String, private val spec: G
  */
 internal class WinRtEnvelopeLink(
     private val address: String,
-    private val service: String,
+    private val service: String?,
     private val log: (String) -> Unit,
     private val attempts: Int = 4,
-) : ControlLink {
+    private val aliases: Map<Int, String> = emptyMap(),
+) : PropertyGattChannel {
+    /** The property channel across services: the aliases in the place the envelope channel's attempts take, as WindowsTransport opens it. */
+    constructor(address: String, service: String?, log: (String) -> Unit, aliases: Map<Int, String>) :
+        this(address, service, log, 4, aliases)
+
     private var device: LeDevice? = null
     private var chars: List<Characteristic> = emptyList()
     private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
     private val lock = Mutex()
     private var closed = false
+
+    private val properties: Map<Int, Characteristic> get() =
+        chars.mapNotNull { c -> aliases.entries.firstOrNull { it.value.equals(c.uuid, true) }?.key?.let { it to c } }.toMap()
+    override val readable: Set<Int> get() = properties.filterValues { it.properties and 2 != 0 }.keys
+    override val writable: Set<Int> get() = properties.filterValues { it.properties and 12 != 0 }.keys
 
     private fun short(uuid: String) = uuid.substring(4, 8).toInt(16)
 
@@ -350,6 +361,10 @@ internal class WinRtEnvelopeLink(
                 val opened = LeDevice.open(address) ?: throw IOException("Windows knows no Bluetooth LE device at $address")
                 device = opened
                 chars = opened.characteristicsOf(service)
+                if (service == null) {
+                    if (properties.isEmpty()) throw IOException("no compatible control characteristics")
+                    return
+                }
                 if (chars.isEmpty()) throw IOException("no control service")
                 for (c in chars.filter { it.canNotify }) {
                     val s = short(c.uuid)
@@ -375,7 +390,8 @@ internal class WinRtEnvelopeLink(
 
     override suspend fun send(frame: ByteArray): Unit = lock.withLock {
         val out = GattEnvelope.out(frame) ?: throw IOException("not an envelope")
-        val c = chars.firstOrNull { short(it.uuid) == out.short } ?: throw IOException("no characteristic ${out.short.toString(16)}")
+        val c = (if (service == null) properties[out.short] else chars.firstOrNull { short(it.uuid) == out.short })
+            ?: throw IOException("no characteristic ${out.short.toString(16)}")
         if (out.operation == GattEnvelope.READ) {
             val value = c.read() ?: throw IOException("gatt operation not answered")
             incoming.trySend(GattEnvelope.received(out.short, value))

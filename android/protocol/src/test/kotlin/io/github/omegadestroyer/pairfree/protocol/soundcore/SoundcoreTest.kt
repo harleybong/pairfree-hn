@@ -551,7 +551,7 @@ class SoundcoreModelSessionTest {
     }
 
     @Test
-    fun liberty4NcHasNoLdacAndItsOwnGameModeCommand() {
+    fun liberty4NcHasLdacAndItsOwnGameModeCommand() {
         val session = connected("A3947")
         val s = session.state
         assertEquals(40, s.batteryLeft)
@@ -559,8 +559,9 @@ class SoundcoreModelSessionTest {
         assertEquals(40, s.batteryCase)
         assertEquals("05.88", s.firmware?.version)
         assertEquals(false, s.switch(Command.GAME_MODE))
-        assertNull(s.values[Command.LDAC], "the Liberty 4 NC has no LDAC")
-        assertNull(session.set(Command.LDAC, 1))
+        // The app's sound quality screen (A3947MoreActivity, A3952SoundQualityActivity) writes LDAC as `01 FF`; its state byte follows the wear detection byte.
+        assertNotNull(s.switch(Command.LDAC), "the Liberty 4 NC has LDAC")
+        assertEquals(SoundcorePacket.build(SoundcoreCommand.LDAC, byteArrayOf(1)).hex(), session.set(Command.LDAC, 1)!!.hex())
         assertEquals(SoundcorePacket.build(0x1085, byteArrayOf(1)).hex(), session.set(Command.GAME_MODE, 1)!!.hex())
     }
 
@@ -578,6 +579,52 @@ class SoundcoreModelSessionTest {
         assertEquals(80, s.batteryCase)
         val rows = session.groups.flatMap { it.settings }.associateBy { it.key }
         assertEquals(Setting.Toggle("sc_low_battery_prompt", true), rows["sc_low_battery_prompt"], "firmware 04.88 offers the low battery prompt")
+        // The same reply: LDAC is off (byte 146, the app's `A3947AnalysisService` reads it after the wear detection byte), two devices on (147, not offered by the app).
+        assertEquals(false, s.switch(Command.LDAC), "the Liberty 4 NC's LDAC is read from its own reply")
+        assertEquals(SoundcorePacket.build(SoundcoreCommand.LDAC, byteArrayOf(1)).hex(), session.set(Command.LDAC, 1)!!.hex())
+        // The app greys game mode out with LDAC on (`A3947MoreActivity`): PairFree does as well.
+        assertEquals(setOf(Command.GAME_MODE), SoundcoreModels.model("A3947")!!.ldacExcludes)
+    }
+
+    /** The Liberty Air 2 Pro and the other models the A3951 manager serves read LDAC from a reply of its own (`01 7F`), which they send only when the firmware has LDAC. */
+    @Test
+    fun theA3951FamilyAsksForLdacAndWritesItAsTheOtherModelsDo() {
+        for (model in listOf("A3930", "A3951")) {
+            val session = SoundcoreSession(model)
+            assertTrue(session.requestLists().any { it.hex() == SoundcorePacket.build(SoundcoreCommand.LDAC_STATE).hex() }, "$model asks `01 7F`")
+            // The app has no test reply for these models, so the state is a block of zeros as long as the layout reads.
+            val body = ByteArray(200)
+            // The reply may come before the state or after it.
+            session.receive(SoundcorePacket(SoundcoreCommand.LDAC_STATE, byteArrayOf(1)))
+            assertNull(session.set(Command.LDAC, 0), "$model: nothing to write before the state")
+            assertTrue(session.receive(SoundcorePacket(SoundcoreCommand.STATE, body)), model)
+            assertEquals(true, session.state.switch(Command.LDAC), "$model: LDAC on, as `01 7F` said")
+            assertEquals(SoundcorePacket.build(SoundcoreCommand.LDAC, byteArrayOf(0)).hex(), session.set(Command.LDAC, 0)!!.hex(), model)
+            session.receive(SoundcorePacket(SoundcoreCommand.LDAC_STATE, byteArrayOf(0)))
+            assertEquals(false, session.state.switch(Command.LDAC), model)
+            // The second state keeps what the reply of its own said.
+            session.receive(SoundcorePacket(SoundcoreCommand.STATE, body))
+            assertEquals(false, session.state.switch(Command.LDAC), "$model: kept across the next state")
+        }
+        // A model whose earbuds do not answer never shows the switch.
+        val quiet = SoundcoreSession("A3951")
+        quiet.receive(SoundcorePacket(SoundcoreCommand.STATE, ByteArray(200)))
+        assertNull(quiet.state.switch(Command.LDAC))
+        assertNull(quiet.set(Command.LDAC, 1))
+    }
+
+    /** The Space 2 Pro and Pro Max (D1406, D1407) read LDAC from record 27 bit 2 (`D1406AnalysisService`) and write it as the other tag-length-value models do. */
+    @Test
+    fun theSpace2ProReadsLdacFromRecord27() {
+        fun rec(tag: Int, vararg v: Int) = byteArrayOf(tag.toByte(), v.size.toByte()) + ByteArray(v.size) { v[it].toByte() }
+        for (model in listOf("D1406", "D1407")) {
+            val session = SoundcoreSession(model)
+            // Record 27: touch lock, game mode, LDAC (4) and two devices (8) in its first byte.
+            val reply = rec(3, 0, 80) + rec(5, '0'.code, '1'.code, '.'.code, '2'.code, '3'.code) + rec(27, 0b0000_0100, 0)
+            assertTrue(session.receive(SoundcorePacket(SoundcoreCommand.STATE, reply)), model)
+            assertEquals(true, session.state.switch(Command.LDAC), model)
+            assertEquals(SoundcorePacket.build(SoundcoreCommand.FUNCTION_SWITCH, byteArrayOf(2, 0)).hex(), session.set(Command.LDAC, 0)!!.hex(), model)
+        }
     }
 
     @Test
@@ -1522,6 +1569,21 @@ class SoundcoreSleepA20Test {
             writes.drop(2).map { SoundcorePacket.build(0x0b84, it.str("body").hexBytes()).hex() },
             listOf(1, 0).map { session.set(Command.MULTIPOINT, it)!!.hex() },
         )
+    }
+
+    /**
+     * GitHub issue #337, 0.24.2: the H30i's own state reply (battery 07, firmware 01.24, serial masked, a Signature curve, the switches) gave no battery, so the Home tab
+     * showed "Reading the earbuds" for ever: its layout had no scale. A reply that holds a battery needs a scale for it, for every model.
+     */
+    @Test
+    fun theH30isBatteryIsReadAndEveryLayoutWithOneHasAScale() {
+        val session = SoundcoreSession("A3012")
+        val reply = "070030312e323400000000000000000000000000000000" + "00007878787878787878780031" + "0001" + "ff".repeat(17)
+        assertTrue(session.receive(SoundcorePacket(SoundcoreCommand.STATE, reply.hexBytes())))
+        assertEquals(BatteryLevel(8, 10), session.state.battery(Command.BATTERY_LEFT), "07 is the level 8 of 10 (sent as 0 to 9)")
+        assertEquals(80, session.state.battery(Command.BATTERY_LEFT)!!.percent)
+        val without = SoundcoreLayout.ALL.filter { l -> l.battery == null && listOf("dual_battery", "dual_battery_level", "single_battery", "single_battery_charging_first", "battery_level").any(l::has) }.map { it.model }
+        assertEquals(emptyList<String>(), without, "a state that holds a battery level and no scale to read it by")
     }
 
     @Test

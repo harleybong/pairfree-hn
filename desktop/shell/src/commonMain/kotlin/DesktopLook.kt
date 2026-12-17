@@ -122,4 +122,5 @@ class SystemTones(private val accentArgb: Int) {
         fun ch(v: Float) = ((v + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
         return (0xFF shl 24) or (ch(r1) shl 16) or (ch(g1) shl 8) or ch(b1)
     }
+
 }
