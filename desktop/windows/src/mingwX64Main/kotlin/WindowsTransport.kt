@@ -92,16 +92,16 @@ class WindowsTransport(settings: TextStore? = null) : Transport {
      * batteries, and when no advert comes, try the remembered side directly. A pair
      * that stops advertising after a restart is reached the same way on both.
      */
-    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? {
-        val remembered = qcyMemory.load(address)
-        val rounds = if (remembered == null) cycles.coerceAtLeast(1) else 1
+    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int, includeRemembered: Boolean): QcyFound? {
+        val remembered = if (includeRemembered) qcyMemory.load(address) else null
+        val rounds = if (includeRemembered && remembered == null) cycles.coerceAtLeast(1) else 1
         repeat(rounds) { round ->
             // With a remembered side the scan is short, as on Android (QcyScanTiming):
             // an advertising pair is seen well inside it, and the remembered side is
             // tried right after instead of after a full 20 s cycle.
             val found = LeScan.findQcy(
                 company, address, log,
-                timeoutMs = if (remembered == null) QcyScanTiming.CYCLE_MS else QcyScanTiming.REMEMBERED_SCAN_MS,
+                timeoutMs = if (includeRemembered && remembered == null) QcyScanTiming.CYCLE_MS else QcyScanTiming.REMEMBERED_SCAN_MS,
             )
             if (found != null) {
                 if (found.advert.hasBattery) qcyMemory.save(address, found.target.address, found.advert.vendorId)
@@ -115,6 +115,12 @@ class WindowsTransport(settings: TextStore? = null) : Transport {
             return QcyFound(WinLeTarget(remembered.leAddress), advert, remembered = true)
         }
         return null
+    }
+
+    override fun rememberedQcy(address: String): QcyFound? {
+        val remembered = qcyMemory.load(address) ?: return null
+        val advert = QcyAdvert(remembered.vendorId, address, address, null, null, null)
+        return QcyFound(WinLeTarget(remembered.leAddress), advert, remembered = true)
     }
 
     override fun forgetQcy(address: String) {

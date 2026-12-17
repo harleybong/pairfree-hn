@@ -561,7 +561,14 @@ uncategorised goes in `not_ours`.
   still does. Its buttons open PairFree until the
   screens reconnect. Other brands keep the held channel as before. On the desktop, hiding
   to the tray is an explicit act, so the QCY channel is still let go at once there and the
-  tray menu offers to connect the control again.
+  tray menu offers to connect the control again. The last reading itself, battery by part
+  with charging, noise mode, game mode, multipoint, LDAC and the switch rows a button can
+  be set to, is kept per earbuds in the app's own preferences, so a service restarted by
+  the system, a task removal and a background start show that reading with its age instead
+  of a name and Connected alone, still without opening the channel. The plain title, text
+  and system actions carry the same reading and the configured buttons, because compact
+  surfaces such as Samsung's lock screen show those rather than the big custom layout. The
+  desktop tray menu and tip show the same kept reading while the QCY control is released.
 - It ends when the earbuds disconnect: on Android's disconnect broadcast, when Bluetooth turns
   off, and, should the broadcast not arrive, once the earbuds are no longer connected for sound
   (A2DP, hands-free or LE Audio, through Android's profile proxies; `bluetooth/AudioLinks.kt`),

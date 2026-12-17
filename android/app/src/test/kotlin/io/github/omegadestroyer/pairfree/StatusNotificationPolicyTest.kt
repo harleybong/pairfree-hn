@@ -1,8 +1,17 @@
 package io.github.omegadestroyer.pairfree
 
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
+import io.github.omegadestroyer.pairfree.protocol.Command
+import io.github.omegadestroyer.pairfree.protocol.EarbudState
+import io.github.omegadestroyer.pairfree.protocol.Setting
+import io.github.omegadestroyer.pairfree.protocol.SettingGroup
+import io.github.omegadestroyer.pairfree.protocol.SettingTab
+import io.github.omegadestroyer.pairfree.protocol.Value
 import io.github.omegadestroyer.pairfree.status.QcyNotificationPolicy
+import io.github.omegadestroyer.pairfree.status.StatusSnapshot
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -47,6 +56,51 @@ class StatusNotificationPolicyTest {
     @Test fun otherBrandsKeepTheOldBehaviour() {
         assertFalse(QcyNotificationPolicy.keepAfterChannelLoss(Brand.SOUNDPEATS, screensVisible = false, audioConnected = true, withinGrace = true))
         assertFalse(QcyNotificationPolicy.keepAfterFailure(Brand.SOUNDPEATS, audioConnected = true, withinGrace = true))
+    }
+
+    @Test fun theLastReadingSurvivesTheServiceRestarting() {
+        // Screenshot 2026-12-17: after the process restarted, the notification was
+        // only a name and Connected, with no battery, modes or buttons.
+        val state = EarbudState(
+            values = mapOf(
+                Command.BATTERY_LEFT to Value.Number(80),
+                Command.BATTERY_RIGHT to Value.Number(75),
+                Command.BATTERY_CASE to Value.Number(60),
+                Command.ANC_MODE to Value.Number(1),
+                Command.GAME_MODE to Value.Switch(true),
+                Command.MULTIPOINT to Value.Switch(true),
+                Command.LDAC to Value.Switch(false),
+            ),
+            batteryCharging = mapOf(Command.BATTERY_CASE to true),
+        )
+        val groups = listOf(SettingGroup("qcy", SettingTab.DEVICE, listOf(Setting.Toggle("wind_detection", on = true))))
+        val encoded = StatusSnapshot.encode(state, groups, atSeconds = 1_000)!!
+        val restored = StatusSnapshot.decode(encoded, nowSeconds = 2_000)!!
+        assertEquals(80, restored.first.batteryLeft)
+        assertEquals(75, restored.first.batteryRight)
+        assertEquals(60, restored.first.batteryCase)
+        assertEquals(true, restored.first.battery(Command.BATTERY_CASE)?.charging)
+        assertEquals(1, restored.first.number(Command.ANC_MODE))
+        assertEquals(true, restored.first.switch(Command.GAME_MODE))
+        assertEquals(true, restored.first.switch(Command.MULTIPOINT))
+        assertEquals(false, restored.first.switch(Command.LDAC))
+        val toggle = restored.second.single().settings.single() as Setting.Toggle
+        assertEquals("wind_detection", toggle.key)
+        assertTrue(toggle.on)
+        assertEquals(1_000L, restored.third)
+        assertTrue(StatusSnapshot.sameReading(encoded, StatusSnapshot.encode(state, groups, atSeconds = 9_999)!!))
+    }
+
+    @Test fun aStaleOrEmptyReadingIsNotShownAsCurrent() {
+        assertNull(StatusSnapshot.encode(EarbudState(), emptyList(), atSeconds = 1_000))
+        val encoded = StatusSnapshot.encode(
+            EarbudState(values = mapOf(Command.BATTERY_LEFT to Value.Number(80))),
+            emptyList(),
+            atSeconds = 1_000,
+        )!!
+        assertNull(StatusSnapshot.decode(encoded, nowSeconds = 1_000 + 8L * 24 * 60 * 60))
+        assertNull(StatusSnapshot.decode("nonsense", nowSeconds = 2_000))
+        assertNull(StatusSnapshot.decode(null, nowSeconds = 2_000))
     }
 
     @Test fun theNotificationNeverOpensTheQcyChannelInTheBackground() {

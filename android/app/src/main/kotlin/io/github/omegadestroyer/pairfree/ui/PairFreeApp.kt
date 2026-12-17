@@ -70,7 +70,7 @@ fun PairFreeApp(vm: AppViewModel = viewModel()) {
     ) {
         val current = status
         // One call site for both, so the open tab survives a reconnect.
-        val shown = (current as? LinkStatus.Connected)?.device ?: (current as? LinkStatus.Reconnecting)?.device
+        val shown = (current as? LinkStatus.Connected)?.device ?: (current as? LinkStatus.Reconnecting)?.device ?: (current as? LinkStatus.Connecting)?.device
         when {
             automationOpen -> AutomationScreen(pairedForAutomation, automationFor) { automationOpen = false }
             capture != Capture.Closed -> CaptureScreen(capture, vm, earbuds.firmware?.code.takeIf { status is LinkStatus.Connected })

@@ -19,6 +19,7 @@ import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Maker
 import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import io.github.omegadestroyer.pairfree.protocol.SettingGroup
+import io.github.omegadestroyer.pairfree.protocol.Value
 import kotlin.time.Clock
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -223,7 +224,7 @@ class EarbudsConnection(
         }
         if (currentDevice?.address == device.address) return
         disconnect()
-        _state.value = EarbudState()
+        _state.value = lastBatteryState(device.address)
         _settings.value = emptyList()
         _extra.value = null
         _lastReapply.value = null
@@ -327,6 +328,29 @@ class EarbudsConnection(
                 delay(RECONNECT_DELAYS_MS[retries++])
             }
         }
+    }
+
+    /**
+     * The last battery reading this side actually received for [address], shown while a
+     * fresh channel opens so reopening does not blank a known pair. Only a recent sample
+     * is seeded, and only battery values: settings and switches wait for the earbuds to
+     * answer again. Real replies replace each seeded value as they arrive.
+     */
+    fun lastBatteryState(address: String): EarbudState {
+        val history = batteryHistory(address) ?: return EarbudState()
+        val now = Clock.System.now().epochSeconds
+        val sample = history.samples(now).lastOrNull { now - it.epochSeconds <= LAST_BATTERY_SEED_SECONDS } ?: return EarbudState()
+        val values = buildMap {
+            sample.left?.let { put(Command.BATTERY_LEFT, Value.Number(it)) }
+            sample.right?.let { put(Command.BATTERY_RIGHT, Value.Number(it)) }
+            sample.case?.let { put(Command.BATTERY_CASE, Value.Number(it)) }
+        }
+        val charging = buildMap {
+            sample.leftCharging?.let { put(Command.BATTERY_LEFT, it) }
+            sample.rightCharging?.let { put(Command.BATTERY_RIGHT, it) }
+            sample.caseCharging?.let { put(Command.BATTERY_CASE, it) }
+        }
+        return EarbudState(values = values, batteryCharging = charging)
     }
 
     /** Changes one of the [settings]: it shows at once, and the earbuds' acknowledgement or next state confirms it. */
@@ -610,6 +634,7 @@ class EarbudsConnection(
 
         /** A channel open this long counts as working, so the retries start over when it closes. */
         const val STABLE_MS = 10_000L
+        const val LAST_BATTERY_SEED_SECONDS = 24L * 60 * 60
 
         /** The H3 confirms ANC off about 1.7 s after the SET; wait at most this long. */
         const val ANC_CONFIRM_MS = 5_000L

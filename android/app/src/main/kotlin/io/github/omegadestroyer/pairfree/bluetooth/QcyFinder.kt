@@ -41,13 +41,13 @@ class QcyFinder(
      * of this same pair is tried directly, as QCY's app reconnects to the address it knows.
      */
     @RequiresPermission(allOf = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT])
-    suspend fun find(address: String, maxCycles: Int = SCAN_CYCLES): Found? {
-        val remembered = memory?.load(address)
-        val cycles = if (remembered == null) maxCycles.coerceAtLeast(1) else 1
+    suspend fun find(address: String, maxCycles: Int = SCAN_CYCLES, includeRemembered: Boolean = true): Found? {
+        val remembered = if (includeRemembered) memory?.load(address) else null
+        val cycles = if (includeRemembered && remembered == null) maxCycles.coerceAtLeast(1) else 1
         repeat(cycles) { cycle ->
             // With a remembered side the scan is short: an advertising pair is seen well
             // inside it, and the remembered side is tried right after (QcyScanTiming).
-            scanOnce(address, if (remembered == null) SCAN_MS else QcyScanTiming.REMEMBERED_SCAN_MS)?.let { found ->
+            scanOnce(address, if (includeRemembered && remembered == null) SCAN_MS else QcyScanTiming.REMEMBERED_SCAN_MS)?.let { found ->
                 if (found.advert.hasBattery) memory?.save(address, found.device.address, found.advert.vendorId)
                 return found
             }

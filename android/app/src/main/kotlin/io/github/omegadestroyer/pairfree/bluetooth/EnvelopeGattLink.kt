@@ -212,8 +212,13 @@ class EnvelopeGattLink(
         }
         withTimeoutOrNull(CONNECT_MS) { a.linked.await() } ?: throw IOException("no answer over LE").also { log?.invoke("gatt: no answer within ${CONNECT_MS / 1000} s") }
 
-        var s: BluetoothGattService? = null
+        // Android keeps the services of a pair it has connected to before. Using that
+        // cache when it already names the control service skips a discovery round on
+        // reopen; a missing or stale cache still falls through to discovery below.
+        var s: BluetoothGattService? = try { g.getService(service) } catch (_: Exception) { null }
+        if (s != null) log?.invoke("gatt: control service from cache")
         for (t in 1..DISCOVER_TRIES) {
+            if (s != null) break
             if (t > 1) delay(RETRY_MS)
             a.discovered = CompletableDeferred()
             if (!g.discoverServices()) {

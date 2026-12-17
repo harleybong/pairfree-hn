@@ -184,7 +184,10 @@ interface Transport {
 
     /** Scans for the advert of QCY earbuds paired at [address], sent under [company]'s id (docs/qcy/PROTOCOL.md section 2). */
     /** At most [cycles] scans of the finder's length; a rescan after a nudge needs only one. */
-    suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int = 2): QcyFound?
+    suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int = 2, includeRemembered: Boolean = true): QcyFound?
+
+    /** The LE side remembered from an earlier QCY advert for [address], to try directly beside a scan; null when none is kept. */
+    fun rememberedQcy(address: String): QcyFound? = null
 
     /** Forgets the LE side remembered for QCY earbuds paired at [address], after it did not answer; the next find scans again. */
     fun forgetQcy(address: String) = Unit

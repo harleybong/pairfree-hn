@@ -133,8 +133,14 @@ class AndroidTransport(private val context: Context?, private val adapter: Bluet
     override suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget? =
         adapter?.let { JblFinder(it, log).find(model, address) }?.let(::Target)
 
-    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? =
-        adapter?.let { QcyFinder(it, log, company, qcyMemory).find(address, cycles) }?.let { QcyFound(Target(it.device), it.advert, it.remembered) }
+    override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int, includeRemembered: Boolean): QcyFound? =
+        adapter?.let { QcyFinder(it, log, company, qcyMemory).find(address, cycles, includeRemembered) }?.let { QcyFound(Target(it.device), it.advert, it.remembered) }
+
+    override fun rememberedQcy(address: String): QcyFound? {
+        val remembered = qcyMemory?.load(address) ?: return null
+        val advert = io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvert(remembered.vendorId, address, address, null, null, null)
+        return QcyFound(Target(remote(remembered.leAddress)), advert, remembered = true)
+    }
 
     override fun forgetQcy(address: String) {
         qcyMemory?.forget(address)

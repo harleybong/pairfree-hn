@@ -45,6 +45,8 @@ import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.Setting
 import io.github.omegadestroyer.pairfree.protocol.SettingGroup
 import io.github.omegadestroyer.pairfree.protocol.SettingChange
+import io.github.omegadestroyer.pairfree.protocol.SettingTab
+import io.github.omegadestroyer.pairfree.protocol.Value
 import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
 import io.github.omegadestroyer.pairfree.widget.WidgetLabels
 import io.github.omegadestroyer.pairfree.ui.numberOf
@@ -79,6 +81,7 @@ class StatusService : Service() {
     private var lastGroups: List<SettingGroup> = emptyList()
     private var channelReleased = false
     private var audioSeenConnected = false
+    private var lastReadingAt = 0L
 
     /** When the notification started, so earbuds that are still connecting get a moment. */
     private var since = 0L
@@ -149,17 +152,30 @@ class StatusService : Service() {
         // the channel is open already, else connecting. A placeholder here would stay until the
         // earbuds next change something.
         val released = target?.brand == Brand.QCY && !onIt
+        // A sticky restart, a task removal and a background start all reach here with
+        // no reading in memory. The last reading PairFree actually received is kept
+        // per earbuds, so the notification shows battery, modes and its buttons
+        // again without opening or holding the QCY channel to learn them.
+        if (target != null && (device?.address != target.address || lastState.values.isEmpty())) {
+            val restored = restoreReading(target.address)
+            lastState = restored.first
+            lastGroups = restored.second
+            lastReadingAt = restored.third
+        }
+        val liveState = hub.connection.state.value
         val firstState = when {
-            onIt -> hub.connection.state.value
-            released && device?.address == target?.address -> lastState
+            onIt && liveState.values.isNotEmpty() -> mergeReading(lastState, liveState)
+            onIt -> lastState
+            released -> lastState
             else -> EarbudState()
         }
+        val liveGroups = hub.connection.settings.value
         val firstGroups = when {
-            onIt -> hub.connection.settings.value
-            released && device?.address == target?.address -> lastGroups
+            onIt && liveGroups.isNotEmpty() -> liveGroups
+            onIt || released -> lastGroups
             else -> emptyList()
         }
-        val first = StatusNotification.build(this, target, firstState, if (onIt) status else LinkStatus.Idle, firstGroups, channelReleased = released)
+        val first = StatusNotification.build(this, target, firstState, if (onIt) status else LinkStatus.Idle, firstGroups, channelReleased = released, lastReadingAt = if (released) lastReadingAt else 0L)
         ServiceCompat.startForeground(this, NOTIFICATION_ID, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         shown = key(first)
         if (target == null) return stop()
@@ -171,8 +187,6 @@ class StatusService : Service() {
         // is one, and opening PairFree is what opens the channel again.
         if (device?.address != target.address) {
             since = SystemClock.elapsedRealtime()
-            lastState = EarbudState()
-            lastGroups = emptyList()
             channelReleased = false
             audioSeenConnected = false
         }
@@ -188,6 +202,43 @@ class StatusService : Service() {
             }
         }
     }
+
+    /** The last reading kept for [address]: the saved snapshot, with the battery history filling any part it lacks. */
+    private fun restoreReading(address: String): Triple<EarbudState, List<SettingGroup>, Long> {
+        val now = System.currentTimeMillis() / 1000
+        val saved = StatusSnapshot.decode(hub.prefs.getString(KEY_READING + address, null), now)
+        var state = saved?.first ?: EarbudState()
+        var at = saved?.third ?: 0L
+        val sample = hub.connection.batteryHistory(address)?.samples(now)
+            ?.lastOrNull { now - it.epochSeconds <= READING_KEEP_SECONDS }
+        if (sample != null && sample.epochSeconds >= at) {
+            val values = state.values.toMutableMap()
+            sample.left?.let { values[Command.BATTERY_LEFT] = Value.Number(it) }
+            sample.right?.let { values[Command.BATTERY_RIGHT] = Value.Number(it) }
+            sample.case?.let { values[Command.BATTERY_CASE] = Value.Number(it) }
+            val charging = state.batteryCharging.toMutableMap()
+            sample.leftCharging?.let { charging[Command.BATTERY_LEFT] = it }
+            sample.rightCharging?.let { charging[Command.BATTERY_RIGHT] = it }
+            sample.caseCharging?.let { charging[Command.BATTERY_CASE] = it }
+            state = state.copy(values = values, batteryCharging = charging)
+            at = sample.epochSeconds
+        }
+        return Triple(state, saved?.second ?: emptyList(), at)
+    }
+
+    /** Keeps the reading the notification shows, only when what it shows changed. */
+    private fun saveReading(address: String, state: EarbudState, groups: List<SettingGroup>) {
+        val encoded = StatusSnapshot.encode(state, groups, System.currentTimeMillis() / 1000) ?: return
+        val key = KEY_READING + address
+        val old = hub.prefs.getString(key, null)
+        if (old != null && StatusSnapshot.sameReading(old, encoded)) return
+        hub.prefs.edit { putString(key, encoded) }
+        lastReadingAt = System.currentTimeMillis() / 1000
+    }
+
+    /** [live] over [kept]: a fresh reply replaces the kept value, a silent command keeps showing its last one. */
+    private fun mergeReading(kept: EarbudState, live: EarbudState): EarbudState =
+        kept.copy(values = kept.values + live.values, batteryCharging = kept.batteryCharging + live.batteryCharging)
 
     private fun listen() {
         if (listening) return
@@ -250,14 +301,17 @@ class StatusService : Service() {
                         // The screens switched earbuds: follow them if the user wants this notification for them.
                         if (wanted(this, status.device)) {
                             device = status.device
-                            lastState = EarbudState()
-                            lastGroups = emptyList()
+                            val restored = restoreReading(status.device.address)
+                            lastState = restored.first
+                            lastGroups = restored.second
+                            lastReadingAt = restored.third
                             audioSeenConnected = false
                         } else return@collect stop()
                     }
                     if (device?.address == status.device.address) {
-                        lastState = state
-                        lastGroups = groups
+                        lastState = mergeReading(lastState, state)
+                        if (groups.isNotEmpty()) lastGroups = groups
+                        saveReading(status.device.address, lastState, lastGroups)
                     }
                 }
                 is LinkStatus.Failed -> {
@@ -280,13 +334,13 @@ class StatusService : Service() {
             // Building the notification (two RemoteViews and its PendingIntents) only pays when what it
             // shows changes: state and settings arrive in bursts that often leave it as it was.
             val released = device?.brand == Brand.QCY && status !is LinkStatus.Connected && status !is LinkStatus.Connecting && status !is LinkStatus.Reconnecting
-            val shownState = if (released) lastState else state
-            val shownGroups = if (released) lastGroups else groups
-            val key = StatusNotification.showsKey(this, device, shownState, status, shownGroups, channelReleased = released)
+            val shownState = if (released || status is LinkStatus.Connected) lastState else mergeReading(lastState, state)
+            val shownGroups = if (groups.isNotEmpty() && !released) groups else lastGroups
+            val key = StatusNotification.showsKey(this, device, shownState, status, shownGroups, channelReleased = released, lastReadingAt = if (released) lastReadingAt else 0L)
             if (key != shown) {
                 shown = key
                 if (canNotify(this)) {
-                    NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, StatusNotification.build(this, device, shownState, status, shownGroups, channelReleased = released))
+                    NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, StatusNotification.build(this, device, shownState, status, shownGroups, channelReleased = released, lastReadingAt = if (released) lastReadingAt else 0L))
                 }
             }
         }
@@ -308,9 +362,9 @@ class StatusService : Service() {
             val released = earbuds.brand == Brand.QCY && status !is LinkStatus.Connected && status !is LinkStatus.Connecting && status !is LinkStatus.Reconnecting
             val notification = StatusNotification.build(
                 this@StatusService, earbuds,
-                if (released) lastState else hub.connection.state.value, status,
-                if (released) lastGroups else hub.connection.settings.value,
-                channelReleased = released,
+                if (released) lastState else mergeReading(lastState, hub.connection.state.value), status,
+                if (released || hub.connection.settings.value.isEmpty()) lastGroups else hub.connection.settings.value,
+                channelReleased = released, lastReadingAt = if (released) lastReadingAt else 0L,
             )
             shown = key(notification)
             NotificationManagerCompat.from(this@StatusService).notify(NOTIFICATION_ID, notification)
@@ -362,9 +416,9 @@ class StatusService : Service() {
             val released = earbuds.brand == Brand.QCY && status !is LinkStatus.Connected && status !is LinkStatus.Connecting && status !is LinkStatus.Reconnecting
             val notification = StatusNotification.build(
                 this, earbuds,
-                if (released) lastState else connection.state.value, status,
-                if (released) lastGroups else connection.settings.value,
-                channelReleased = released,
+                if (released) lastState else mergeReading(lastState, connection.state.value), status,
+                if (released || connection.settings.value.isEmpty()) lastGroups else connection.settings.value,
+                channelReleased = released, lastReadingAt = if (released) lastReadingAt else 0L,
             )
             shown = key(notification)
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
@@ -409,6 +463,7 @@ class StatusService : Service() {
         shown = null
         lastState = EarbudState()
         lastGroups = emptyList()
+        lastReadingAt = 0L
         if (listening) {
             listening = false
             unregisterReceiver(links)
@@ -458,6 +513,8 @@ class StatusService : Service() {
         private const val EXTRA_ADDRESS = "address"
         private const val EXTRA_FROM_DISCONNECT = "fromDisconnect"
         private const val KEY_LAST_ADDRESS = "status_last_address"
+        private const val KEY_READING = "status_reading_"
+        private const val READING_KEEP_SECONDS = 7L * 24 * 60 * 60
 
         /**
          * Earbuds can take a few seconds after connecting before their control channel opens. One
@@ -522,6 +579,91 @@ class StatusService : Service() {
 }
 
 /**
+ * The last reading the status notification shows, kept per earbuds in the app's own
+ * preferences: battery by part with charging, the noise mode, game mode, multipoint
+ * and LDAC where reported, and the switch rows a notification button can be set to.
+ * It is what lets a restarted service, or one started in the background with the QCY
+ * channel released, show a useful notification instead of a name and Connected,
+ * without opening that channel to ask again.
+ */
+internal object StatusSnapshot {
+    private const val KEEP_SECONDS = 7L * 24 * 60 * 60
+
+    fun encode(state: EarbudState, groups: List<SettingGroup>, atSeconds: Long): String? {
+        val fields = mutableListOf("at=$atSeconds")
+        fun number(name: String, command: Command) {
+            (state.values[command] as? Value.Number)?.let { fields += "$name=${it.value}" }
+            (state.values[command] as? Value.Steps)?.value?.let { fields += "$name=$it/${(state.values[command] as Value.Steps).steps}" }
+        }
+        fun switch(name: String, command: Command) {
+            state.switch(command)?.let { fields += "$name=${if (it) 1 else 0}" }
+        }
+        number("bl", Command.BATTERY_LEFT)
+        number("br", Command.BATTERY_RIGHT)
+        number("bc", Command.BATTERY_CASE)
+        state.batteryCharging[Command.BATTERY_LEFT]?.let { fields += "chl=${if (it) 1 else 0}" }
+        state.batteryCharging[Command.BATTERY_RIGHT]?.let { fields += "chr=${if (it) 1 else 0}" }
+        state.batteryCharging[Command.BATTERY_CASE]?.let { fields += "chc=${if (it) 1 else 0}" }
+        number("anc", Command.ANC_MODE)
+        switch("game", Command.GAME_MODE)
+        switch("multi", Command.MULTIPOINT)
+        switch("ldac", Command.LDAC)
+        val toggles = groups.flatMap { it.settings }.filterIsInstance<Setting.Toggle>()
+            .filter { it.key.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' } }
+            .joinToString(",") { "${it.key}:${if (it.on) 1 else 0}:${if (it.enabled) 1 else 0}" }
+        if (toggles.isNotEmpty()) fields += "tog=$toggles"
+        return fields.takeIf { it.size > 1 }?.joinToString(";")
+    }
+
+    fun decode(text: String?, nowSeconds: Long): Triple<EarbudState, List<SettingGroup>, Long>? {
+        val fields = text?.split(';')?.mapNotNull { part ->
+            val at = part.indexOf('=')
+            if (at <= 0) null else part.substring(0, at) to part.substring(at + 1)
+        }?.toMap() ?: return null
+        val at = fields["at"]?.toLongOrNull() ?: return null
+        if (at <= 0 || nowSeconds - at > KEEP_SECONDS) return null
+        val values = mutableMapOf<Command, Value>()
+        fun number(name: String, command: Command) {
+            val raw = fields[name] ?: return
+            val steps = raw.split('/')
+            if (steps.size == 2) {
+                val value = steps[0].toIntOrNull() ?: return
+                val total = steps[1].toIntOrNull()?.takeIf { it > 0 } ?: return
+                values[command] = Value.Steps(value, total)
+            } else {
+                raw.toIntOrNull()?.let { values[command] = Value.Number(it) }
+            }
+        }
+        fun switch(name: String, command: Command) {
+            fields[name]?.let { if (it == "0" || it == "1") values[command] = Value.Switch(it == "1") }
+        }
+        number("bl", Command.BATTERY_LEFT)
+        number("br", Command.BATTERY_RIGHT)
+        number("bc", Command.BATTERY_CASE)
+        number("anc", Command.ANC_MODE)
+        switch("game", Command.GAME_MODE)
+        switch("multi", Command.MULTIPOINT)
+        switch("ldac", Command.LDAC)
+        if (values.isEmpty()) return null
+        val charging = mutableMapOf<Command, Boolean>()
+        fields["chl"]?.let { charging[Command.BATTERY_LEFT] = it == "1" }
+        fields["chr"]?.let { charging[Command.BATTERY_RIGHT] = it == "1" }
+        fields["chc"]?.let { charging[Command.BATTERY_CASE] = it == "1" }
+        val toggles = fields["tog"]?.split(',')?.mapNotNull { entry ->
+            val parts = entry.split(':')
+            if (parts.size != 3 || parts[0].isEmpty()) null
+            else Setting.Toggle(parts[0], on = parts[1] == "1", enabled = parts[2] == "1")
+        }.orEmpty()
+        val groups = if (toggles.isEmpty()) emptyList() else listOf(SettingGroup("status_snapshot", SettingTab.DEVICE, toggles))
+        return Triple(EarbudState(values = values, batteryCharging = charging), groups, at)
+    }
+
+    /** True when two encoded readings show the same thing, whatever their times. */
+    fun sameReading(a: String, b: String): Boolean =
+        a.substringAfter(';', "") == b.substringAfter(';', "")
+}
+
+/**
  * When a QCY status notification stays without its control channel. The channel is let go
  * behind the screens so the earbuds advertise again and the other device can take the
  * control, but the notification the user configured is about the earbuds being connected
@@ -582,6 +724,7 @@ internal object StatusNotification {
     private data class Shows(
         val title: String,
         val line: String,
+        val details: String,
         val noise: String?,
         val game: String?,
         val gameBlocked: Boolean,
@@ -596,13 +739,14 @@ internal object StatusNotification {
         val secondOpensApp: Boolean,
         val address: String?,
         val channelReleased: Boolean,
+        val lastReadingAt: Long,
     ) {
         // The button kind and the address are part of what shows: a state change
         // that turns a direct profile apply into a restart, or another pair of
         // earbuds with the same name, must rebuild the PendingIntents too.
         val key: String get() = listOf(
-            title, line, noise, game, gameBlocked, look.id, first, second,
-            firstOpensProfile, secondOpensProfile, firstOpensApp, secondOpensApp, address, channelReleased,
+            title, line, details, noise, game, gameBlocked, look.id, first, second,
+            firstOpensProfile, secondOpensProfile, firstOpensApp, secondOpensApp, address, channelReleased, lastReadingAt,
         ).joinToString("|")
     }
 
@@ -611,12 +755,14 @@ internal object StatusNotification {
         context: Context, device: Paired?, state: EarbudState, status: LinkStatus,
         groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>,
         channelReleased: Boolean = false,
-    ): String = with(context) { shows(device, state, status, groups, channelReleased).key }
+        lastReadingAt: Long = 0L,
+    ): String = with(context) { shows(device, state, status, groups, channelReleased, lastReadingAt).key }
 
     private fun Context.shows(
         device: Paired?, state: EarbudState, status: LinkStatus,
         groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>,
         channelReleased: Boolean = false,
+        lastReadingAt: Long = 0L,
     ): Shows {
         val title = device?.shownName ?: getString(R.string.app_name)
         // A released QCY channel still shows the last reading of earbuds connected for
@@ -644,7 +790,7 @@ internal object StatusNotification {
         }
         val noiseName = noiseName(state)?.takeIf { connected && state.supports(Command.ANC_MODE) }
         val noise = when (first) {
-            StatusSettings.NOISE -> noiseName
+            StatusSettings.NOISE -> noiseName ?: if (connected) getString(R.string.status_button_noise) else null
             StatusSettings.NONE -> null
             else -> profileLabel(first) ?: switchLabel(first)
         }
@@ -652,7 +798,7 @@ internal object StatusNotification {
         val game = when (second) {
             StatusSettings.NOISE -> noiseName
             StatusSettings.NONE -> null
-            else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) } else switchLabel(second)
+            else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) } ?: if (connected) getString(R.string.game_mode) else null else switchLabel(second)
         }
         val gameBlocked = second == ToggleKeys.keyOf(Command.GAME_MODE) && state.switch(Command.GAME_MODE) == false && connected && device != null && state.blockedByLdac(Command.GAME_MODE, modelOf(device, state))
         // A profile button opens the app when applying it would restart the
@@ -667,12 +813,23 @@ internal object StatusNotification {
                 ?: Profiles.defaults(profile)
             return Profiles.needsRestart(profileSettings, state, groups)
         }
+        // The plain text carries the same reading as the custom layout: Samsung's
+        // lock screen and other compact surfaces show title, text and actions, not
+        // the big custom view, so battery alone there read as an empty notification.
+        val details = listOfNotNull(
+            noiseName,
+            state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) },
+            state.switch(Command.MULTIPOINT)?.takeIf { connected }?.let {
+                getString(if (it) R.string.status_toggle_on else R.string.status_toggle_off, getString(R.string.profile_multipoint))
+            },
+            if (channelReleased && lastReadingAt > 0) lastReadingLine(lastReadingAt) else null,
+        ).joinToString("  ·  ")
         return Shows(
-            title, line, noise, game, gameBlocked, Looks.chosen(this), first, second,
+            title, line, details, noise, game, gameBlocked, Looks.chosen(this), first, second,
             opensProfile(first), opensProfile(second),
             channelReleased && first != StatusSettings.NONE && StatusSettings.profileOf(first) == null,
             channelReleased && second != StatusSettings.NONE && StatusSettings.profileOf(second) == null,
-            device?.address, channelReleased,
+            device?.address, channelReleased, lastReadingAt,
         )
     }
 
@@ -680,9 +837,10 @@ internal object StatusNotification {
         context: Context, device: Paired?, state: EarbudState, status: LinkStatus,
         groups: List<io.github.omegadestroyer.pairfree.protocol.SettingGroup>,
         channelReleased: Boolean = false,
+        lastReadingAt: Long = 0L,
     ): Notification = with(context) {
-        val shows = shows(device, state, status, groups, channelReleased)
-        val (title, line, noise, game, gameBlocked, look, first) = shows
+        val shows = shows(device, state, status, groups, channelReleased, lastReadingAt)
+        val (title, line, details, noise, game, gameBlocked, look, first) = shows
         val openApp = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val nextNoise = when {
             shows.firstOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(first)!!, 1)
@@ -702,7 +860,7 @@ internal object StatusNotification {
         }
         val big = RemoteViews(packageName, R.layout.status_notification_big).apply {
             setTextViewText(R.id.status_title, title)
-            setTextViewText(R.id.status_battery, line)
+            setTextViewText(R.id.status_battery, listOf(line, details).filter { it.isNotEmpty() }.joinToString("\n"))
             noiseButton(this, noise, nextNoise, if (first == StatusSettings.NOISE) getString(R.string.status_noise_button, noise ?: "") else noise ?: "")
             if (game == null) {
                 setViewVisibility(R.id.status_game, View.GONE)
@@ -725,8 +883,11 @@ internal object StatusNotification {
             // The look's accent on the icon. The rest stays in the system's own notification styles, which every look sits on.
             .setColor(look.palette(Looks.night(context)).accent.resolve(context))
             // The plain title and text stay for screen readers, the lock screen and the status bar's summaries.
+            // They carry the whole reading, and the configured buttons are system actions too:
+            // compact surfaces such as Samsung's lock screen show those, not the big custom view.
             .setContentTitle(title)
-            .setContentText(listOfNotNull(line, noise).joinToString("  ·  "))
+            .setContentText(listOf(line, details).filter { it.isNotEmpty() }.joinToString("  ·  "))
+            .setSubText(details.ifEmpty { null })
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(small)
             .setCustomBigContentView(big)
@@ -739,6 +900,10 @@ internal object StatusNotification {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addExtras(Bundle().apply { putString(SHOWS, shows.key) })
+            .apply {
+                if (noise != null) addAction(0, if (first == StatusSettings.NOISE) getString(R.string.status_noise_button, noise) else noise, nextNoise)
+                if (game != null && !gameBlocked) addAction(0, game, toggleGame)
+            }
             .build()
     }
 
@@ -780,6 +945,19 @@ internal object StatusNotification {
             context, requestCode, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    }
+
+    /** How old the kept reading is, in the battery screen's words. */
+    private fun Context.lastReadingLine(atSeconds: Long): String {
+        val ageMinutes = ((System.currentTimeMillis() / 1000 - atSeconds) / 60).coerceAtLeast(0)
+        return when {
+            ageMinutes < 60 -> getString(R.string.battery_last_reading_minutes, ageMinutes.toInt())
+            ageMinutes < 24 * 60 -> getString(R.string.battery_last_reading_hours, (ageMinutes / 60).toInt())
+            else -> getString(
+                R.string.battery_last_reading_today,
+                android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(atSeconds * 1000)),
+            )
+        }
     }
 
     /** Left, case and right, as the earbuds report them: percent, or steps such as 3/5. One battery shows alone. */

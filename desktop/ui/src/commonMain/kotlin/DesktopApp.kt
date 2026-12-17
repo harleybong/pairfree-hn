@@ -196,6 +196,10 @@ class DesktopApp(
     @kotlin.concurrent.Volatile
     private var releasedQcy: Paired? = null
 
+    /** The last reading before the QCY channel was let go, for the tray menu and tip. */
+    @kotlin.concurrent.Volatile
+    private var releasedState: EarbudState = EarbudState()
+
     /** True while the tray menu's Connect control is opening the channel; its failure is told once, with no retry. */
     @kotlin.concurrent.Volatile
     private var connectingControl = false
@@ -581,7 +585,7 @@ class DesktopApp(
             rows += Button(s.text("connect"), "connect_again", true) { act { connect(current) } }
             return Panel(Column(rows, 12f))
         }
-        if (status !is LinkStatus.Connected && status !is LinkStatus.Reconnecting) return Label(s.text("connecting"), theme.heading)
+        if (status !is LinkStatus.Connected && status !is LinkStatus.Reconnecting && status !is LinkStatus.Connecting) return Label(s.text("connecting"), theme.heading)
         page?.let { return it.build(state) }
         return when (tab) {
             Tab.HOME -> HomeScreen(
@@ -921,6 +925,7 @@ class DesktopApp(
         when {
             held?.brand == Maker.QCY -> {
                 releasedQcy = held
+                releasedState = connection.state.value
                 connectingControl = false
                 act { disconnect() }
                 if (status is LinkStatus.Connected && !settings.qcyTrayNoticeShown) {
@@ -971,11 +976,33 @@ class DesktopApp(
         invalidate()
     }
 
+    /** The last reading for released QCY earbuds: what this session saw, else the battery history. */
+    private fun releasedReading(released: Paired): EarbudState =
+        if (releasedState.values.isNotEmpty()) releasedState else connection.lastBatteryState(released.address)
+
+    /** Noise, game mode and multipoint from a kept reading, where the earbuds reported them. */
+    private fun releasedDetails(state: EarbudState): String? {
+        val noise = when (state.number(Command.ANC_MODE)) {
+            Command.ANC_MODE.labels.entries.firstOrNull { it.value == "off" }?.key -> strings.text("anc_off")
+            Command.ANC_MODE.labels.entries.firstOrNull { it.value == "anc" }?.key -> strings.text("anc_cancelling")
+            Command.ANC_MODE.labels.entries.firstOrNull { it.value == "transparency" }?.key -> strings.text("anc_transparency")
+            else -> null
+        }
+        return listOfNotNull(
+            noise,
+            state.switch(Command.GAME_MODE)?.let { strings.text(if (it) "status_game_is_on" else "status_game_is_off") },
+            state.switch(Command.MULTIPOINT)?.let {
+                strings.text(if (it) "status_toggle_on" else "status_toggle_off", strings.text("profile_multipoint"))
+            },
+        ).joinToString(" · ").ifEmpty { null }
+    }
+
     /** The tray icon's tooltip: the earbuds and their batteries, or that the QCY control was released. */
     fun trayTip(): String {
         val released = releasedQcy
         if (released != null && !windowShown && connection.status.value !is LinkStatus.Connected) {
-            return strings.text("desktop_tray_qcy_released_tip", released.name)
+            val state = releasedReading(released)
+            return listOfNotNull(released.name, batteryLine(state), releasedDetails(state)).joinToString(" · ")
         }
         val d = device ?: return "PairFree"
         return listOfNotNull(d.name, batteryLine(connection.state.value)).joinToString(" · ")
@@ -987,12 +1014,16 @@ class DesktopApp(
         val status = connection.status.value
         val released = releasedQcy
         if (released != null && !windowShown && status !is LinkStatus.Connected) {
-            // No channel is open, so there is no live battery or setting to show: the menu says the control is
-            // free for the phone and offers to take it back without opening the window.
+            // No channel is open, so nothing here is live: the menu shows the last
+            // reading this computer received, says the control is free for the phone
+            // and offers to take it back without opening the window.
             val opening = connectingControl || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
-            return listOf(
+            val reading = releasedReading(released)
+            return listOfNotNull(
                 TrayItem.Info("PairFree-HN"),
                 TrayItem.Info(released.name),
+                batteryLine(reading)?.let { TrayItem.Info(it) },
+                releasedDetails(reading)?.let { TrayItem.Info(it) },
                 TrayItem.Info(s.text("desktop_tray_qcy_released")),
                 TrayItem.Separator,
                 TrayItem.Action(

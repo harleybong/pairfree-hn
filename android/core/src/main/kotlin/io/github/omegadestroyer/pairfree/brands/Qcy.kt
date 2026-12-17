@@ -27,7 +27,10 @@ import io.github.omegadestroyer.pairfree.protocol.qcy.QcyWire
 import io.github.omegadestroyer.pairfree.protocol.widget.NoiseChoice
 import io.github.omegadestroyer.pairfree.protocol.widget.Sub
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.io.IOException
 
 /** QCY (docs/qcy/PROTOCOL.md), and SOUNDPEATS' QCY-built models, which come here from [SoundpeatsSpec] with `soldAs`. */
@@ -86,19 +89,86 @@ object QcySpec : BrandSpec(Brand.QCY) {
         if (!transport.mayScan) throw ScanNotAllowed()
         repeat(2) { round ->
             env.note("scanning for QCY's advert")
-            val found = transport.findQcy(company, device.address, env.linkLog, cycles = if (round == 0) 2 else 1)
-            if (found != null) {
-                try {
-                    return connectFound(env, driver, found)
-                } catch (e: IOException) {
-                    driver.found = null
-                    if (found.remembered) transport.forgetQcy(device.address)
-                    failure = e
+            // Reopening after the channel was let go used to pay a short scan before the
+            // remembered LE side was even tried, although that side is usually still the
+            // right one. Race the two on the first round: the remembered side connects
+            // directly while the scan looks for a fresher advert. First channel open
+            // wins and the loser is cancelled, which closes its half-open link, so the
+            // pair never sees two control channels from this side. A remembered side
+            // that does not answer is forgotten exactly as before.
+            val remembered = if (round == 0) transport.rememberedQcy(device.address) else null
+            if (remembered != null) {
+                val raced = raceRemembered(env, driver, company, device, remembered)
+                if (raced.link != null) return raced.link
+                failure = raced.failure ?: failure
+            } else {
+                val found = transport.findQcy(company, device.address, env.linkLog, cycles = if (round == 0) 2 else 1)
+                if (found != null) {
+                    try {
+                        return connectFound(env, driver, found)
+                    } catch (e: IOException) {
+                        driver.found = null
+                        if (found.remembered) transport.forgetQcy(device.address)
+                        failure = e
+                    }
                 }
             }
             if (round == 0) nudge(env, device)
         }
         throw failure ?: NotFound()
+    }
+
+
+    private class Raced(val link: ControlLink?, val failure: IOException?, val found: QcyFound? = null)
+
+    /** The remembered LE side and a fresh scan, raced; see [open]. */
+    private suspend fun raceRemembered(
+        env: OpenEnv,
+        driver: QcyDriver,
+        company: Int,
+        device: Paired,
+        remembered: QcyFound,
+    ): Raced = coroutineScope {
+        val transport = env.transport
+        suspend fun direct(): Raced = try {
+            env.note("trying the remembered LE address beside the scan")
+            Raced(connectFound(env, driver, remembered), null, remembered)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            transport.forgetQcy(device.address)
+            Raced(null, e)
+        }
+        suspend fun scanned(): Raced {
+            val found = transport.findQcy(company, device.address, env.linkLog, cycles = 1, includeRemembered = false)
+                ?: return Raced(null, null)
+            return try {
+                Raced(connectFound(env, driver, found), null, found)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                Raced(null, e)
+            }
+        }
+        val directJob = async { direct() }
+        val scanJob = async { scanned() }
+        var failure: IOException? = null
+        var pending = listOf(directJob, scanJob)
+        while (pending.isNotEmpty()) {
+            val done = select {
+                pending.forEach { job -> job.onAwait { job } }
+            }
+            val result = done.await()
+            pending = pending - done
+            if (result.link != null) {
+                pending.forEach { it.cancel() }
+                driver.found = result.found
+                return@coroutineScope result
+            }
+            failure = result.failure ?: failure
+        }
+        driver.found = null
+        Raced(null, failure)
     }
 
     /** Opens the LE channel to what a scan, or the memory of one, found. */
