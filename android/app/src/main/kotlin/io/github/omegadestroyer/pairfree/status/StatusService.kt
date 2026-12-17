@@ -26,6 +26,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import io.github.omegadestroyer.pairfree.Hub
 import io.github.omegadestroyer.pairfree.MainActivity
 import io.github.omegadestroyer.pairfree.R
@@ -103,6 +104,9 @@ class StatusService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            // A sticky restart after the system killed the process carries no
+            // intent: show the notification again for the earbuds it was for.
+            null -> show(device?.address ?: hub.prefs.getString(KEY_LAST_ADDRESS, null))
             ACTION_SHOW -> show(intent.getStringExtra(EXTRA_ADDRESS))
             ACTION_NEXT_NOISE -> runButton(1)
             ACTION_GAME_MODE -> runButton(2)
@@ -117,11 +121,17 @@ class StatusService : Service() {
             }
             else -> stop()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     @SuppressLint("MissingPermission") // checked first
     private fun show(address: String?) {
+        // Hold first: going Home before this ran used to let the screens drop
+        // the QCY channel under a notification that was still starting.
+        if (address != null) {
+            hub.notification(holds = true)
+            hub.prefs.edit { putString(KEY_LAST_ADDRESS, address) }
+        }
         createChannel(this)
         val hub = hub
         val target = if (hub.hasPermission()) hub.pairedEarbuds().firstOrNull { it.address == address } else null
@@ -403,9 +413,25 @@ class StatusService : Service() {
             listening = false
             unregisterReceiver(links)
         }
+        hub.prefs.edit { remove(KEY_LAST_ADDRESS) }
         hub.notification(holds = false)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Removing the task is not choosing to end the notification: post it
+        // again so a maker that stops the service with the task cannot take
+        // the configured notification with it.
+        device?.address?.let { address ->
+            val intent = Intent(this, StatusService::class.java).setAction(ACTION_SHOW).putExtra(EXTRA_ADDRESS, address)
+            try {
+                ContextCompat.startForegroundService(this, intent)
+            } catch (_: IllegalStateException) {
+                // The sticky restart and the next open bring it back.
+            }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -431,6 +457,7 @@ class StatusService : Service() {
         private const val PUT_BACK_MS = 600L
         private const val EXTRA_ADDRESS = "address"
         private const val EXTRA_FROM_DISCONNECT = "fromDisconnect"
+        private const val KEY_LAST_ADDRESS = "status_last_address"
 
         /**
          * Earbuds can take a few seconds after connecting before their control channel opens. One

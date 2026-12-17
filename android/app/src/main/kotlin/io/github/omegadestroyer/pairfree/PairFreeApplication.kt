@@ -162,6 +162,11 @@ class Hub(private val app: Application) {
             qcyReleasedAddress = null
         } else {
             scheduleQcyRelease()
+            // The grace must protect the channel even when the notification has
+            // not marked its hold yet, or could not start: releaseIfUnused here
+            // disconnected QCY earbuds the moment the user went Home, before
+            // the grace ever ran (MeloBuds A30, 2026-12-16).
+            if (currentDeviceBrand() == Brand.QCY) return
         }
         releaseIfUnused()
     }
@@ -196,15 +201,19 @@ class Hub(private val app: Application) {
      * for sound, showing the last reading, without holding this channel. Other brands keep
      * the held channel as before.
      */
+    private fun currentDevice(): Paired? = when (val status = connection.status.value) {
+        is LinkStatus.Connecting -> status.device
+        is LinkStatus.Reconnecting -> status.device
+        is LinkStatus.Connected -> status.device
+        is LinkStatus.Failed -> status.device
+        else -> null
+    }
+
+    private fun currentDeviceBrand(): Brand? = currentDevice()?.brand
+
     private fun releaseQcyChannel() {
         if (widgetHolds || automationHolds) return
-        val device = when (val status = connection.status.value) {
-            is LinkStatus.Connecting -> status.device
-            is LinkStatus.Reconnecting -> status.device
-            is LinkStatus.Connected -> status.device
-            is LinkStatus.Failed -> status.device
-            else -> null
-        }
+        val device = currentDevice()
         if (device?.brand == Brand.QCY) {
             // Recorded before disconnecting: Android answers this deliberate release
             // with the same ACL disconnect broadcast as earbuds going into their case,
