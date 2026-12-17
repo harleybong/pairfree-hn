@@ -16,7 +16,8 @@
       "Sony"
     ],
     "BOSE": [
-      "Bose"
+      "Bose",
+      "BoseRom"
     ],
     "JBL": [
       "JBL"
@@ -44,7 +45,9 @@
     "CAMBRIDGE": [],
     "ONEPLUS": [
       "OnePlus",
-      "OPPO"
+      "OPPO",
+      "realme",
+      "DIZO"
     ],
     "SENNHEISER": [
       "Sennheiser"
@@ -70,6 +73,16 @@
     "MOONDROP": [
       "Moondrop"
     ],
+    "YANDEX": [
+      "Yandex",
+      "Яндекс"
+    ],
+    "BEYERDYNAMIC": [
+      "beyerdynamic"
+    ],
+    "TEUFEL": ["Teufel"],
+    "MOTOROLA": ["moto"],
+    "KZ": ["KZ"],
     "EDIFIER": [
       "Edifier"
     ]
@@ -94,6 +107,15 @@
     "Galaxy Book",
     "OPPO Band",
     "OnePlus Band",
+    "realme Watch",
+    "realme Band",
+    "realme Book",
+    "realme Pad",
+    "realme Pocket",
+    "realme Phone",
+    "DIZO Watch",
+    "DIZO Band",
+    "DIZO Phone",
     "OnePlus Pad",
     "OPPO Pad",
     "CMF Phone",
@@ -102,16 +124,69 @@
   ],
   "names": [
     {
+      "name": "AMIRON 300",
+      "brand": "BEYERDYNAMIC",
+      "model": "AMIRON 300"
+    },
+    {
+      "name": "Amiron wireless",
+      "brand": "BEYERDYNAMIC",
+      "model": "Amiron wireless"
+    },
+    {
+      "name": "beyerdynamic MMX 130",
+      "brand": "BEYERDYNAMIC",
+      "model": "MMX 130 wireless"
+    },
+    {
+      "name": "Blue BYRD ANC (2nd gen.)",
+      "brand": "BEYERDYNAMIC",
+      "model": "Blue Byrd ANC (2nd gen.)"
+    },
+    {
+      "name": "Blue BYRD",
+      "brand": "BEYERDYNAMIC",
+      "model": "Blue Byrd"
+    },
+    {
+      "name": "Renamed headset",
+      "uuids": [
+        "54943f52-bdfd-48a0-855a-3b5471a6b4ab"
+      ],
+      "brand": "BEYERDYNAMIC"
+    },
+    {
       "name": "My headphones",
-      "uuids": ["00000000-deca-fade-deca-deafdecacaff", "00001101-0000-1000-8000-00805f9b34fb", "00001108-0000-1000-8000-00805f9b34fb", "0000110b-0000-1000-8000-00805f9b34fb", "0000110e-0000-1000-8000-00805f9b34fb", "0000111e-0000-1000-8000-00805f9b34fb", "9b26d8c0-a8ed-440b-95b0-c4714a518bcc"],
+      "uuids": [
+        "00000000-deca-fade-deca-deafdecacaff",
+        "00001101-0000-1000-8000-00805f9b34fb",
+        "00001108-0000-1000-8000-00805f9b34fb",
+        "0000110b-0000-1000-8000-00805f9b34fb",
+        "0000110e-0000-1000-8000-00805f9b34fb",
+        "0000111e-0000-1000-8000-00805f9b34fb",
+        "9b26d8c0-a8ed-440b-95b0-c4714a518bcc"
+      ],
       "brand": "BOSE",
       "note": "GitHub issue #324: a Bose QC 45 renamed by its owner listed no service of Bose's app (FEBE, FDD2, Bragi); its BMAP record together with the service 9b26d8c0 identifies it (the real name was not kept in the report)"
     },
     {
       "name": "My headphones",
-      "uuids": ["00000000-deca-fade-deca-deafdecacaff", "00001101-0000-1000-8000-00805f9b34fb"],
+      "uuids": [
+        "00000000-deca-fade-deca-deafdecacaff",
+        "00001101-0000-1000-8000-00805f9b34fb"
+      ],
       "brand": null,
       "note": "BMAP's record alone is a Qualcomm default (Sony, Jabra and Skullcandy list it too), so it does not decide"
+    },
+    {
+      "name": "LE-BoseRom",
+      "uuids": [
+        "00000000-deca-fade-deca-deafdecacaff",
+        "0000eb03-d102-11e1-9b23-00025b00a5a5",
+        "85dbf2f9-73e3-43f5-a129-971b91c72f1e"
+      ],
+      "brand": "BOSE",
+      "note": "GitHub issue #400: a Bose QuietComfort Earbuds whose Bluetooth name is LE-BoseRom (class 0x0418); the name splits into words LE and BOSEROM, so the brand word Bose did not match; BoseRom is now one of Bose's brand words (a whole word, so no other brand's names change), and its services (BMAP and two of its own, none of FEBE, FDD2 or Bragi) do not decide"
     },
     {
       "name": "Space Travel 2",
@@ -490,6 +565,16 @@
       "model": "Pixel Buds"
     },
     {
+      "name": "Pixel Buds",
+      "uuids": [
+        "1949e969-995a-412b-a0c4-122368f4fa04",
+        "81c2e72a-0591-443e-a1ff-05f988593351",
+        "f8d1fbe4-7966-4334-8024-ff96c9330e15"
+      ],
+      "brand": "PIXEL",
+      "note": "GitHub issue #379: the original Pixel Buds (2017) share the 2020 model's name and were given its serial channel, which they refuse; PixelModels.isFirstGeneration tells them apart and PairFree lists them as not controllable"
+    },
+    {
       "name": "Pixel Buds 2a",
       "brand": "PIXEL",
       "model": "Pixel Buds 2a"
@@ -543,6 +628,28 @@
       ],
       "brand": "NOTHING",
       "note": "GitHub issue #30: OnePlus's service alone does not outweigh another brand's name"
+    },
+    {
+      "name": "realme Buds Air 5 Pro",
+      "brand": "ONEPLUS",
+      "note": "realme Link's model (data/oneplus/realme.json): the realme word is the brand word"
+    },
+    {
+      "name": "realme Buds T110",
+      "uuids": [
+        "0000079A-D102-11E1-9B23-00025B00A5A5"
+      ],
+      "brand": "ONEPLUS",
+      "note": "realme Link opens the protocol's own service for this model"
+    },
+    {
+      "name": "DIZO Buds Z Power",
+      "brand": "ONEPLUS"
+    },
+    {
+      "name": "realme Watch 3",
+      "brand": null,
+      "note": "realme's watch, not earbuds"
     },
     {
       "name": "OnePlus Buds 4",
