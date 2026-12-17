@@ -865,7 +865,7 @@ internal object StatusNotification {
         val (title, line, details, noise, game, gameBlocked, look) = shows
         val openApp = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val nextNoise = when {
-            shows.firstOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(first)!!, 1)
+            shows.firstOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(shows.first)!!, 1)
             shows.firstOpensApp -> openApp
             else -> action(context, StatusService.ACTION_NEXT_NOISE)
         }
