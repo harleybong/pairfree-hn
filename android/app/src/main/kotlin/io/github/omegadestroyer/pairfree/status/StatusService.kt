@@ -712,13 +712,32 @@ class ConnectionReceiver : BroadcastReceiver() {
     }
 }
 
+/** The clean notification's text rules, kept pure so the no-duplication shape is tested. */
+internal object StatusNotificationText {
+    /** Active modes only, in one line: off states are the absence of a mention, not more text. */
+    fun modes(
+        noise: String?, gameOn: Boolean, multipointOn: Boolean, ldacOn: Boolean,
+        gameLabel: String, multipointLabel: String, ldacLabel: String, age: String?,
+    ): String = listOfNotNull(
+        noise,
+        gameLabel.takeIf { gameOn },
+        multipointLabel.takeIf { multipointOn },
+        ldacLabel.takeIf { ldacOn },
+        age,
+    ).joinToString("  ·  ")
+
+    /** The kept reading's age is shown only once it is old enough to matter. */
+    fun showAge(channelReleased: Boolean, ageMinutes: Long): Boolean = channelReleased && ageMinutes >= 15
+}
+
 /** The status notification's look: the earbuds' name, their battery and noise mode, and the buttons they have. */
 internal object StatusNotification {
     /**
-     * The notification for [device] in [state]. Its own layout puts the noise mode on a real
-     * button even while the notification is collapsed, where Android hides action buttons:
-     * tapping it steps to the next mode. Expanded, game mode has a button too. Tapping
-     * elsewhere opens PairFree.
+     * The notification for [device] in [state]: the earbuds' name, one battery line, one
+     * modes line and the configured buttons once, as system actions. The custom layout
+     * carries no buttons of its own and there is no subtext, so Samsung surfaces do not
+     * repeat the reading in the header, the body, chips and actions. Tapping elsewhere
+     * opens PairFree.
      */
     /** Everything a notification shows, worked out without building it, so an unchanged one is not built again. */
     private data class Shows(
@@ -780,7 +799,7 @@ internal object StatusNotification {
         val first = device?.let { settings.button(it.address, 1) } ?: StatusSettings.NOISE
         val second = device?.let { settings.button(it.address, 2) } ?: ToggleKeys.keyOf(Command.GAME_MODE)
         val switches = if (connected) ToggleKeys.offered(state, groups) { true }.toMap() else emptyMap()
-        fun switchLabel(key: String): String? = switches[key]?.let { on -> getString(if (on) R.string.status_toggle_on else R.string.status_toggle_off, WidgetLabels.toggle(this, key)) }
+        fun switchLabel(key: String): String? = switches[key]?.let { WidgetLabels.toggle(this, key) }
         fun profileLabel(action: String): String? = StatusSettings.profileOf(action)?.let { profile ->
             getString(when (profile) {
                 UseProfile.GAME -> R.string.profile_game
@@ -790,15 +809,15 @@ internal object StatusNotification {
         }
         val noiseName = noiseName(state)?.takeIf { connected && state.supports(Command.ANC_MODE) }
         val noise = when (first) {
-            StatusSettings.NOISE -> noiseName ?: if (connected) getString(R.string.status_button_noise) else null
+            StatusSettings.NOISE -> if (connected && state.supports(Command.ANC_MODE)) getString(R.string.status_button_noise) else null
             StatusSettings.NONE -> null
             else -> profileLabel(first) ?: switchLabel(first)
         }
         // The second button is game mode by default, as it was: some models offer game mode only with LDAC off (ldac_excludes); turning it off stays possible.
         val game = when (second) {
-            StatusSettings.NOISE -> noiseName
+            StatusSettings.NOISE -> if (connected && state.supports(Command.ANC_MODE)) getString(R.string.status_button_noise) else null
             StatusSettings.NONE -> null
-            else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) } ?: if (connected) getString(R.string.game_mode) else null else switchLabel(second)
+            else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) if (connected && state.supports(Command.GAME_MODE)) getString(R.string.game_mode) else null else switchLabel(second)
         }
         val gameBlocked = second == ToggleKeys.keyOf(Command.GAME_MODE) && state.switch(Command.GAME_MODE) == false && connected && device != null && state.blockedByLdac(Command.GAME_MODE, modelOf(device, state))
         // A profile button opens the app when applying it would restart the
@@ -813,17 +832,20 @@ internal object StatusNotification {
                 ?: Profiles.defaults(profile)
             return Profiles.needsRestart(profileSettings, state, groups)
         }
-        // The plain text carries the same reading as the custom layout: Samsung's
-        // lock screen and other compact surfaces show title, text and actions, not
-        // the big custom view, so battery alone there read as an empty notification.
-        val details = listOfNotNull(
-            noiseName,
-            state.switch(Command.GAME_MODE)?.takeIf { connected }?.let { if (it) getString(R.string.status_game_is_on) else getString(R.string.status_game_is_off) },
-            state.switch(Command.MULTIPOINT)?.takeIf { connected }?.let {
-                getString(if (it) R.string.status_toggle_on else R.string.status_toggle_off, getString(R.string.profile_multipoint))
-            },
-            if (channelReleased && lastReadingAt > 0) lastReadingLine(lastReadingAt) else null,
-        ).joinToString("  ·  ")
+        // One modes line, active modes only: the buttons below are named for what
+        // they change, without repeating the state this line already shows. The
+        // age joins only once the kept reading is old enough to matter.
+        val ageMinutes = if (channelReleased && lastReadingAt > 0) ((System.currentTimeMillis() / 1000 - lastReadingAt) / 60).coerceAtLeast(0) else 0
+        val details = StatusNotificationText.modes(
+            noise = noiseName,
+            gameOn = connected && state.switch(Command.GAME_MODE) == true,
+            multipointOn = connected && state.switch(Command.MULTIPOINT) == true,
+            ldacOn = connected && state.switch(Command.LDAC) == true,
+            gameLabel = getString(R.string.status_game_is_on),
+            multipointLabel = getString(R.string.status_toggle_on, getString(R.string.profile_multipoint)),
+            ldacLabel = getString(R.string.status_toggle_on, getString(R.string.ldac)),
+            age = if (StatusNotificationText.showAge(channelReleased, ageMinutes)) lastReadingLine(lastReadingAt) else null,
+        )
         return Shows(
             title, line, details, noise, game, gameBlocked, Looks.chosen(this), first, second,
             opensProfile(first), opensProfile(second),
@@ -840,7 +862,7 @@ internal object StatusNotification {
         lastReadingAt: Long = 0L,
     ): Notification = with(context) {
         val shows = shows(device, state, status, groups, channelReleased, lastReadingAt)
-        val (title, line, details, noise, game, gameBlocked, look, first) = shows
+        val (title, line, details, noise, game, gameBlocked, look) = shows
         val openApp = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val nextNoise = when {
             shows.firstOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(first)!!, 1)
@@ -856,25 +878,12 @@ internal object StatusNotification {
         val small = RemoteViews(packageName, R.layout.status_notification).apply {
             setTextViewText(R.id.status_title, title)
             setTextViewText(R.id.status_battery, line)
-            noiseButton(this, noise, nextNoise, noise ?: "")
         }
         val big = RemoteViews(packageName, R.layout.status_notification_big).apply {
             setTextViewText(R.id.status_title, title)
-            setTextViewText(R.id.status_battery, listOf(line, details).filter { it.isNotEmpty() }.joinToString("\n"))
-            noiseButton(this, noise, nextNoise, if (first == StatusSettings.NOISE) getString(R.string.status_noise_button, noise ?: "") else noise ?: "")
-            if (game == null) {
-                setViewVisibility(R.id.status_game, View.GONE)
-            } else if (gameBlocked) {
-                // Shown dimmed, with no action of its own: a tap opens PairFree, where LDAC is.
-                setViewVisibility(R.id.status_game, View.VISIBLE)
-                setTextViewText(R.id.status_game, getString(R.string.status_game_needs_ldac_off))
-                setFloat(R.id.status_game, "setAlpha", DIMMED)
-            } else {
-                setViewVisibility(R.id.status_game, View.VISIBLE)
-                setTextViewText(R.id.status_game, game)
-                setOnClickPendingIntent(R.id.status_game, toggleGame)
-            }
-            setViewVisibility(R.id.status_buttons, if (noise == null && game == null) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.status_battery, line)
+            setTextViewText(R.id.status_modes, details)
+            setViewVisibility(R.id.status_modes, if (details.isEmpty()) View.GONE else View.VISIBLE)
         }
 
         val open = openApp
@@ -882,12 +891,11 @@ internal object StatusNotification {
             .setSmallIcon(R.drawable.ic_status)
             // The look's accent on the icon. The rest stays in the system's own notification styles, which every look sits on.
             .setColor(look.palette(Looks.night(context)).accent.resolve(context))
-            // The plain title and text stay for screen readers, the lock screen and the status bar's summaries.
-            // They carry the whole reading, and the configured buttons are system actions too:
-            // compact surfaces such as Samsung's lock screen show those, not the big custom view.
+            // The plain title and text stay for screen readers and compact lock
+            // surfaces that do not draw the custom view: battery and modes once,
+            // in one line. No subtext, which Samsung repeated in the header.
             .setContentTitle(title)
             .setContentText(listOf(line, details).filter { it.isNotEmpty() }.joinToString("  ·  "))
-            .setSubText(details.ifEmpty { null })
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(small)
             .setCustomBigContentView(big)
@@ -901,28 +909,17 @@ internal object StatusNotification {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addExtras(Bundle().apply { putString(SHOWS, shows.key) })
             .apply {
-                if (noise != null) addAction(0, if (first == StatusSettings.NOISE) getString(R.string.status_noise_button, noise) else noise, nextNoise)
-                if (game != null && !gameBlocked) addAction(0, game, toggleGame)
+                // The configured buttons once, as system actions. A game mode
+                // blocked by LDAC opens PairFree, where LDAC is, instead of
+                // pretending the tap would turn it on.
+                if (noise != null) addAction(0, noise, nextNoise)
+                if (game != null) addAction(0, game, if (gameBlocked) openApp else toggleGame)
             }
             .build()
     }
 
     /** The extra that holds everything the notification shows, for [StatusService] to compare. */
     const val SHOWS = "io.github.omegadestroyer.pairfree.status.SHOWS"
-
-    private const val DIMMED = 0.45f
-
-    /** The noise mode as a button that steps to the next mode, or nothing on earbuds without noise control. */
-    private fun Context.noiseButton(views: RemoteViews, noise: String?, next: PendingIntent, label: String) {
-        if (noise == null) {
-            views.setViewVisibility(R.id.status_noise, View.GONE)
-            return
-        }
-        views.setViewVisibility(R.id.status_noise, View.VISIBLE)
-        views.setTextViewText(R.id.status_noise, label)
-        views.setContentDescription(R.id.status_noise, getString(R.string.status_noise_description, noise))
-        views.setOnClickPendingIntent(R.id.status_noise, next)
-    }
 
     private fun action(context: Context, action: String): PendingIntent =
         PendingIntent.getService(context, action.hashCode(), Intent(context, StatusService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)

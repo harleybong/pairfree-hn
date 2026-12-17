@@ -980,7 +980,7 @@ class DesktopApp(
     private fun releasedReading(released: Paired): EarbudState =
         if (releasedState.values.isNotEmpty()) releasedState else connection.lastBatteryState(released.address)
 
-    /** Noise, game mode and multipoint from a kept reading, where the earbuds reported them. */
+    /** One modes line from a kept reading: the noise mode and the modes that are on, nothing repeated. */
     private fun releasedDetails(state: EarbudState): String? {
         val noise = when (state.number(Command.ANC_MODE)) {
             Command.ANC_MODE.labels.entries.firstOrNull { it.value == "off" }?.key -> strings.text("anc_off")
@@ -990,10 +990,9 @@ class DesktopApp(
         }
         return listOfNotNull(
             noise,
-            state.switch(Command.GAME_MODE)?.let { strings.text(if (it) "status_game_is_on" else "status_game_is_off") },
-            state.switch(Command.MULTIPOINT)?.let {
-                strings.text(if (it) "status_toggle_on" else "status_toggle_off", strings.text("profile_multipoint"))
-            },
+            strings.text("status_game_is_on").takeIf { state.switch(Command.GAME_MODE) == true },
+            strings.text("status_toggle_on", strings.text("profile_multipoint")).takeIf { state.switch(Command.MULTIPOINT) == true },
+            strings.text("status_toggle_on", strings.text("ldac")).takeIf { state.switch(Command.LDAC) == true },
         ).joinToString(" · ").ifEmpty { null }
     }
 
@@ -1020,7 +1019,6 @@ class DesktopApp(
             val opening = connectingControl || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
             val reading = releasedReading(released)
             return listOfNotNull(
-                TrayItem.Info("PairFree-HN"),
                 TrayItem.Info(released.name),
                 batteryLine(reading)?.let { TrayItem.Info(it) },
                 releasedDetails(reading)?.let { TrayItem.Info(it) },

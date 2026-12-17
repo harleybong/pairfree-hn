@@ -8,6 +8,7 @@ import io.github.omegadestroyer.pairfree.protocol.SettingGroup
 import io.github.omegadestroyer.pairfree.protocol.SettingTab
 import io.github.omegadestroyer.pairfree.protocol.Value
 import io.github.omegadestroyer.pairfree.status.QcyNotificationPolicy
+import io.github.omegadestroyer.pairfree.status.StatusNotificationText
 import io.github.omegadestroyer.pairfree.status.StatusSnapshot
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -101,6 +102,31 @@ class StatusNotificationPolicyTest {
         assertNull(StatusSnapshot.decode(encoded, nowSeconds = 1_000 + 8L * 24 * 60 * 60))
         assertNull(StatusSnapshot.decode("nonsense", nowSeconds = 2_000))
         assertNull(StatusSnapshot.decode(null, nowSeconds = 2_000))
+    }
+
+    @Test fun theCleanNotificationShowsEachModeOnce() {
+        // Screenshot 2026-12-17: the reading repeated in the header, the body,
+        // the custom chips and the system actions. One modes line, active
+        // modes only, and the buttons named for what they change.
+        assertEquals(
+            "Cancelamento  ·  Multipoint: ligado",
+            StatusNotificationText.modes(
+                noise = "Cancelamento", gameOn = false, multipointOn = true, ldacOn = false,
+                gameLabel = "Modo jogo: ligado", multipointLabel = "Multipoint: ligado",
+                ldacLabel = "LDAC: ligado", age = null,
+            ),
+        )
+        assertEquals(
+            "Transparência  ·  Modo jogo: ligado  ·  LDAC: ligado",
+            StatusNotificationText.modes(
+                noise = "Transparência", gameOn = true, multipointOn = false, ldacOn = true,
+                gameLabel = "Modo jogo: ligado", multipointLabel = "Multipoint: ligado",
+                ldacLabel = "LDAC: ligado", age = null,
+            ),
+        )
+        assertFalse(StatusNotificationText.showAge(channelReleased = true, ageMinutes = 14))
+        assertTrue(StatusNotificationText.showAge(channelReleased = true, ageMinutes = 15))
+        assertFalse(StatusNotificationText.showAge(channelReleased = false, ageMinutes = 60))
     }
 
     @Test fun theNotificationNeverOpensTheQcyChannelInTheBackground() {
