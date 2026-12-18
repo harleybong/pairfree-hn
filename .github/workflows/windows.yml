@@ -1,7 +1,7 @@
 name: Windows EXE
 
 # A Windows build of the fork: the raw PairFree.exe and the Inno Setup installer (pairfreehn-v<version>-setup.exe), for testing on a real PC.
-# Triggered by a push to main or on demand. On a v* tag push, only the installer is uploaded to the release: this workflow builds an unsigned exe, and uploading it would overwrite the signed PairFree.exe (with its PairFree.exe.sig) that desktop/build-windows.ps1 produces for the release. The unsigned exe stays as a workflow artifact for testing.
+# Triggered by a push to main or on demand. On a v* tag push, PairFree.exe is uploaded to the release only when the release has neither PairFree.exe nor PairFree.exe.sig yet, and without --clobber, so a rerun can never overwrite the signed exe (with its PairFree.exe.sig) that desktop/build-windows.ps1 produces for the release. The installer may be refreshed with --clobber.
 on:
   push:
     branches: [main]
@@ -65,11 +65,19 @@ jobs:
         with:
           name: pairfreehn-windows-installer
           path: desktop/dist/pairfreehn-v*-setup.exe
-      - name: Upload the installer to the release
+      - name: Upload the Windows files to the release
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release view "$env:TAG_NAME" --repo harleybong/pairfree-hn
+          $assets = @(gh release view "$env:TAG_NAME" --repo harleybong/pairfree-hn --json assets --jq '.assets[].name')
+          if ($LASTEXITCODE -ne 0) { throw "could not list the release assets" }
+          if (($assets -contains 'PairFree.exe') -or ($assets -contains 'PairFree.exe.sig')) {
+            Write-Host "PairFree.exe already on the release; keeping it so a rerun never overwrites the signed exe."
+          } else {
+            gh release upload "$env:TAG_NAME" desktop/dist/PairFree.exe --repo harleybong/pairfree-hn
+            if ($LASTEXITCODE -ne 0) { throw "the PairFree.exe upload failed" }
+          }
           gh release upload "$env:TAG_NAME" desktop/dist/pairfreehn-v*-setup.exe --clobber --repo harleybong/pairfree-hn
+          if ($LASTEXITCODE -ne 0) { throw "the installer upload failed" }
