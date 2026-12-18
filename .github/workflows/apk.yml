@@ -1,6 +1,6 @@
 name: Android APK
 
-# A debug APK for testing a fork build on real earbuds (its id ends in .dev, so it
+# The dev APK for testing a fork build on real earbuds (its id ends in .dev, so it
 # installs next to the release app). Triggered by a push to main or on demand.
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   apk:
-    name: Debug APK
+    name: Dev APK
     timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
@@ -35,10 +35,10 @@ jobs:
           sdkmanager_path="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
           yes | "$sdkmanager_path" --licenses > /dev/null
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-      - name: Build debug APK
+      - name: Build dev APK
         working-directory: android
-        run: ./gradlew :app:assembleDebug --no-configuration-cache --stacktrace
+        run: ./gradlew :app:assembleDev --no-configuration-cache --stacktrace
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: PairFree-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: PairFree-dev-apk
+          path: android/app/build/outputs/apk/dev/app-dev.apk
