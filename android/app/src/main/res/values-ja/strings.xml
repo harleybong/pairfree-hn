@@ -592,7 +592,6 @@
     <string name="setting_jbl_btn_assistant">音声アシスタント</string>
     <string name="setting_jbl_btn_ambient">外音コントロール</string>
     <string name="setting_jbl_btn_active">アクティブモードの切り替え</string>
-    <string name="setting_jbl_panel_talk_thru">TalkThru</string>
     <string name="setting_jbl_btn_volume">音量</string>
     <string name="setting_jbl_btn_game_chat">ゲームとチャットのバランス</string>
     <string name="setting_jbl_btn_mic_mute">マイクをミュート</string>
@@ -1847,8 +1846,6 @@
     <string name="setting_a3959_adaptive_level">自動調整レベル</string>
     <string name="setting_a3959_scene">シーン</string>
     <string name="setting_sc_surround_sound">サラウンドサウンド</string>
-    <string name="yes">はい</string>
-    <string name="no">いいえ</string>
     <string name="a3959_manual">手動</string>
     <string name="a3959_adaptive">自動調整</string>
     <string name="a3959_multi_scene">マルチシーン</string>

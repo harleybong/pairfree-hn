@@ -3,6 +3,7 @@ package io.github.omegadestroyer.pairfree.bluetooth
 import io.github.omegadestroyer.pairfree.eq.TextStore
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
+import io.github.omegadestroyer.pairfree.protocol.Form
 import kotlin.math.roundToInt
 
 /** One battery reading PairFree actually received, kept on this device only. */
@@ -29,6 +30,30 @@ data class BatterySample(
 }
 
 enum class BatteryPart { LEFT, RIGHT, CASE }
+
+/**
+ * Which battery parts a product has, by what it is ([Form], from the brand's model table
+ * or protocol): earbuds are three parts, the left bud, the right bud and the case, while
+ * headphones and speakers are one whole product with a single battery, kept in the left
+ * slot the shared state uses for a whole product. No part is invented for a product that
+ * does not have it, and a part a protocol reports for the wrong kind of product, such as
+ * a case level for headphones, is not shown. Where the form is not known yet, only the
+ * parts the earbuds themselves reported are shown.
+ */
+object BatteryParts {
+    /** The parts of a product of [form], in the order the screens list them. */
+    fun of(form: Form): List<BatteryPart> = when (form) {
+        Form.EARBUDS -> listOf(BatteryPart.LEFT, BatteryPart.RIGHT, BatteryPart.CASE)
+        Form.HEADPHONES, Form.SPEAKER -> listOf(BatteryPart.LEFT)
+    }
+
+    /**
+     * The parts to show for a product of [form] (null while its model is not known) that
+     * reported [reported]: the form decides where it is known, the reports where it is not.
+     */
+    fun shown(form: Form?, reported: Set<BatteryPart>): List<BatteryPart> =
+        if (form != null) of(form) else BatteryPart.entries.filter { it in reported }
+}
 
 /** The low case alert choice for one device. The preview's default limit is 20 percent. */
 data class BatteryAlertSettings(val enabled: Boolean = false, val threshold: Int = 20)

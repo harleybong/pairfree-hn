@@ -84,10 +84,23 @@ object PairedDevices {
     }
 
     /** The earbuds among them that PairFree can control, by name. */
-    fun earbuds(): List<Paired> = all().filter { it.audio }.mapNotNull { d ->
-        val name = d.name.ifBlank { d.address }
-        Identify.maker(name, d.services)?.let { Brands[it].paired(d.address, name, d.services) }
-    }.sortedBy { it.name }
+    fun earbuds(): List<Paired> = earbudsAndSound().first
+
+    /**
+     * The earbuds PairFree can control and, beside them, the addresses Windows has connected for sound. One
+     * enumeration answers both, so the app can show a known pair connected for sound with its control released
+     * without opening or holding any channel to find out.
+     */
+    fun earbudsAndSound(): Pair<List<Paired>, Set<String>> {
+        val audio = all().filter { it.audio }
+        val earbuds = audio.mapNotNull { d ->
+            val name = d.name.ifBlank { d.address }
+            Identify.maker(name, d.services)?.let { Brands[it].paired(d.address, name, d.services) }
+        }.sortedBy { it.name }
+        val known = earbuds.map { it.address.lowercase() }.toSet()
+        val sound = audio.filter { it.connected && it.address.lowercase() in known }.map { it.address }.toSet()
+        return earbuds to sound
+    }
 
     /** Whether Windows has the earbuds connected for audio, which their control channel needs. */
     fun isConnected(address: String): Boolean = all().firstOrNull { it.address.equals(address, ignoreCase = true) }?.connected == true

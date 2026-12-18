@@ -227,7 +227,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         EdifierMessage(cmd(id).set ?: cmd(id).get, payload)
 
     /** The opening reads, in the app's order: the battery first (its reply tells v2 plaintext from v2 XOR), then the D8 fingerprint that gates everything else. */
-    override fun start(): List<EdifierMessage> = listOf(
+    override fun start(): List<EdifierMessage> = listOfNotNull(
         read(EdifierCommands.BATTERY),
         read(EdifierCommands.FINGERPRINT),
         read(EdifierCommands.MAC),
@@ -242,7 +242,9 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
         read(EdifierCommands.TIMER),
         read(EdifierCommands.AUTO_POWER_OFF),
         read(EdifierCommands.PHONE_AUDIO_DECODING_QUERY),
-        read(EdifierCommands.TWS_STATE),
+        // The TWS state is only read where the catalogue says the product is TWS: a
+        // headphone such as the W820NB Plus has one battery, read above, and no case.
+        read(EdifierCommands.TWS_STATE).takeIf { model == null || model.tws },
         read(EdifierCommands.MULTIPOINT),
         read(EdifierCommands.LHDC),
         read(EdifierCommands.WEAR_DETECTION),
@@ -254,7 +256,7 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     )
 
     override fun poll(): List<EdifierMessage> =
-        listOf(read(if (model?.tws == true || (d8(0) ?: 0) and 0x80 != 0) EdifierCommands.TWS_STATE else EdifierCommands.BATTERY))
+        listOf(read(if (isTws) EdifierCommands.TWS_STATE else EdifierCommands.BATTERY))
 
     override fun bytes(message: EdifierMessage): ByteArray = edifierBuildFrame(framing, xor, message.command, message.payload)
 
@@ -347,7 +349,8 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
                     battery = payload[0].u8()
                     publishShared()
                 }
-            cmd(EdifierCommands.TWS_STATE).get -> if (payload.size >= 3) {
+            // A known single-battery product has no TWS parts to read from this reply.
+            cmd(EdifierCommands.TWS_STATE).get -> if (payload.size >= 3 && (model == null || model.tws)) {
                 val peer = payload[0].u8()
                 if (peer == 4 || peer == 5) {
                     if (payload.size >= 4 && payload[3].u8() <= 100) battery = payload[3].u8()
@@ -498,6 +501,13 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     }
 
     private val isSpeaker: Boolean get() = model?.kind == "speaker"
+
+    /**
+     * True where the product is TWS earbuds, by the catalogue or by the D8 fingerprint:
+     * only then are there left, right and case batteries. Headphones and speakers have
+     * the one battery the D0 read reports, so a TWS state reply never adds parts to them.
+     */
+    private val isTws: Boolean get() = model?.tws == true || (model == null && (d8(0) ?: 0) and 0x80 != 0)
     private fun searchIs(vararg uuids: String): Boolean = uuids.any { it.equals(model?.searchUuid, ignoreCase = true) }
 
     /** The name fits the D8 limit in UTF-8 bytes, not characters: a multibyte name can be short and still too long on the wire. */
@@ -517,8 +527,12 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
                 publish(Command.BATTERY_LEFT, Value.Number(shown.coerceAtMost(100)))
             }
         }
-        batteryRight?.let { publish(Command.BATTERY_RIGHT, Value.Number(it)) }
-        batteryCase?.let { publish(Command.BATTERY_CASE, Value.Number(it)) }
+        // Right and case only where the product is TWS (see isTws): they may have been
+        // stored before the fingerprint arrived, and publishShared runs again then.
+        if (isTws) {
+            batteryRight?.let { publish(Command.BATTERY_RIGHT, Value.Number(it)) }
+            batteryCase?.let { publish(Command.BATTERY_CASE, Value.Number(it)) }
+        }
         firmware?.let { publish(Command.FIRMWARE_VERSION, Value.Text(it)) }
         if (gameMode != null && hasGameMode) publish(Command.GAME_MODE, Value.Switch(gameMode!!))
         if (multipoint != null && hasMultipoint) publish(Command.MULTIPOINT, Value.Switch(multipoint!!))

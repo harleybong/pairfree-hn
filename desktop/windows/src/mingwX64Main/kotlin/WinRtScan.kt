@@ -10,7 +10,6 @@ import io.github.omegadestroyer.pairfree.protocol.jbl.JblModel
 import io.github.omegadestroyer.pairfree.protocol.qcy.QcyAdvert
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
-import kotlinx.cinterop.COpaquePointerVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.LongVar
 import kotlinx.cinterop.UIntVar

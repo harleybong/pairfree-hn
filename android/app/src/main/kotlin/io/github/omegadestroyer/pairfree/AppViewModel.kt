@@ -9,7 +9,10 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.omegadestroyer.pairfree.bluetooth.BatterySample
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
+import io.github.omegadestroyer.pairfree.bluetooth.SoundOnly
+import io.github.omegadestroyer.pairfree.bluetooth.SoundOnlyPolicy
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.brands.OneplusDriver
@@ -41,6 +44,7 @@ import io.github.omegadestroyer.pairfree.status.StatusChoice
 import io.github.omegadestroyer.pairfree.status.StatusPrompt
 import io.github.omegadestroyer.pairfree.status.StatusService
 import io.github.omegadestroyer.pairfree.status.StatusSettings
+import io.github.omegadestroyer.pairfree.status.StatusSnapshot
 import io.github.omegadestroyer.pairfree.status.StatusUi
 import io.github.omegadestroyer.pairfree.status.canNotify
 import io.github.omegadestroyer.pairfree.ui.CaptureActions
@@ -242,6 +246,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
     /** Paired earbuds PairFree can control, of every brand, by name. */
     val paired: StateFlow<List<Paired>> = _paired.asStateFlow()
 
+    private val _soundOnly = MutableStateFlow<Map<String, SoundOnly>>(emptyMap())
+
+    /**
+     * Known QCY earbuds connected to this phone for sound with their control channel
+     * free or with the other device, by address, with the last battery reading this
+     * phone received. Shown in the list instead of a plain row; tapping resume takes
+     * control back. Nothing here opens or holds the channel to learn it.
+     */
+    val soundOnly: StateFlow<Map<String, SoundOnly>> = _soundOnly.asStateFlow()
+
+    /** Re-reads which paired earbuds are connected for sound without control here. */
+    fun refreshSoundOnly() {
+        val controlHere = when (val status = connection.status.value) {
+            is LinkStatus.Connecting -> status.device.address
+            is LinkStatus.Reconnecting -> status.device.address
+            is LinkStatus.Connected -> status.device.address
+            else -> null
+        }
+        _soundOnly.value = _paired.value.mapNotNull { device ->
+            val here = device.address == controlHere
+            if (!SoundOnlyPolicy.isSoundOnly(device.brand, hub.audio.connected(device.address), here)) {
+                null
+            } else {
+                device.address to SoundOnly(lastBattery(device.address))
+            }
+        }.toMap()
+    }
+
+    /** The newest battery reading kept for [address]: the saved snapshot or the history. */
+    private fun lastBattery(address: String): BatterySample? {
+        val now = System.currentTimeMillis() / 1000
+        val saved = StatusSnapshot.decode(prefs.getString(KEY_READING + address, null), now)
+        val fromSnapshot = saved?.let { (state, _, at) ->
+            BatterySample(
+                epochSeconds = at,
+                left = state.batteryLeft,
+                right = state.batteryRight,
+                case = state.batteryCase,
+            ).takeIf { it.left != null || it.right != null || it.case != null }
+        }
+        val fromHistory = connection.batteryHistory(address)?.samples(now)?.lastOrNull {
+            it.left != null || it.right != null || it.case != null
+        }
+        return listOfNotNull(fromSnapshot, fromHistory).maxByOrNull { it.epochSeconds }
+    }
+
     private val _bluetoothOn = MutableStateFlow(true)
     val bluetoothOn: StateFlow<Boolean> = _bluetoothOn.asStateFlow()
 
@@ -252,7 +302,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         refreshPaired()
         val last = prefs.getString(KEY_LAST, null) ?: return
         if (connection.status.value is LinkStatus.Idle) {
-            _paired.value.firstOrNull { it.address == last }?.let(::connect)
+            val device = _paired.value.firstOrNull { it.address == last } ?: return
+            // QCY control PairFree let go may be with the other device now: opening
+            // the screens shows the connected for sound state and leaves taking it
+            // back to a tap on resume (SoundOnlyPolicy.autoConnect).
+            val released = hub.qcyControlReleased(device.address)
+            if (SoundOnlyPolicy.autoConnect(device.brand, released, hub.audio.connected(device.address))) {
+                connect(device)
+            } else {
+                refreshSoundOnly()
+            }
         }
     }
 
@@ -270,6 +329,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
             return
         }
         prefs.edit { putString(KEY_LAST, device.address) }
+        hub.clearQcyControlReleased(device.address)
         connection.connect(device)
     }
 
@@ -542,6 +602,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         if (!checkPermission()) return
         _bluetoothOn.value = adapter?.isEnabled == true
         _paired.value = hub.pairedEarbuds()
+        refreshSoundOnly()
     }
 
     override fun onCleared() = hub.screens(visible = false)
@@ -557,6 +618,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         const val PASTE_HERE = "Paste the report that PairFree copied here."
 
         const val KEY_RECORD_OPENED = "record_opened"
+
+        /** The status notification's kept reading, read for the connected for sound state. */
+        const val KEY_READING = "status_reading_"
 
         /** A recording run lasts at most this long from opening the screen to sharing the bug report. */
         const val RECORD_RUN_MS = 3L * 60 * 60 * 1000

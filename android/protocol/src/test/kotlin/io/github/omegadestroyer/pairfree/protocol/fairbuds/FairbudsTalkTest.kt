@@ -1,6 +1,5 @@
 package io.github.omegadestroyer.pairfree.protocol.fairbuds
 
-import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EqBandTune
 import io.github.omegadestroyer.pairfree.protocol.Setting
 import io.github.omegadestroyer.pairfree.protocol.SettingChange

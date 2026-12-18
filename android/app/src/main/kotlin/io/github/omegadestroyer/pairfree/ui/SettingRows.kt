@@ -1,10 +1,12 @@
 package io.github.omegadestroyer.pairfree.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import android.content.Context
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
@@ -13,12 +15,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.core.net.toUri
 import androidx.compose.ui.unit.dp
 import android.content.ActivityNotFoundException
@@ -48,10 +55,38 @@ internal fun SettingGroups(groups: List<SettingGroup>, tab: SettingTab, onChange
     var confirmingToggle by remember { mutableStateOf<SettingChange.Toggle?>(null) }
     val context = LocalContext.current
     val shown = remember(groups, tab) { groups.filter { it.tab == tab } }
+    // QCY's AI noise cancelling matrix is nine cells (standing, walking and running, each
+    // at low, medium and high noise): the section starts closed so the home tab stays
+    // short, its switch stays in reach, and tapping the header opens the matrix.
+    var aiMatrixOpen by rememberSaveable { mutableStateOf(false) }
     for (group in shown) {
+        val collapsible = group.key == AI_MATRIX_GROUP
+        val settings = if (collapsible && !aiMatrixOpen) {
+            group.settings.filterIsInstance<Setting.Toggle>()
+        } else {
+            group.settings
+        }
         Panel {
-            Label(groupTitle(group.key))
-            group.settings.forEachIndexed { i, setting ->
+            if (collapsible) {
+                val description = stringResource(
+                    if (aiMatrixOpen) R.string.setting_qcy_ai_collapse else R.string.setting_qcy_ai_expand,
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { aiMatrixOpen = !aiMatrixOpen }
+                        .semantics { contentDescription = description },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Label(groupTitle(group.key), Modifier.weight(1f))
+                    Box(Modifier.rotate(if (aiMatrixOpen) 90f else 0f)) { Chevron() }
+                }
+            } else {
+                Label(groupTitle(group.key))
+            }
+            settings.forEachIndexed { i, setting ->
                 if (i > 0) Divider()
                 when (setting) {
                     is Setting.Toggle -> SwitchRow(
@@ -271,6 +306,9 @@ private fun LevelRow(setting: Setting.Level, onChange: (SettingChange) -> Unit) 
 private fun levelOrigin(setting: Setting.Level): Int = if (Rows.words.levelFromMiddle(setting.key)) (setting.min + setting.max) / 2 else setting.min
 
 private const val SEND_AFTER_MS = 300L
+
+/** The AI noise cancelling matrix group: while it is closed, only its switch (the group's toggle) shows. */
+private const val AI_MATRIX_GROUP = "ai_matrix"
 
 /*
  * The words of the rows. Which string names each group, row, option, level and button is data (data/<brand>/rows.json, read by `Rows.words` in android/core,

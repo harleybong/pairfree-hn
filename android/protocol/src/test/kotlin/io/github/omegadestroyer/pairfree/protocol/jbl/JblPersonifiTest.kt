@@ -9,7 +9,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import kotlin.math.abs
 
 /** [JblPersonifi] against `libpersonifiAlgorithm.so` run in an emulator (data/jbl/personifi_vectors.json). */
 class JblPersonifiTest {

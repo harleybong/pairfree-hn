@@ -1162,8 +1162,6 @@
     <string name="setting_a3959_adaptive_level">سطح تطبیقی</string>
     <string name="setting_a3959_scene">محیط</string>
     <string name="setting_sc_surround_sound">صدای فراگیر (Surround)</string>
-    <string name="yes">بله</string>
-    <string name="no">خیر</string>
     <string name="a3959_manual">دستی</string>
     <string name="a3959_adaptive">تطبیقی</string>
     <string name="a3959_multi_scene">چندمحیطی</string>
@@ -1590,7 +1588,6 @@
     <string name="setting_jbl_btn_assistant">دستیار صوتی</string>
     <string name="setting_jbl_btn_ambient">کنترل صدای محیط</string>
     <string name="setting_jbl_btn_active">کنترل حالت فعال</string>
-    <string name="setting_jbl_panel_talk_thru">TalkThru</string>
     <string name="setting_jbl_btn_volume">بلندی صدا</string>
     <string name="setting_jbl_btn_game_chat">تعادل بازی و گفتگو</string>
     <string name="setting_jbl_btn_mic_mute">بی‌صدا کردن میکروفون</string>

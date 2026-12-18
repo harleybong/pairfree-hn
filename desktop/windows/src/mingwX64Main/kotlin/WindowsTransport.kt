@@ -64,10 +64,19 @@ class WindowsTransport(settings: TextStore? = null) : Transport {
 
     override fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int): ControlLink = WinsockLink(address, uuid, log, attempts)
 
+    /** The addresses Windows had connected for sound at the last [devices] listing. */
+    @kotlin.concurrent.Volatile
+    var soundConnectedAddresses: Set<String> = emptySet()
+        private set
+
     /** Connected USB headsets are available even if the Windows Bluetooth radio is off. */
-    fun devices(): List<Paired> = BoseUsbHid.interfaces().map { path ->
-        Paired(BoseUsbHid.key(path), "Bose QC Ultra 2 HP (USB)", Brand.BOSE, model = "4082", wired = true)
-    } + MoondropUsbHid.devices() + PairedDevices.earbuds()
+    fun devices(): List<Paired> {
+        val (earbuds, sound) = PairedDevices.earbudsAndSound()
+        soundConnectedAddresses = sound
+        return BoseUsbHid.interfaces().map { path ->
+            Paired(BoseUsbHid.key(path), "Bose QC Ultra 2 HP (USB)", Brand.BOSE, model = "4082", wired = true)
+        } + MoondropUsbHid.devices() + earbuds
+    }
 
     override fun usb(address: String): ControlLink {
         if (address.startsWith("usb:35d8:")) {

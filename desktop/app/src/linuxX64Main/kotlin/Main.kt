@@ -68,7 +68,7 @@ fun main(args: Array<String>) {
         // Refresh Bluetooth pairings while PairFree runs.
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             while (true) {
-                app.setDevices(transport.devices())
+                app.setDevices(transport.devices(), transport.soundConnectedAddresses)
                 delay(10_000)
             }
         }

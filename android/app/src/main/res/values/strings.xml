@@ -40,6 +40,11 @@
     <string name="connect_hint">Pick your earbuds. Close the official app (PeatsAudio, Soundcore) first: only one app can hold the controls.</string>
     <string name="connect">Connect</string>
     <string name="connecting">Connecting…</string>
+    <string name="qcy_sound_only">Connected for sound. Control is free or with another device.</string>
+    <string name="qcy_sound_only_battery">Last known battery: %1$s</string>
+    <string name="qcy_resume_control">Resume control</string>
+    <string name="desktop_qcy_sound_only">Connected for sound, control released</string>
+    <string name="desktop_qcy_sound_only_body">These earbuds are connected to this phone for sound, but PairFree is not holding their control channel, so another device can use it. The battery below is the last reading this phone received. Connect the control to change their settings here.</string>
     <!-- Desktop apps only (Windows, macOS): the Android app does not show it. -->
     <string name="try_again">Try again</string>
     <string name="desktop_settings">Settings</string>
@@ -795,7 +800,6 @@
     <string name="setting_jbl_btn_assistant">Voice assistant</string>
     <string name="setting_jbl_btn_ambient">Ambient sound control</string>
     <string name="setting_jbl_btn_active">Active mode control</string>
-    <string name="setting_jbl_panel_talk_thru">TalkThru</string>
     <string name="setting_jbl_btn_volume">Volume</string>
     <string name="setting_jbl_btn_game_chat">Game and chat balance</string>
     <string name="setting_jbl_btn_mic_mute">Mute the microphone</string>
@@ -2139,8 +2143,6 @@
     <string name="setting_a3959_adaptive_level">Adaptive level</string>
     <string name="setting_a3959_scene">Scene</string>
     <string name="setting_sc_surround_sound">Surround sound</string>
-    <string name="yes">Yes</string>
-    <string name="no">No</string>
     <string name="a3959_manual">Manual</string>
     <string name="a3959_adaptive">Adaptive</string>
     <string name="a3959_multi_scene">Multi-scene</string>
@@ -2977,6 +2979,8 @@
     <string name="setting_qcy_ai_noise_1">medium noise</string>
     <string name="setting_qcy_ai_noise_2">high noise</string>
     <string name="setting_qcy_ai_target">%1$s, level %2$d</string>
+    <string name="setting_qcy_ai_expand">Show the AI noise cancelling matrix</string>
+    <string name="setting_qcy_ai_collapse">Hide the AI noise cancelling matrix</string>
     <string name="setting_qcy_disconnect_power">Turn off after disconnecting</string>
     <string name="setting_qcy_disconnect_power_note">The earbuds turn off after this long without a connected device. This is not the same as the idle timer.</string>
     <string name="setting_qcy_game_effects">Game sound effects</string>

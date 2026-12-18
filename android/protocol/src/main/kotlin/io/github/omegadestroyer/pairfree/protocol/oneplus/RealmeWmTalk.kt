@@ -36,7 +36,6 @@ public class RealmeWmTalk(
     private var challenge: ByteArray? = null
     private var authenticated = false
     private var failed = false
-    private val outboxKeys = mutableListOf<WmFrame>()
     private val attrs = mutableMapOf<Int, Int>()
     private var version: String? = null
     private val outbox = mutableListOf<WmFrame>()

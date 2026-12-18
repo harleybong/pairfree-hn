@@ -8,10 +8,13 @@ import io.github.omegadestroyer.pairfree.rows.Rows
 import io.github.omegadestroyer.pairfree.shell.DesktopStrings
 import io.github.omegadestroyer.pairfree.shell.SettingWords
 
-/** What the rows keep between frames: the row opened for choosing, and the level being dragged. */
+/** What the rows keep between frames: the row opened for choosing, the level being dragged, and the groups opened by hand. */
 internal class RowState {
     var expanded: String? = null
     val pending = HashMap<String, Int>()
+
+    /** Groups the user opened by pressing their heading. A group not in here and named in [COLLAPSIBLE_GROUPS] stays closed. */
+    val openGroups = HashSet<String>()
 
     /** How to send a level that is being dragged, by the row's key. */
     val senders = HashMap<String, (Int) -> Unit>()
@@ -90,12 +93,34 @@ internal class SettingRows(
     }
 
     private fun panel(group: SettingGroup): Widget {
-        val rows = mutableListOf<Widget>(Label(words.groupTitle(group.key), theme.labelFont, theme.label, caps = true))
-        group.settings.forEachIndexed { i, setting ->
-            if (i > 0) rows += Divider()
-            rows += row(setting)
+        // QCY's AI noise cancelling matrix (standing, walking and running, each at low, medium and high noise, plus
+        // its switch) is long, so its panel starts closed: only the heading shows, and pressing it opens or closes
+        // the matrix. The switch and the nine cells are the rows the shared protocol already sends in this group.
+        val collapsible = group.key in COLLAPSIBLE_GROUPS
+        val open = !collapsible || group.key in state.openGroups
+        val heading: Widget = if (collapsible) {
+            Tappable(
+                Split(
+                    Label(words.groupTitle(group.key), theme.labelFont, theme.label, caps = true),
+                    Label(if (open) "▾" else "▸", theme.body, theme.accent, Align.END),
+                    24f,
+                ),
+                "group_${group.key}",
+            ) {
+                if (open) state.openGroups -= group.key else state.openGroups += group.key
+                call.changed()
+            }
+        } else {
+            Label(words.groupTitle(group.key), theme.labelFont, theme.label, caps = true)
         }
-        words.groupNote(group.key)?.let { rows += Label(it, theme.small, theme.secondaryText) }
+        val rows = mutableListOf<Widget>(heading)
+        if (open) {
+            group.settings.forEachIndexed { i, setting ->
+                if (i > 0) rows += Divider()
+                rows += row(setting)
+            }
+            words.groupNote(group.key)?.let { rows += Label(it, theme.small, theme.secondaryText) }
+        }
         return Panel(Column(rows, 8f))
     }
 
@@ -205,3 +230,6 @@ internal class SettingRows(
         }
     }
 }
+
+/** Groups whose panel starts closed and opens from its heading: QCY's AI noise cancelling matrix, for now. */
+internal val COLLAPSIBLE_GROUPS = setOf("ai_matrix")

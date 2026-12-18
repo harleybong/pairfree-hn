@@ -62,7 +62,7 @@ desktop/windows   Win32 window, tray, GDI+ drawing, Winsock and WinRT Bluetooth,
 desktop/linux     GTK 4 window and StatusNotifier tray, BlueZ serial and GATT (contributed)
 desktop/app       PairFree.exe (Windows) and PairFree (Linux)
 desktop/macos     to come: AppKit window, menu bar item, CoreGraphics/CoreText, IOBluetooth/CoreBluetooth
-desktop/spike     phase 0's EXE, kept until desktop/windows replaced it
+desktop/spike     phase 0's results record only (RESULTS.md); the spike code was removed once desktop/windows replaced it
 ```
 
 - `core` takes, from `android/app`: `brands/` (specs and drivers; `BrandSpec.open` returns a description of the channel instead of opening an

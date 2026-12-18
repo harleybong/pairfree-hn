@@ -57,8 +57,6 @@ public class BaseusTalk(
     private var v2 = false
 
     private val hasFind = "Find device" in product.controls
-    /** The models whose settings page has the left and right adaptation (`BA 3F` read, `BA 4A` write). */
-    private val hasAutoSides = product.name in AUTO_SIDES
     /** The models with the ear tip usage counter (`BA 6A` read, `BA 6B 01` reset). */
     private val hasTipCounter = product.name in TIP_COUNTER
     private var tipSeconds: Long? = null

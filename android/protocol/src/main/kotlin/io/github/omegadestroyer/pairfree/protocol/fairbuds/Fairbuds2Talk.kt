@@ -22,7 +22,6 @@ import io.github.omegadestroyer.pairfree.protocol.jbl.JblRace
 import io.github.omegadestroyer.pairfree.protocol.jbl.RaceChip
 import io.github.omegadestroyer.pairfree.protocol.jbl.RacePacket
 import io.github.omegadestroyer.pairfree.protocol.jbl.RaceParser
-import io.github.omegadestroyer.pairfree.protocol.jbl.hex
 import kotlin.math.roundToInt
 
 /** Fairbuds 2 uses Airoha's MMI, ANC and PEQ stages over RACE. */

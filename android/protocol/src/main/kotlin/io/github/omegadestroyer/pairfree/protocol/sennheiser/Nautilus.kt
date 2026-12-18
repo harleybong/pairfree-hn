@@ -166,10 +166,6 @@ public class NautilusSession(public val model: NautilusModel) : SessionTalk<Byte
 
     private fun u16(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte())
 
-    private val byKey: Map<Int, NautilusProp> = model.props.values.filter { it.get != null }.associateBy { p ->
-        val g = p.get!!
-        NautilusPacket.key(g.replyModule ?: g.module, g.replySubmodule ?: g.submodule, g.replyCommand ?: g.command)
-    }
 
     private fun read(id: String): ByteArray? {
         val p = prop(id) ?: return null

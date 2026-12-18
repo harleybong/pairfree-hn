@@ -4,15 +4,30 @@ import io.github.omegadestroyer.pairfree.bluetooth.BatteryAlertSettings
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryHistoryStore
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
 import io.github.omegadestroyer.pairfree.bluetooth.BatterySample
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.brands.LocalTime
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
+import io.github.omegadestroyer.pairfree.protocol.Form
 import io.github.omegadestroyer.pairfree.shell.DesktopStrings
 import kotlin.math.abs
 import kotlin.time.Clock
+
+/**
+ * The one line parts for the sidebar and the tray, from the shared classification ([BatteryParts.of], the same
+ * the Android screens use): L, R and C for earbuds, the single battery with no letter for headphones and speakers.
+ */
+internal fun batteryLineParts(form: Form): List<Pair<String, Command>> =
+    BatteryParts.of(form).map { part ->
+        when (part) {
+            BatteryPart.LEFT -> (if (form == Form.EARBUDS) "L" else "") to Command.BATTERY_LEFT
+            BatteryPart.RIGHT -> "R" to Command.BATTERY_RIGHT
+            BatteryPart.CASE -> "C" to Command.BATTERY_CASE
+        }
+    }
 
 /**
  * The desktop battery page behind the Home battery card (the approved preview, section 3):
@@ -23,6 +38,7 @@ import kotlin.time.Clock
 internal class BatteryPage(
     private val device: Paired,
     private val connection: EarbudsConnection,
+    private val form: Form = Form.EARBUDS,
     s: DesktopStrings,
     theme: Theme,
     private val changed: () -> Unit,
@@ -58,7 +74,7 @@ internal class BatteryPage(
         )
 
         val current = mutableListOf<Widget>(Label(s.text("battery"), theme.labelFont, theme.label, caps = true))
-        for (part in BatteryPart.entries) current += partRow(part, state, store, now, local)
+        for (part in BatteryParts.of(form)) current += partRow(part, state, store, now, local)
         parts += Panel(Column(current, 12f))
 
         val shown = samples.filter { it.epochSeconds >= now - rangeDays * 86_400L }
@@ -80,16 +96,16 @@ internal class BatteryPage(
             history += Label(s.text("battery_history_empty_title"), theme.heading)
             history += note(s.text("battery_history_empty"))
         } else {
-            history += BatteryGraph(shown, now, rangeDays, theme) { part, sample ->
+            history += BatteryGraph(shown, now, rangeDays, theme, BatteryParts.of(form)) { part, sample ->
                 picked = part to sample
                 changed()
             }
             history += Row(
-                BatteryPart.entries.map { part ->
+                BatteryParts.of(form).map { part ->
                     Row(
                         listOf(
                             LegendDot(partColor(part, theme)),
-                            Label(s.text(partNameKey(part)), theme.small),
+                            Label(s.text(partTitleKey(form, part)), theme.small),
                         ),
                         6f,
                         weights = listOf(0.18f, 1f),
@@ -103,7 +119,7 @@ internal class BatteryPage(
                 val percent = sample.percent(part)
                 if (percent != null) {
                     history += Label(
-                        s.text("battery_graph_point", s.text(partNameKey(part)), s.text("percent", percent)),
+                        s.text("battery_graph_point", s.text(partTitleKey(form, part)), s.text("percent", percent)),
                         theme.body,
                         partColor(part, theme),
                     )
@@ -113,6 +129,8 @@ internal class BatteryPage(
         }
         parts += Panel(Column(history, 12f))
 
+        // The estimate and the low alert are about the case, so they only show for earbuds, which have one.
+        if (form != Form.EARBUDS) return Column(parts, 16f)
         val estimate = BatteryEstimates.estimate(samples, now)
         val estimateRows = mutableListOf<Widget>(
             Label(s.text("battery_estimate_title"), theme.labelFont, theme.label, caps = true),
@@ -178,11 +196,8 @@ internal class BatteryPage(
         val last = store?.lastReading(part, now)
         val shownPercent = percent ?: last?.percent(part)
         val charging = if (percent != null) reading?.charging else last?.charging(part)
-        val title = if (charging == true) {
-            s.text(partNameKey(part)) + "  ⚡ " + s.text("battery_charging")
-        } else {
-            s.text(partNameKey(part))
-        }
+        val name = s.text(partTitleKey(form, part))
+        val title = if (charging == true) name + "  ⚡ " + s.text("battery_charging") else name
         return Column(
             listOf(
                 Split(
@@ -200,6 +215,13 @@ internal class BatteryPage(
             6f,
         )
     }
+}
+
+/** A part's name: the single battery of headphones or a speaker is named for the product, not for a side. */
+private fun partTitleKey(form: Form, part: BatteryPart): String = when (form) {
+    Form.HEADPHONES -> "headphones"
+    Form.SPEAKER -> "speaker"
+    Form.EARBUDS -> partNameKey(part)
 }
 
 private fun partNameKey(part: BatteryPart): String = when (part) {
@@ -223,7 +245,7 @@ private class LegendDot(private val color: Int) : Widget() {
 }
 
 /**
- * Three lines over the chosen range. A stretch with no reading stays empty: segments
+ * One line per battery part over the chosen range. A stretch with no reading stays empty: segments
  * break where the gap passes two hours in the day view and twelve in the week view, so
  * the graph never joins distant points as if the reading had been continuous. Pressing
  * near a point picks it, and the page names it under the graph.
@@ -233,6 +255,7 @@ private class BatteryGraph(
     private val now: Long,
     private val rangeDays: Int,
     private val theme: Theme,
+    private val parts: List<BatteryPart>,
     private val onPick: (BatteryPart, BatterySample) -> Unit,
 ) : Clickable("battery_graph", true, {}) {
     override fun measure(ctx: Ctx, width: Float) = 180f
@@ -242,7 +265,7 @@ private class BatteryGraph(
         val span = (rangeDays * 86_400L).toFloat()
         var best: Pair<BatteryPart, BatterySample>? = null
         var bestDistance = Float.MAX_VALUE
-        for (part in BatteryPart.entries) {
+        for (part in parts) {
             for (sample in samples) {
                 val percent = sample.percent(part) ?: continue
                 val gx = x + (sample.epochSeconds - start) / span * w
@@ -266,7 +289,7 @@ private class BatteryGraph(
             c.line(x, gy, x + w, gy, theme.hairline, 1f)
         }
         val maxGap = if (rangeDays == 1) 2L * 3600 else 12L * 3600
-        for (part in BatteryPart.entries) {
+        for (part in parts) {
             val points = samples.mapNotNull { sample ->
                 sample.percent(part)?.let { sample.epochSeconds to it }
             }

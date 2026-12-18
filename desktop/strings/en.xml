@@ -29,4 +29,6 @@
     <string name="setting_sh_fit_note">Wear both earbuds and start. PairFree plays a steady low tone from the computer while the earbuds measure for about 25 seconds; keep the volume at a comfortable medium level and stay quiet.</string>
     <string name="battery_tap_history">Click to see the history.</string>
     <string name="battery_alert_notification_body">Time to charge the case. Click to see the battery.</string>
+    <string name="desktop_qcy_sound_only">Connected for sound, control released</string>
+    <string name="desktop_qcy_sound_only_body">These earbuds are connected to this computer for sound, but PairFree is not holding their control channel, so the phone can use it. The battery below is the last reading this computer received. Connect the control to change their settings here.</string>
 </resources>

@@ -11,7 +11,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
@@ -57,6 +54,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
 import io.github.omegadestroyer.pairfree.bluetooth.Profiles
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import kotlinx.coroutines.delay
@@ -442,30 +440,38 @@ private fun HomeScreen(
             }
         }
 
-        // Battery for left, case and right: drawing, then a percentage and a bar, or one bar per step
-        // for devices that report steps. Headphones and speakers show the whole product
-        // and a case where the device reports one.
+        // Battery by part: drawing, then a percentage and a bar, or one bar per step for
+        // devices that report steps. Earbuds show left, case and right; headphones and
+        // speakers show their one battery and no case or sides (BatteryParts).
         val wholeProduct = AppleModels.b2p(device.name) != null
-        val batteries = when (form) {
-            // Apple's Beats report one level for the whole product (docs/apple/B2P.md): not a left bud.
-            Form.EARBUDS -> if (wholeProduct) listOfNotNull(
-                Battery(R.string.earbuds_battery, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = BatteryPart.LEFT)
-                    .takeIf { state.supports(Command.BATTERY_LEFT) },
-            ) else listOfNotNull(
-                Battery(R.string.left, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = BatteryPart.LEFT)
-                    .takeIf { state.supports(Command.BATTERY_LEFT) },
-                Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false, part = BatteryPart.CASE)
-                    .takeIf { state.supports(Command.BATTERY_CASE) },
-                Battery(R.string.right, state.battery(Command.BATTERY_RIGHT), art.bud, mirrored = true, part = BatteryPart.RIGHT)
-                    .takeIf { state.supports(Command.BATTERY_RIGHT) },
-            )
-            Form.HEADPHONES, Form.SPEAKER -> listOfNotNull(
-                Battery(if (form == Form.SPEAKER) R.string.speaker else R.string.headphones, state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = BatteryPart.LEFT)
-                    .takeIf { state.supports(Command.BATTERY_LEFT) },
-                Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false, part = BatteryPart.CASE)
-                    .takeIf { state.supports(Command.BATTERY_CASE) },
-            )
+        val reported = buildSet {
+            if (state.supports(Command.BATTERY_LEFT)) add(BatteryPart.LEFT)
+            if (state.supports(Command.BATTERY_RIGHT)) add(BatteryPart.RIGHT)
+            if (state.supports(Command.BATTERY_CASE)) add(BatteryPart.CASE)
         }
+        val parts = if (wholeProduct) {
+            // Apple's Beats report one level for the whole product (docs/apple/B2P.md): not a left bud.
+            listOf(BatteryPart.LEFT).filter { it in reported }
+        } else {
+            BatteryParts.shown(model?.form, reported).filter { it in reported }
+        }
+        val batteries = listOf(BatteryPart.LEFT, BatteryPart.CASE, BatteryPart.RIGHT)
+            .filter { it in parts }
+            .map { part ->
+                when (part) {
+                    BatteryPart.LEFT -> Battery(
+                        when {
+                            wholeProduct -> R.string.earbuds_battery
+                            form == Form.SPEAKER -> R.string.speaker
+                            form == Form.HEADPHONES -> R.string.headphones
+                            else -> R.string.left
+                        },
+                        state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = part,
+                    )
+                    BatteryPart.CASE -> Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false, part = part)
+                    BatteryPart.RIGHT -> Battery(R.string.right, state.battery(Command.BATTERY_RIGHT), art.bud, mirrored = true, part = part)
+                }
+            }
         val reportOnly = model?.reportOnly == true || Brands[device.brand].reportOnlyWhenUnknown && model == null
         if (batteries.isEmpty()) {
             // The older Beats (BCD) have no battery or noise control that PairFree reads: say so instead of waiting for ever.
@@ -474,7 +480,7 @@ private fun HomeScreen(
         } else {
             val now = remember(state) { System.currentTimeMillis() / 1000 }
             val history = remember(device.address) { connection?.batteryHistory(device.address) }
-            val lastCase = history?.lastReading(BatteryPart.CASE, now)
+            val lastCase = if (BatteryPart.CASE in parts) history?.lastReading(BatteryPart.CASE, now) else null
             Panel(Modifier.clickable(role = Role.Button, onClick = onOpenBattery)) {
                 Label(stringResource(R.string.battery))
                 // The left earbud on the left and the right one on the right, in every language.
@@ -483,7 +489,9 @@ private fun HomeScreen(
                         for (b in batteries) BatteryItem(b, Modifier.weight(1f))
                     }
                 }
-                Text(lastReadingText(lastCase?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
+                if (BatteryPart.CASE in parts) {
+                    Text(lastReadingText(lastCase?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
+                }
                 Text(stringResource(R.string.battery_tap_history), style = Look.type.small, color = Look.colors.secondaryText)
             }
         }

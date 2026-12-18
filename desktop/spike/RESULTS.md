@@ -1,5 +1,7 @@
 # Desktop spike (phase 0): results, 2026-11-16
 
+Historical record only: the spike code was removed on 2026-12-18, after the real desktop app replaced it. The results below stay as the record of what was tried and decided.
+
 The question: can PairFree for Windows be one small native EXE built with Kotlin/Native from the code Android uses? Tried on the owner's PC
 (Windows 11, Intel Bluetooth) with a SOUNDPEATS H3. Answer: yes.
 

@@ -193,6 +193,27 @@ class QcyTest {
     }
 
     @Test
+    fun meloBudsA30BatteryIsThreePartsAndAiMatrixHasNineCells() {
+        // The MeloBuds A30 (vendor id 32893) is earbuds in the model table: left,
+        // right and case, each its own battery.
+        val s = QcySession(QcyModels.of(32893))
+        assertEquals(Form.EARBUDS, QcyModels.model("807D")?.form)
+        s.receive(GattEnvelope.received(QcyWire.BATTERY_SHORT, "504b3c".hexBytes()))
+        assertEquals(80, s.state.batteryLeft)
+        assertEquals(75, s.state.batteryRight)
+        assertEquals(60, s.state.batteryCase)
+        // The AI noise cancelling section the screens collapse: its switch and the
+        // nine cells, standing, walking and running at low, medium and high noise.
+        s.receive(settings("ff085406010001030101"))
+        val group = s.groups.firstOrNull { it.key == "ai_matrix" }
+        assertNotNull(group)
+        assertEquals(
+            listOf("qcy_ai_anc") + (1..3).flatMap { activity -> (0..2).map { noise -> "qcy_ai_${activity}_$noise" } },
+            group!!.settings.map { it.key },
+        )
+    }
+
+    @Test
     fun timedPowerOff() {
         // The QCY C1's control panel has the timed power off: read with the switches, then two bytes each of the
         // minutes set and the minutes left, low first, as QCY's app reads them (PowerManagerDataBean).

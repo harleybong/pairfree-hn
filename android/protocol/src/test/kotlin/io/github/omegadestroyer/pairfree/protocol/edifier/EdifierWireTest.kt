@@ -120,6 +120,35 @@ class EdifierWireTest {
     }
 
     @Test
+    fun w820nbPlusHasOneBatteryAndNoCaseOrSides() {
+        // The catalogue calls the W820NB Plus headphones, not TWS: one battery, and
+        // the TWS state is neither asked for nor read into right and case parts.
+        val model = EdifierModels.fromName("EDIFIER W820NB Plus")
+        assertEquals("headphones", model?.kind)
+        assertEquals(false, model?.tws)
+        val talk = EdifierTalk(model)
+        assertTrue(talk.start().none { it.command == 0xF2 }, "no TWS state read for headphones")
+        talk.feed(reply(0xD0, byteArrayOf(77)))
+        talk.feed(reply(0xF2, byteArrayOf(0, 80, 70, 60)))
+        assertEquals(77, talk.state.batteryLeft)
+        assertEquals(null, talk.state.batteryRight)
+        assertEquals(null, talk.state.batteryCase)
+        assertTrue(talk.poll().all { it.command == 0xD0 }, "the single battery is polled")
+    }
+
+    @Test
+    fun twsEarbudsHaveLeftRightAndCaseBatteries() {
+        val model = EdifierModels.ALL.first { it.kind == "earbuds" && it.tws }
+        val talk = EdifierTalk(model)
+        assertTrue(talk.start().any { it.command == 0xF2 }, "the TWS state is read for earbuds")
+        talk.feed(reply(0xF2, byteArrayOf(0, 80, 70, 60)))
+        assertEquals(80, talk.state.batteryLeft)
+        assertEquals(70, talk.state.batteryRight)
+        assertEquals(60, talk.state.batteryCase)
+        assertTrue(talk.poll().all { it.command == 0xF2 }, "the TWS state is polled")
+    }
+
+    @Test
     fun learnsXorFromTheBatteryReply() {
         val talk = EdifierTalk(null)
         talk.feed(hex("BBECD000019911"))

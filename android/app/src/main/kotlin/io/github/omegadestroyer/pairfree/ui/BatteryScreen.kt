@@ -39,7 +39,10 @@ import io.github.omegadestroyer.pairfree.bluetooth.BatteryAlertSettings
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryHistoryStore
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
 import io.github.omegadestroyer.pairfree.bluetooth.BatterySample
+import io.github.omegadestroyer.pairfree.brands.modelOf
+import io.github.omegadestroyer.pairfree.protocol.Form
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.protocol.Command
@@ -91,6 +94,16 @@ internal fun BatteryScreen(
         }
     }
     var askNotifyPermission by remember(device.address) { mutableStateOf(false) }
+    // Earbuds have left, right and case; headphones and speakers have one battery and
+    // no case estimate or low case alert (BatteryParts, by the model's form).
+    val form = remember(device, state.firmware?.code, state.firmware?.text) { modelOf(device, state)?.form }
+    val reported = buildSet {
+        if (state.supports(Command.BATTERY_LEFT)) add(BatteryPart.LEFT)
+        if (state.supports(Command.BATTERY_RIGHT)) add(BatteryPart.RIGHT)
+        if (state.supports(Command.BATTERY_CASE)) add(BatteryPart.CASE)
+        for (sample in samples) for (part in BatteryPart.entries) if (sample.percent(part) != null) add(part)
+    }
+    val parts = BatteryParts.shown(form, reported).ifEmpty { listOf(BatteryPart.LEFT) }
 
     fun saveAlert(next: BatteryAlertSettings) {
         if (
@@ -152,8 +165,8 @@ internal fun BatteryScreen(
 
         Panel {
             Label(stringResource(R.string.battery))
-            for (part in BatteryPart.entries) {
-                BatteryPartRow(part, state, store, now)
+            for (part in parts) {
+                BatteryPartRow(part, state, store, now, form)
             }
         }
 
@@ -170,15 +183,26 @@ internal fun BatteryScreen(
                 primary = false,
             )
             val shown = samples.filter { it.epochSeconds >= now - rangeDays * 86_400L }
-            if (shown.count { it.left != null || it.right != null || it.case != null } < 2) {
+            if (shown.count { sample -> parts.any { sample.percent(it) != null } } < 2) {
                 Text(stringResource(R.string.battery_history_empty_title), style = Look.type.heading)
                 Text(stringResource(R.string.battery_history_empty), style = Look.type.small, color = Look.colors.secondaryText)
             } else {
-                BatteryGraph(shown, now, rangeDays) { part, sample -> picked = part to sample }
+                BatteryGraph(shown, now, rangeDays, parts) { part, sample -> picked = part to sample }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    LegendDot(partColor(BatteryPart.LEFT), stringResource(R.string.left))
-                    LegendDot(partColor(BatteryPart.RIGHT), stringResource(R.string.right))
-                    LegendDot(partColor(BatteryPart.CASE), stringResource(R.string.case_label))
+                    for (part in parts) {
+                        LegendDot(
+                            partColor(part),
+                            stringResource(when (part) {
+                                BatteryPart.LEFT -> when (form) {
+                                    Form.HEADPHONES -> R.string.headphones
+                                    Form.SPEAKER -> R.string.speaker
+                                    else -> R.string.left
+                                }
+                                BatteryPart.RIGHT -> R.string.right
+                                BatteryPart.CASE -> R.string.case_label
+                            }),
+                        )
+                    }
                 }
                 Text("0% · 25% · 50% · 75% · 100%", style = Look.type.small, color = Look.colors.secondaryText)
                 Text(axisLabel(now, rangeDays), style = Look.type.small, color = Look.colors.secondaryText)
@@ -190,7 +214,11 @@ internal fun BatteryScreen(
                                 R.string.battery_graph_point,
                                 stringResource(
                                     when (part) {
-                                        BatteryPart.LEFT -> R.string.left
+                                        BatteryPart.LEFT -> when (form) {
+                                            Form.HEADPHONES -> R.string.headphones
+                                            Form.SPEAKER -> R.string.speaker
+                                            else -> R.string.left
+                                        }
                                         BatteryPart.RIGHT -> R.string.right
                                         BatteryPart.CASE -> R.string.case_label
                                     },
@@ -209,48 +237,51 @@ internal fun BatteryScreen(
             }
         }
 
-        Panel {
-            Label(stringResource(R.string.battery_estimate_title))
-            val estimate = remember(samples, now) { BatteryEstimates.estimate(samples, now) }
-            if (estimate.chargesRemaining == null && estimate.daysToEmpty == null) {
-                Text(stringResource(R.string.battery_estimate_none))
-                Text(stringResource(R.string.battery_estimate_none_note), style = Look.type.small, color = Look.colors.secondaryText)
-            } else {
-                estimate.chargesRemaining?.let {
-                    Text(stringResource(R.string.battery_estimate_charges, BatteryEstimates.rounded(it)))
+        // The estimate and the low alert are about the case: only earbuds have one.
+        if (BatteryPart.CASE in parts) {
+            Panel {
+                Label(stringResource(R.string.battery_estimate_title))
+                val estimate = remember(samples, now) { BatteryEstimates.estimate(samples, now) }
+                if (estimate.chargesRemaining == null && estimate.daysToEmpty == null) {
+                    Text(stringResource(R.string.battery_estimate_none))
+                    Text(stringResource(R.string.battery_estimate_none_note), style = Look.type.small, color = Look.colors.secondaryText)
+                } else {
+                    estimate.chargesRemaining?.let {
+                        Text(stringResource(R.string.battery_estimate_charges, BatteryEstimates.rounded(it)))
+                    }
+                    estimate.daysToEmpty?.let {
+                        Text(stringResource(R.string.battery_estimate_days, BatteryEstimates.rounded(it)))
+                    }
+                    Text(stringResource(R.string.battery_estimate_honest), style = Look.type.small, color = Look.colors.secondaryText)
                 }
-                estimate.daysToEmpty?.let {
-                    Text(stringResource(R.string.battery_estimate_days, BatteryEstimates.rounded(it)))
-                }
-                Text(stringResource(R.string.battery_estimate_honest), style = Look.type.small, color = Look.colors.secondaryText)
             }
-        }
 
-        Panel {
-            Label(stringResource(R.string.battery_alert_title))
-            SwitchRow(
-                title = stringResource(R.string.battery_alert_switch),
-                on = alert.enabled,
-                onChange = { saveAlert(alert.copy(enabled = it)) },
-            )
-            Text(stringResource(R.string.battery_alert_note), style = Look.type.small, color = Look.colors.secondaryText)
-            if (alert.enabled) {
-                Label(stringResource(R.string.battery_alert_at))
-                Segmented(
-                    BatteryHistoryStore.THRESHOLDS,
-                    alert.threshold,
-                    { stringResource(R.string.percent, it) },
-                    { saveAlert(alert.copy(threshold = it)) },
-                    primary = false,
+            Panel {
+                Label(stringResource(R.string.battery_alert_title))
+                SwitchRow(
+                    title = stringResource(R.string.battery_alert_switch),
+                    on = alert.enabled,
+                    onChange = { saveAlert(alert.copy(enabled = it)) },
                 )
+                Text(stringResource(R.string.battery_alert_note), style = Look.type.small, color = Look.colors.secondaryText)
+                if (alert.enabled) {
+                    Label(stringResource(R.string.battery_alert_at))
+                    Segmented(
+                        BatteryHistoryStore.THRESHOLDS,
+                        alert.threshold,
+                        { stringResource(R.string.percent, it) },
+                        { saveAlert(alert.copy(threshold = it)) },
+                        primary = false,
+                    )
+                }
+                Text(stringResource(R.string.battery_alert_limit), style = Look.type.small, color = Look.colors.secondaryText)
             }
-            Text(stringResource(R.string.battery_alert_limit), style = Look.type.small, color = Look.colors.secondaryText)
         }
     }
 }
 
 @Composable
-private fun BatteryPartRow(part: BatteryPart, state: EarbudState, store: BatteryHistoryStore?, now: Long) {
+private fun BatteryPartRow(part: BatteryPart, state: EarbudState, store: BatteryHistoryStore?, now: Long, form: Form? = null) {
     val command = when (part) {
         BatteryPart.LEFT -> Command.BATTERY_LEFT
         BatteryPart.RIGHT -> Command.BATTERY_RIGHT
@@ -265,7 +296,11 @@ private fun BatteryPartRow(part: BatteryPart, state: EarbudState, store: Battery
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 stringResource(when (part) {
-                    BatteryPart.LEFT -> R.string.left
+                    BatteryPart.LEFT -> when (form) {
+                        Form.HEADPHONES -> R.string.headphones
+                        Form.SPEAKER -> R.string.speaker
+                        else -> R.string.left
+                    }
                     BatteryPart.RIGHT -> R.string.right
                     BatteryPart.CASE -> R.string.case_label
                 }),
@@ -317,7 +352,7 @@ private fun LegendDot(color: Color, label: String) {
 }
 
 /**
- * Three lines over the chosen range. A stretch with no reading stays empty: segments
+ * One line per battery part over the chosen range. A stretch with no reading stays empty: segments
  * break where the gap passes two hours in the day view and twelve in the week view, so
  * the graph never joins distant points as if the reading had been continuous.
  */
@@ -326,21 +361,22 @@ private fun BatteryGraph(
     samples: List<BatterySample>,
     now: Long,
     rangeDays: Int,
+    parts: List<BatteryPart>,
     onPick: (BatteryPart, BatterySample) -> Unit,
 ) {
-    val colors = BatteryPart.entries.associateWith { partColor(it) }
+    val colors = parts.associateWith { partColor(it) }
     val hairline = Look.colors.hairline
     val description = stringResource(R.string.battery_history_title)
     Canvas(
         Modifier.fillMaxWidth().height(180.dp)
             .semantics { contentDescription = description }
-            .pointerInput(samples, now, rangeDays) {
+            .pointerInput(samples, now, rangeDays, parts) {
                 detectTapGestures { tap ->
                     val start = now - rangeDays * 86_400L
                     val span = (rangeDays * 86_400L).toFloat()
                     var best: Pair<BatteryPart, BatterySample>? = null
                     var bestDistance = Float.MAX_VALUE
-                    for (part in BatteryPart.entries) {
+                    for (part in parts) {
                         for (sample in samples) {
                             val percent = sample.percent(part) ?: continue
                             val x = (sample.epochSeconds - start) / span * size.width
@@ -363,7 +399,7 @@ private fun BatteryGraph(
             drawLine(hairline, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
         }
         val maxGap = if (rangeDays == 1) 2L * 3600 else 12L * 3600
-        for (part in BatteryPart.entries) {
+        for (part in parts) {
             val points = samples.mapNotNull { sample ->
                 sample.percent(part)?.let { sample.epochSeconds to it }
             }

@@ -41,8 +41,8 @@ class RowsTest {
         changed = {},
     )
 
-    private fun layout(groups: List<SettingGroup>, state: RowState = RowState()): Pair<List<Widget>, RecordingCanvas> {
-        val panels = SettingRows(groups, SettingTab.DEVICE, SettingWords(strings), strings, theme, state, call).panels()
+    private fun layout(groups: List<SettingGroup>, state: RowState = RowState(), tab: SettingTab = SettingTab.DEVICE): Pair<List<Widget>, RecordingCanvas> {
+        val panels = SettingRows(groups, tab, SettingWords(strings), strings, theme, state, call).panels()
         val canvas = RecordingCanvas()
         val ctx = Ctx(canvas, theme)
         var y = 0f
@@ -100,6 +100,36 @@ class RowsTest {
         assertEquals(5, options.size)
         options.last().onClick()
         assertEquals(listOf<SettingChange>(SettingChange.Choice("sound_mode", "cinema_mode")), changes)
+    }
+
+    @Test
+    fun theQcyAiMatrixStartsClosedAndOpensFromItsHeading() {
+        // The matrix the shared protocol sends for a QCY pair with AI noise cancelling: the switch and the nine
+        // cells, standing, walking and running at low, medium and high noise.
+        val cells = (1..3).flatMap { activity -> (0..2).map { noise -> "qcy_ai_${activity}_$noise" } }
+        val groups = listOf(
+            SettingGroup(
+                "ai_matrix", SettingTab.HOME,
+                listOf(Setting.Toggle("qcy_ai_anc", true)) + cells.map { Setting.Choice(it, "off", listOf("off", "adaptive")) },
+            ),
+        )
+        val state = RowState()
+        val (closed, closedCanvas) = layout(groups, state, SettingTab.HOME)
+        assertTrue(closedCanvas.texts.any { it.contains("AI noise cancelling", ignoreCase = true) }, "the heading shows: ${closedCanvas.texts}")
+        assertTrue(closedCanvas.texts.none { it.contains("Walking") }, "the cells stay hidden while closed: ${closedCanvas.texts}")
+        val closedClicks = mutableListOf<Clickable>()
+        closed.forEach { it.collect(closedClicks) }
+        assertTrue(closedClicks.none { it.key.startsWith("row_qcy_ai_") }, "no cell row is pressable while closed")
+        closedClicks.first { it.key == "group_ai_matrix" }.onClick()
+        assertTrue("ai_matrix" in state.openGroups)
+        val (open, openCanvas) = layout(groups, state, SettingTab.HOME)
+        assertTrue(openCanvas.texts.any { it.contains("Walking") }, "the cells show once open: ${openCanvas.texts}")
+        assertTrue(openCanvas.texts.any { it.contains("Running") })
+        assertTrue(open[0].h > closed[0].h, "the open panel is taller")
+        val openClicks = mutableListOf<Clickable>()
+        open.forEach { it.collect(openClicks) }
+        openClicks.first { it.key == "group_ai_matrix" }.onClick()
+        assertTrue("ai_matrix" !in state.openGroups, "pressing the heading again closes it")
     }
 
     @Test

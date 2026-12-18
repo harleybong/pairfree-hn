@@ -20,7 +20,6 @@ import io.github.omegadestroyer.pairfree.protocol.samsung.SamsungEq
 import io.github.omegadestroyer.pairfree.protocol.samsung.SamsungModel
 import io.github.omegadestroyer.pairfree.protocol.samsung.SamsungPacket
 import io.github.omegadestroyer.pairfree.protocol.samsung.SamsungStatus
-import io.github.omegadestroyer.pairfree.protocol.sennheiser.SennheiserSession
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

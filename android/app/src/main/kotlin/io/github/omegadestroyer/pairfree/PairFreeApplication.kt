@@ -51,6 +51,7 @@ import io.github.omegadestroyer.pairfree.widget.WidgetNoise
 import io.github.omegadestroyer.pairfree.widget.WidgetToggles
 import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.offers
+import io.github.omegadestroyer.pairfree.status.StatusSnapshot
 import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -243,6 +244,10 @@ class Hub(private val app: Application) {
             // earbuds leaving (MeloBuds A30, 2026-12-16, still on v1.3.1).
             qcyReleasedAddress = device.address
             qcyReleasedAt = SystemClock.elapsedRealtime()
+            // Kept across process death too: opening the screens again must not take
+            // the channel back unasked from the other device (SoundOnlyPolicy). An
+            // explicit tap on resume clears it in AppViewModel.connect.
+            prefs.edit { putLong(KEY_QCY_RELEASED + device.address, System.currentTimeMillis()) }
             connection.disconnect(keepFailure = true)
         }
     }
@@ -250,6 +255,14 @@ class Hub(private val app: Application) {
     /** Whether PairFree itself let go of the QCY channel at [address] just now. */
     fun qcyReleaseWasIntentional(address: String): Boolean =
         qcyReleasedAddress == address && SystemClock.elapsedRealtime() - qcyReleasedAt < QCY_RELEASE_MARK_MS
+
+    /** Whether PairFree let go of the QCY channel at [address] and has not taken it back since. */
+    fun qcyControlReleased(address: String): Boolean = prefs.contains(KEY_QCY_RELEASED + address)
+
+    /** The user asked for the channel at [address] again: the release is over. */
+    fun clearQcyControlReleased(address: String) {
+        prefs.edit { remove(KEY_QCY_RELEASED + address) }
+    }
 
     /** The status notification holds the channel, or lets it go. */
     fun notification(holds: Boolean) {
@@ -507,6 +520,28 @@ class Hub(private val app: Application) {
         }
     }
 
+    init {
+        // The last reading of QCY earbuds, kept whether or not the status notification
+        // is on: after the channel is let go, the connected for sound state and the
+        // notification show this battery instead of holding the channel to ask again.
+        // Only readings with a battery in them replace the kept one.
+        scope.launch {
+            combine(connection.status, connection.state, connection.settings) { status, state, groups ->
+                Triple(status, state, groups)
+            }.collect { (status, state, groups) ->
+                val device = (status as? LinkStatus.Connected)?.device ?: return@collect
+                if (device.brand != Brand.QCY) return@collect
+                if (listOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE).none { state.supports(it) }) return@collect
+                val encoded = StatusSnapshot.encode(state, groups, System.currentTimeMillis() / 1000) ?: return@collect
+                val key = KEY_READING + device.address
+                val old = prefs.getString(key, null)
+                if (old == null || !StatusSnapshot.sameReading(old, encoded)) {
+                    prefs.edit { putString(key, encoded) }
+                }
+            }
+        }
+    }
+
     companion object {
         const val LOG_TAG = "PairFree"
         const val EXTRA_OPEN_BATTERY = "io.github.omegadestroyer.pairfree.OPEN_BATTERY"
@@ -518,6 +553,9 @@ class Hub(private val app: Application) {
         private const val BATTERY_NOTIFICATION_ID = 2
         private const val GOOGLE_ASSISTANT = "com.google.android.googlequicksearchbox"
         private const val KEY_OWN_SESSIONS = "own_sessions"
+        private const val KEY_QCY_RELEASED = "qcy_control_released_"
+        /** The status notification's kept reading, written there and in the init above. */
+        private const val KEY_READING = "status_reading_"
         private const val KEY_PLACED = "placed_by_advert"
         private const val NO_BRAND = "no brand recognised from its name or services"
 

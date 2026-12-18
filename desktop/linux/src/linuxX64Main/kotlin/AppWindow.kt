@@ -4,19 +4,16 @@ package io.github.omegadestroyer.pairfree.linux
 
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_BackSpace
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Delete
-import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Down
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_End
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Escape
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Home
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Left
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Return
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Right
-import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Up
 import io.github.omegadestroyer.pairfree.linux.gtk.gdk_keyval_to_unicode
 import io.github.omegadestroyer.pairfree.linux.gtk.G_APPLICATION_FLAGS_NONE
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkApplication
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkDrawingArea
-import io.github.omegadestroyer.pairfree.linux.gtk.GtkEventController
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkEventControllerKey
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkEventControllerMotion
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkEventControllerScroll
@@ -36,8 +33,6 @@ import io.github.omegadestroyer.pairfree.linux.gtk.gtk_event_controller_motion_n
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_event_controller_scroll_new
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_gesture_click_new
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_add_controller
-import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_get_height
-import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_get_width
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_queue_draw
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_set_focusable
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_set_hexpand
@@ -58,12 +53,9 @@ import io.github.omegadestroyer.pairfree.ui.DesktopApp
 import io.github.omegadestroyer.pairfree.ui.Host
 import io.github.omegadestroyer.pairfree.ui.Key
 import io.github.omegadestroyer.pairfree.ui.SystemColors
-import io.github.omegadestroyer.pairfree.ui.TrayItem
 import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
-import kotlinx.cinterop.StableRef
-import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toKString

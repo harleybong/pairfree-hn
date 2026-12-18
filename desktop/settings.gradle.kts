@@ -23,4 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "PairFreeDesktop"
-include(":protocol", ":core", ":shell", ":ui", ":windows", ":linux", ":app", ":spike")
+include(":protocol", ":core", ":shell", ":ui", ":windows", ":linux", ":app")

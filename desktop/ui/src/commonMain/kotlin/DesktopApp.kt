@@ -12,12 +12,13 @@ import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.eq.EqActions
 import io.github.omegadestroyer.pairfree.eq.EqProfile
-import io.github.omegadestroyer.pairfree.eq.EqOpener
 import io.github.omegadestroyer.pairfree.eq.Equalizer
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.ConnectionReport
 import io.github.omegadestroyer.pairfree.protocol.Maker
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
+import io.github.omegadestroyer.pairfree.protocol.Form
+import io.github.omegadestroyer.pairfree.protocol.Value
 import io.github.omegadestroyer.pairfree.brands.ReportInfo
 import io.github.omegadestroyer.pairfree.brands.SoundcoreDriver
 import io.github.omegadestroyer.pairfree.brands.SoundpeatsDriver
@@ -30,7 +31,6 @@ import io.github.omegadestroyer.pairfree.protocol.SoundpeatsBandEq
 import io.github.omegadestroyer.pairfree.protocol.hearing.HearingTable
 import io.github.omegadestroyer.pairfree.protocol.hearing.HearingTables
 import io.github.omegadestroyer.pairfree.eq.EqState
-import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import io.github.omegadestroyer.pairfree.protocol.SettingGroup
 import io.github.omegadestroyer.pairfree.protocol.SettingTab
 import io.github.omegadestroyer.pairfree.shell.SettingWords
@@ -201,6 +201,15 @@ class DesktopApp(
     @kotlin.concurrent.Volatile
     private var releasedState: EarbudState = EarbudState()
 
+    /**
+     * The addresses this computer has connected for sound, as the system last listed them (the paired list is
+     * refreshed while the app runs). A known QCY pair in here whose control channel is not open is shown as
+     * connected for sound with the control released, instead of as plain disconnected: with multipoint the
+     * sound can be here while the phone holds the control. Nothing is opened or held to know this.
+     */
+    @kotlin.concurrent.Volatile
+    private var soundConnected: Set<String> = emptySet()
+
     /** True while the tray menu's Connect control is opening the channel; its failure is told once, with no retry. */
     @kotlin.concurrent.Volatile
     private var connectingControl = false
@@ -326,6 +335,7 @@ class DesktopApp(
         val strings: DesktopStrings,
         val expanded: String?,
         val pending: Map<String, Int>,
+        val openGroups: Set<String>,
     )
 
     private var rowsCache: List<Widget>? = null
@@ -334,7 +344,7 @@ class DesktopApp(
     /** The brand's own settings for [tab], as panels, rebuilt only when what they show changes. */
     private fun rows(tab: SettingTab, theme: Theme): List<Widget> {
         val groups = connection.settings.value
-        val key = RowsKey(tab, groups, theme, strings, rowState.expanded, rowState.pending.toMap())
+        val key = RowsKey(tab, groups, theme, strings, rowState.expanded, rowState.pending.toMap(), rowState.openGroups.toSet())
         val cached = rowsCache
         if (cached != null && key == rowsKey) return cached
         return SettingRows(groups, tab, SettingWords(strings), strings, theme, rowState, rowCallbacks).panels().also {
@@ -391,8 +401,9 @@ class DesktopApp(
      * The earbuds Windows has paired, as the system last listed them. The earbuds shown stay while they are in the list; with none shown,
      * the ones used last are opened, else the first. Called from any thread.
      */
-    fun setDevices(list: List<Paired>) {
+    fun setDevices(list: List<Paired>, soundConnectedAddresses: Set<String> = emptySet()) {
         devices = list
+        soundConnected = soundConnectedAddresses.map { it.lowercase() }.toSet()
         scanned = true
         // Earbuds that are no longer paired are not reconnected when the window comes back.
         if (releasedQcy != null && list.none { it.address == releasedQcy?.address }) {
@@ -435,6 +446,19 @@ class DesktopApp(
         act { connect(d) }
         invalidate()
     }
+
+    /** True when this computer has [d] connected for sound, as the system last listed it. */
+    private fun isSoundConnected(d: Paired): Boolean = d.address.lowercase() in soundConnected
+
+    /**
+     * True when [d] is known here and connected for sound, or was released to the tray, but its QCY control
+     * channel is not open: the control is free for the phone, and the last reading and a way back are shown
+     * instead of the pair vanishing into a plain disconnected. No channel is held to show this.
+     */
+    private fun soundOnly(d: Paired, status: LinkStatus): Boolean =
+        d.brand == Maker.QCY && host.qcyControlSupported &&
+            (status is LinkStatus.Idle || status is LinkStatus.Failed) &&
+            (isSoundConnected(d) || releasedQcy?.address == d.address)
 
     /** The scale the kept widgets were measured at: they are measured again when the window moves to a display of another one. */
     private var measuredAtScale = 1f
@@ -564,6 +588,8 @@ class DesktopApp(
         val status: LinkStatus,
         val tab: Tab,
         val update: UpdateState,
+        val soundConnected: Set<String>,
+        val released: String?,
     )
 
     private var sidebarCache: Widget? = null
@@ -574,15 +600,20 @@ class DesktopApp(
         val state = connection.state.value
         val status = connection.status.value
         val current = device
-        val key = SidebarKey(theme, s, devices, current, state, status, tab, update)
+        val key = SidebarKey(theme, s, devices, current, state, status, tab, update, soundConnected, releasedQcy?.address)
         val cached = sidebarCache
         if (cached != null && key == sidebarKey) return cached
         val cards = devices.map { d ->
             val selected = d.address == current?.address
             val lines = mutableListOf<Widget>(Label(d.name, theme.heading))
             if (selected) {
-                lines += Label(linkLine(status), theme.labelFont, if (status is LinkStatus.Connected) theme.label else theme.accent, caps = true)
-                batteryLine(state)?.let { lines += Label(it, theme.small, theme.secondaryText) }
+                val released = soundOnly(d, status)
+                lines += Label(
+                    if (released) s.text("desktop_qcy_sound_only") else linkLine(status),
+                    theme.labelFont, if (status is LinkStatus.Connected) theme.label else theme.accent, caps = true,
+                )
+                val shown = if (released) lastReadingState(d) else state
+                batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
             }
             Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
         }
@@ -599,18 +630,17 @@ class DesktopApp(
         }
     }
 
-    private fun batteryLine(state: EarbudState): String? {
+    /** The batteries in one line: L, R and C for earbuds, the single battery alone for headphones and speakers. */
+    private fun batteryLine(state: EarbudState, form: Form): String? {
         fun part(prefix: String, command: Command): String? {
             val reading = state.battery(command) ?: return null
             val percent = reading.percent ?: return null
             val charging = if (reading.charging == true) " ⚡" else ""
-            return "$prefix ${strings.text("percent", percent)}$charging"
+            val shown = strings.text("percent", percent) + charging
+            return if (prefix.isEmpty()) shown else "$prefix $shown"
         }
-        return listOfNotNull(
-            part("L", Command.BATTERY_LEFT),
-            part("R", Command.BATTERY_RIGHT),
-            part("C", Command.BATTERY_CASE),
-        ).takeIf { it.isNotEmpty() }?.joinToString("  ")
+        return batteryLineParts(form).mapNotNull { (prefix, command) -> part(prefix, command) }
+            .takeIf { it.isNotEmpty() }?.joinToString("  ")
     }
 
     private fun content(theme: Theme, wide: Boolean): Widget {
@@ -625,6 +655,7 @@ class DesktopApp(
         }
         val status = connection.status.value
         val state = connection.state.value
+        if (soundOnly(current, status)) return soundOnlyPanel(current, status, theme)
         if (status is LinkStatus.Failed) {
             // The failed pair names the message and its official app, not the pair
             // selected in the sidebar: a QCY failure beside an Edifier selection used
@@ -662,7 +693,8 @@ class DesktopApp(
                 ::act, current, state, status is LinkStatus.Connected, s, theme,
                 lastReading = run {
                     val now = kotlin.time.Clock.System.now().epochSeconds
-                    val last = connection.batteryHistory(current.address)?.lastReading(BatteryPart.CASE, now)
+                    val part = if ((modelOf(current, state)?.form ?: Form.EARBUDS) == Form.EARBUDS) BatteryPart.CASE else BatteryPart.LEFT
+                    val last = connection.batteryHistory(current.address)?.lastReading(part, now)
                     lastReadingText(s, last?.epochSeconds, now, connection.localTime())
                 },
                 onBattery = { openBattery(current, theme) },
@@ -768,6 +800,7 @@ class DesktopApp(
             BatteryPage(
                 device = d,
                 connection = connection,
+                form = modelOf(d, connection.state.value)?.form ?: Form.EARBUDS,
                 s = strings,
                 theme = theme,
                 changed = { invalidate() },
@@ -973,6 +1006,55 @@ class DesktopApp(
     // ---- the tray ----
 
     /**
+     * The known pair connected for sound here with its QCY control released: its name, that state, the last
+     * battery this computer received and when, and Connect control to take the channel back by hand. A failed
+     * opening keeps its reason and report under it. Nothing here opens or holds the channel by itself, so the
+     * phone keeps the control until the button is pressed.
+     */
+    private fun soundOnlyPanel(d: Paired, status: LinkStatus, theme: Theme): Widget {
+        val s = strings
+        val reading = lastReadingState(d)
+        val now = kotlin.time.Clock.System.now().epochSeconds
+        val last = connection.batteryHistory(d.address)?.lastReading(BatteryPart.CASE, now)
+            ?: connection.batteryHistory(d.address)?.lastReading(BatteryPart.LEFT, now)
+        val rows = mutableListOf<Widget>(
+            Label(d.name, theme.title),
+            Label(s.text("desktop_qcy_sound_only"), theme.labelFont, theme.accent, caps = true),
+            Label(s.text("desktop_qcy_sound_only_body"), theme.body, theme.secondaryText),
+        )
+        batteryLine(reading, modelOf(d, reading)?.form ?: Form.EARBUDS)?.let {
+            rows += Label(s.text("battery") + ": " + it, theme.heading)
+        }
+        releasedDetails(reading)?.let { rows += Label(it, theme.small, theme.secondaryText) }
+        rows += Label(lastReadingText(s, last?.epochSeconds, now, connection.localTime()), theme.small, theme.secondaryText)
+        rows += Button(s.text("desktop_tray_qcy_connect"), "connect_control", true) { resumeControl(d) }
+        if (status is LinkStatus.Failed) {
+            rows += Label(s.text("failed_could_not_open", d.name, Brands[d.soldAs ?: d.brand].officialApp), theme.small, theme.secondaryText)
+            connectionReport()?.let { report ->
+                rows += Button(s.text("copy_connection_report"), "copy_connection_report") {
+                    host.copyText(report)
+                    connectionReportCopied = true
+                    invalidate()
+                }
+                if (connectionReportCopied) rows += Label(s.text("connection_report_copied"), theme.small, theme.secondaryText)
+            }
+        }
+        return Panel(Column(rows, 12f))
+    }
+
+    /** Connect control from the window: opens the released QCY channel by hand, once, and keeps it as the released pair until it opens. */
+    private fun resumeControl(d: Paired) {
+        when (connection.status.value) {
+            is LinkStatus.Connecting, is LinkStatus.Reconnecting, is LinkStatus.Connected -> return
+            else -> Unit
+        }
+        releasedQcy = d
+        connectingControl = false
+        act { connect(d) }
+        invalidate()
+    }
+
+    /**
      * The window hid to the tray. A QCY channel, open or still opening, is let go and the earbuds kept in
      * [releasedQcy], as Android lets it go when its screens close; other brands keep their channel and their live
      * tray menu. A QCY connection that already failed is left failed, with its report, unless it was the released
@@ -1027,7 +1109,8 @@ class DesktopApp(
 
     /** The tray menu's Connect control: opens the released QCY channel without showing the window, once. */
     private fun connectControl() {
-        val released = releasedQcy ?: return
+        val released = trayReleased() ?: return
+        releasedQcy = released
         if (connectingControl) return
         when (connection.status.value) {
             is LinkStatus.Connecting, is LinkStatus.Reconnecting, is LinkStatus.Connected -> return
@@ -1046,9 +1129,30 @@ class DesktopApp(
         invalidate()
     }
 
-    /** The last reading for released QCY earbuds: what this session saw, else the battery history. */
-    private fun releasedReading(released: Paired): EarbudState =
-        if (releasedState.values.isNotEmpty()) releasedState else connection.lastBatteryState(released.address)
+    /**
+     * The last reading for a pair whose control is released: what this session saw before letting go, else the
+     * battery history this computer kept (seven days of samples, written while a channel was open, so the last
+     * known battery survives a restart without holding any channel to refresh it).
+     */
+    private fun lastReadingState(d: Paired): EarbudState {
+        if (releasedQcy?.address == d.address && releasedState.values.isNotEmpty()) return releasedState
+        val seeded = connection.lastBatteryState(d.address)
+        if (seeded.values.isNotEmpty()) return seeded
+        val store = connection.batteryHistory(d.address) ?: return seeded
+        val now = kotlin.time.Clock.System.now().epochSeconds
+        val values = mutableMapOf<Command, Value>()
+        val charging = mutableMapOf<Command, Boolean>()
+        for ((part, command) in listOf(
+            BatteryPart.LEFT to Command.BATTERY_LEFT,
+            BatteryPart.RIGHT to Command.BATTERY_RIGHT,
+            BatteryPart.CASE to Command.BATTERY_CASE,
+        )) {
+            val sample = store.lastReading(part, now) ?: continue
+            sample.percent(part)?.let { values[command] = Value.Number(it) }
+            sample.charging(part)?.let { charging[command] = it }
+        }
+        return EarbudState(values = values, batteryCharging = charging)
+    }
 
     /** One modes line from a kept reading: the noise mode and the modes that are on, nothing repeated. */
     private fun releasedDetails(state: EarbudState): String? {
@@ -1067,30 +1171,39 @@ class DesktopApp(
     }
 
     /** The tray icon's tooltip: the earbuds and their batteries, or that the QCY control was released. */
+    /** The pair the tray speaks for while hidden: the released QCY pair, or a known QCY pair connected for sound with no control open. */
+    private fun trayReleased(): Paired? =
+        releasedQcy ?: device?.takeIf { it.brand == Maker.QCY && host.qcyControlSupported && isSoundConnected(it) }
+
     fun trayTip(): String {
-        val released = releasedQcy
+        val released = trayReleased()
         if (released != null && !windowShown && connection.status.value !is LinkStatus.Connected) {
-            val state = releasedReading(released)
-            return listOfNotNull(released.name, batteryLine(state), releasedDetails(state)).joinToString(" · ")
+            val state = lastReadingState(released)
+            return listOfNotNull(
+                released.name,
+                batteryLine(state, modelOf(released, state)?.form ?: Form.EARBUDS),
+                releasedDetails(state),
+            ).joinToString(" · ")
         }
         val d = device ?: return "PairFree"
-        return listOfNotNull(d.name, batteryLine(connection.state.value)).joinToString(" · ")
+        val state = connection.state.value
+        return listOfNotNull(d.name, batteryLine(state, modelOf(d, state)?.form ?: Form.EARBUDS)).joinToString(" · ")
     }
 
     /** The tray icon's menu, built from what the earbuds report now. */
     fun trayItems(): List<TrayItem> {
         val s = strings
         val status = connection.status.value
-        val released = releasedQcy
+        val released = trayReleased()
         if (released != null && !windowShown && status !is LinkStatus.Connected) {
             // No channel is open, so nothing here is live: the menu shows the last
             // reading this computer received, says the control is free for the phone
             // and offers to take it back without opening the window.
             val opening = connectingControl || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
-            val reading = releasedReading(released)
+            val reading = lastReadingState(released)
             return listOfNotNull(
                 TrayItem.Info(released.name),
-                batteryLine(reading)?.let { TrayItem.Info(it) },
+                batteryLine(reading, modelOf(released, reading)?.form ?: Form.EARBUDS)?.let { TrayItem.Info(it) },
                 releasedDetails(reading)?.let { TrayItem.Info(it) },
                 TrayItem.Info(s.text("desktop_tray_qcy_released")),
                 TrayItem.Separator,
@@ -1108,7 +1221,7 @@ class DesktopApp(
         val state = connection.state.value
         if (d != null) {
             items += TrayItem.Info(d.name)
-            batteryLine(state)?.let { items += TrayItem.Info(it) }
+            batteryLine(state, modelOf(d, state)?.form ?: Form.EARBUDS)?.let { items += TrayItem.Info(it) }
             if (state.supports(Command.ANC_MODE)) {
                 items += TrayItem.Separator
                 items += TrayItem.Info(s.text("desktop_tray_noise"))

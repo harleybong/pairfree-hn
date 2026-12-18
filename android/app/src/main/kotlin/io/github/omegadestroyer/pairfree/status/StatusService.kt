@@ -30,6 +30,8 @@ import androidx.core.content.edit
 import io.github.omegadestroyer.pairfree.Hub
 import io.github.omegadestroyer.pairfree.MainActivity
 import io.github.omegadestroyer.pairfree.R
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
@@ -789,8 +791,8 @@ internal object StatusNotification {
         // opensProfile below and the service refusing a write with no channel open.
         val connected = status is LinkStatus.Connected || channelReleased
         val line = when {
-            channelReleased -> batteryLine(state) ?: getString(R.string.status_connected)
-            status is LinkStatus.Connected -> batteryLine(state) ?: getString(R.string.status_connected)
+            channelReleased -> batteryLine(device, state) ?: getString(R.string.status_connected)
+            status is LinkStatus.Connected -> batteryLine(device, state) ?: getString(R.string.status_connected)
             status is LinkStatus.Reconnecting -> getString(R.string.status_reconnecting)
             else -> getString(R.string.status_connecting)
         }
@@ -957,16 +959,26 @@ internal object StatusNotification {
         }
     }
 
-    /** Left, case and right, as the earbuds report them: percent, or steps such as 3/5. One battery shows alone. */
-    private fun Context.batteryLine(state: EarbudState): String? {
+    /**
+     * The battery by part, as the product has them (BatteryParts): earbuds left, case
+     * and right, headphones and speakers their one battery alone, with no case or sides
+     * invented. Percent, or steps such as 3/5.
+     */
+    private fun Context.batteryLine(device: Paired?, state: EarbudState): String? {
         fun text(level: BatteryLevel?): String? {
             val l = level?.level ?: return null
             val base = if (level.isPercent) "$l%" else "$l/${level.levels}"
             return if (level.charging == true) "$base ${getString(R.string.battery_charging)}" else base
         }
-        val left = text(state.battery(Command.BATTERY_LEFT))
-        val case = text(state.battery(Command.BATTERY_CASE))
-        val right = text(state.battery(Command.BATTERY_RIGHT))
+        val reported = buildSet {
+            if (state.supports(Command.BATTERY_LEFT)) add(BatteryPart.LEFT)
+            if (state.supports(Command.BATTERY_RIGHT)) add(BatteryPart.RIGHT)
+            if (state.supports(Command.BATTERY_CASE)) add(BatteryPart.CASE)
+        }
+        val parts = BatteryParts.shown(device?.let { modelOf(it, state)?.form }, reported)
+        val left = text(state.battery(Command.BATTERY_LEFT)).takeIf { BatteryPart.LEFT in parts }
+        val case = text(state.battery(Command.BATTERY_CASE)).takeIf { BatteryPart.CASE in parts }
+        val right = text(state.battery(Command.BATTERY_RIGHT)).takeIf { BatteryPart.RIGHT in parts }
         if (right == null && case == null) return left?.let { getString(R.string.status_battery_one, it) }
         return listOfNotNull(
             left?.let { getString(R.string.status_battery_left, it) },

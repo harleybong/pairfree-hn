@@ -576,7 +576,6 @@
     <string name="setting_jbl_btn_assistant">Sesli asistan</string>
     <string name="setting_jbl_btn_ambient">Ortam sesi kontrolü</string>
     <string name="setting_jbl_btn_active">Aktif mod kontrolü</string>
-    <string name="setting_jbl_panel_talk_thru">TalkThru</string>
     <string name="setting_jbl_btn_volume">Ses seviyesi</string>
     <string name="setting_jbl_btn_game_chat">Oyun ve sohbet dengesi</string>
     <string name="setting_jbl_btn_mic_mute">Mikrofonun sesini kapat</string>
@@ -1709,8 +1708,6 @@
     <string name="setting_a3959_adaptive_level">Uyarlanabilir seviye</string>
     <string name="setting_a3959_scene">Sahne</string>
     <string name="setting_sc_surround_sound">Çevresel ses</string>
-    <string name="yes">Evet</string>
-    <string name="no">Hayır</string>
     <string name="a3959_manual">Manuel</string>
     <string name="a3959_adaptive">Uyarlanabilir</string>
     <string name="a3959_multi_scene">Çok sahneli</string>

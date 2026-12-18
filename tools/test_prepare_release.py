@@ -23,6 +23,12 @@ class PrepareRelease(unittest.TestCase):
         self.assertIn(f"Latest release: v{v}", (pr.ROOT / "README.md").read_text(encoding="utf-8"))
         self.assertIn(f'APP_VERSION = "{v}"', pr.APP_VERSION.read_text(encoding="utf-8"))
         self.assertIn(f"versionCode = {pr.code(pr.current())}", pr.GRADLE.read_text(encoding="utf-8"))
+        self.assertIn(f'#define MyAppVersion "{v}"', (pr.ROOT / "desktop/installer/pairfree.iss").read_text(encoding="utf-8"))
+
+    def test_the_draft_names_the_release_files(self):
+        notes, _ = pr.drafts("edifier", (1, 5, 0), [], None)
+        for name in ("pairfreehn-v1.5.0.apk", "pairfreehn-v1.5.0-setup.exe", "PairFree.exe", "PairFree.exe.sig"):
+            self.assertIn(name, notes)
 
     def test_rewrite_keeps_line_endings_and_refuses_missing_text(self):
         with tempfile.TemporaryDirectory() as d:

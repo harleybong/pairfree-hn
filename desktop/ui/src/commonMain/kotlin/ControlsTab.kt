@@ -7,9 +7,7 @@ import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.CustomKeys
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
-import io.github.omegadestroyer.pairfree.protocol.SettingTab
 import io.github.omegadestroyer.pairfree.protocol.soundcore.AmbientMode
-import io.github.omegadestroyer.pairfree.protocol.soundcore.SoundcoreButtonGroup
 import io.github.omegadestroyer.pairfree.protocol.soundcore.SoundcoreButtons
 import io.github.omegadestroyer.pairfree.protocol.soundcore.SoundcoreTouch
 import io.github.omegadestroyer.pairfree.protocol.soundcore.TouchButton

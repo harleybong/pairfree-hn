@@ -40,6 +40,8 @@ internal data class BluezDeviceRecord(
     val paired: Boolean,
     val icon: String?,
     val uuids: List<String>,
+    /** BlueZ's Connected property: this computer has the device connected, for sound where it is an audio device. */
+    val connected: Boolean = false,
 )
 
 /** What one BlueZ ObjectManager reply says: the devices it knows, and whether an adapter is powered on. */
@@ -54,7 +56,20 @@ internal fun BluezDeviceRecord.toPaired(): Paired? {
 }
 
 class LinuxBluetooth {
-    fun pairedEarbuds(): List<Paired> = readBluez().devices.mapNotNull(BluezDeviceRecord::toPaired).sortedBy { it.name }
+    fun pairedEarbuds(): List<Paired> = pairedEarbudsAndSound().first
+
+    /**
+     * The paired earbuds PairFree can control and, beside them, the addresses BlueZ has connected. One read
+     * answers both, so the app can show a known pair connected for sound with its control released without
+     * opening or holding any channel to find out.
+     */
+    fun pairedEarbudsAndSound(): Pair<List<Paired>, Set<String>> {
+        val records = readBluez().devices
+        val earbuds = records.mapNotNull(BluezDeviceRecord::toPaired).sortedBy { it.name }
+        val known = earbuds.map { it.address.lowercase() }.toSet()
+        val sound = records.filter { it.connected && it.address.lowercase() in known }.map { it.address }.toSet()
+        return earbuds to sound
+    }
 }
 
 private val audioServiceUuids = setOf(
@@ -153,6 +168,7 @@ private fun deviceRecord(properties: CPointer<GVariant>): BluezDeviceRecord? {
         address = address,
         name = name,
         paired = booleanProperty(properties, "Paired"),
+        connected = booleanProperty(properties, "Connected"),
         icon = stringProperty(properties, "Icon"),
         uuids = stringArrayProperty(properties, "UUIDs"),
     )

@@ -82,11 +82,22 @@ class LinuxTransport : Transport {
      * The paired earbuds BlueZ reports, refreshed on every call: the app polls this while it runs. None when BlueZ does not
      * answer (no system bus, or bluetoothd stopped or not installed), which [isOn] shows as Bluetooth off.
      */
-    fun devices(): List<Paired> = (try {
-        LinuxBluetooth().pairedEarbuds()
-    } catch (_: IOException) {
-        emptyList()
-    }) + MoondropHidraw.devices()
+    /** The addresses BlueZ had connected at the last [devices] listing. */
+    @kotlin.concurrent.Volatile
+    var soundConnectedAddresses: Set<String> = emptySet()
+        private set
+
+    fun devices(): List<Paired> {
+        val earbuds = try {
+            val (paired, sound) = LinuxBluetooth().pairedEarbudsAndSound()
+            soundConnectedAddresses = sound
+            paired
+        } catch (_: IOException) {
+            soundConnectedAddresses = emptySet()
+            emptyList()
+        }
+        return earbuds + MoondropHidraw.devices()
+    }
 
     override fun usb(address: String): ControlLink = MoondropHidraw.open(address)
 

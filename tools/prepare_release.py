@@ -5,8 +5,8 @@
 What it does, on the working tree and nowhere else:
   - raises the version by the rule of docs/ADDING_A_VENDOR.md (a new vendor: minor + 1 and patch 0; more models or a fix: patch + 1) in android/app/build.gradle.kts
     (versionName and versionCode = x * 1,000,000 + y * 1,000 + z), desktop/shell AppVersion.kt, README.md ("Latest release: vX.Y.Z"),
-    and RELEASE_VERSION and the install script URL in tools/install_linux.sh (the fork ships no Linux tarball yet, so the docs carry no
-    one-liner); tools/test_version.py and tools/test_package_linux.py then agree;
+    RELEASE_VERSION and the install script URL in tools/install_linux.sh (the fork ships no Linux tarball yet, so the docs carry no
+    one-liner), and the fallback version in desktop/installer/pairfree.iss; tools/test_version.py and tools/test_package_linux.py then agree;
   - writes a release-notes draft and reply drafts that name the exact version into the drafts folder (default E:\\Builds\\releases) and reflows them;
   - runs the release gate and lists what it says, and prints the items only the owner can do.
 It never tags, pushes, builds the release, uploads or posts: the owner does those (the gate's hook blocks tags and releases from the agent anyway).
@@ -75,7 +75,7 @@ def drafts(brand, version, issues, pr):
     notes += [f"- {m}" for m in merges()] or ["- (no merges since the last tag)"]
     notes += ["", "### Tried on real earbuds", ""]
     notes += [f"- {b}: {t}" for b, n, t in tried_models() if t not in ("—", "-")]
-    notes += ["", "### Files", "", f"`pairfreehn-v{v}.apk`, `pairfreehn-v{v}-setup.exe` and `PairFree.exe`, SHA-256: (filled in when the release is built)", ""]
+    notes += ["", "### Files", "", f"`pairfreehn-v{v}.apk`, `pairfreehn-v{v}-setup.exe`, `PairFree.exe` and `PairFree.exe.sig`, SHA-256: (filled in when the release is built)", ""]
     replies = []
     if pr:
         replies += [f"## Pull request #{pr} ({name} research), reply", "",
@@ -102,6 +102,7 @@ def main(argv=None):
     rewrite(APP_VERSION, [(f'APP_VERSION = "{o}"', f'APP_VERSION = "{n}"')], a.dry_run)
     rewrite(ROOT / "README.md", [(f"Latest release: v{o}", f"Latest release: v{n}")], a.dry_run)
     rewrite(ROOT / "tools/install_linux.sh", [(f"RELEASE_VERSION={o}", f"RELEASE_VERSION={n}"), (f"/pairfree-hn/v{o}/tools/install_linux.sh", f"/pairfree-hn/v{n}/tools/install_linux.sh")], a.dry_run)
+    rewrite(ROOT / "desktop/installer/pairfree.iss", [(f'#define MyAppVersion "{o}"', f'#define MyAppVersion "{n}"')], a.dry_run)
     notes, replies = drafts(a.brand, new, [int(i) for i in a.issues.split(",") if i.strip()], a.pr)
     if not a.dry_run:
         a.drafts.mkdir(parents=True, exist_ok=True)
@@ -124,7 +125,7 @@ def main(argv=None):
 Owner-only, not done here:
   - add the brand to the gate's BRANDS list (or make it read data/brands.json), and decide any waivers
   - review the drafts in {a.drafts}, post the replies, upload the social preview picture (docs/assets/social-preview.png)
-  - push main, tag v{n}, build from a fresh clone of the tag, check the signature and the upgrade, upload PairFree-{n}.apk and the Windows and Linux files
+  - push main, tag v{n}, build from a fresh clone of the tag, check the signature and the upgrade, upload pairfreehn-v{n}.apk, pairfreehn-v{n}-setup.exe, PairFree.exe and PairFree.exe.sig (and the Linux files when there are any)
   - add the SHA-256 to the release notes""")
     return 0
 

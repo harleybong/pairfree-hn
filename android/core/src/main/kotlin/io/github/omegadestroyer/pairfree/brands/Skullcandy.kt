@@ -18,9 +18,6 @@ import io.github.omegadestroyer.pairfree.protocol.jbl.RaceParser
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.RACE_SERVICES
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyAtSession
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.BesMessage
-import io.github.omegadestroyer.pairfree.protocol.skullcandy.BragiRpc
-import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyRpcBandEq
-import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyRpcTalk
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.usesGaia
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.usesQualcomm
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.usesRail
@@ -48,7 +45,8 @@ import kotlinx.io.IOException
  * The others are found but have no session yet.
  */
 object SkullcandySpec : BrandSpec(Brand.SKULLCANDY) {
-    override val officialApp = "Skullcandy"
+    override val officialApp = "Skullcandy"
+
 
     override val rows get() = io.github.omegadestroyer.pairfree.rows.SkullcandyRows.data
 

@@ -1,7 +1,6 @@
 package io.github.omegadestroyer.pairfree.protocol.teufel
 
 import io.github.omegadestroyer.pairfree.protocol.Command
-import io.github.omegadestroyer.pairfree.protocol.Form
 import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import io.github.omegadestroyer.pairfree.protocol.Value
 import io.github.omegadestroyer.pairfree.protocol.repoFile

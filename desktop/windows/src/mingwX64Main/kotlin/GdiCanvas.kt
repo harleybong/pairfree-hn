@@ -8,7 +8,6 @@ import io.github.omegadestroyer.pairfree.ui.Font
 import io.github.omegadestroyer.pairfree.ui.TextWidthCache
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.COpaquePointerVar
-import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped

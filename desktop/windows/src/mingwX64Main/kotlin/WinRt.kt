@@ -300,10 +300,6 @@ internal class ComCallback(delegateIid: String, onInvoke: (Com?, Com?) -> Unit) 
     }
 }
 
-private fun qlog(text: String) {
-    val f = platform.posix.fopen("qi.txt", "a")
-    if (f != null) { platform.posix.fputs(text + "\n", f); platform.posix.fclose(f) }
-}
 
 private val createFreeThreadedMarshaler by lazy {
     GetProcAddress(LoadLibraryW("ole32.dll"), "CoCreateFreeThreadedMarshaler")!!.reinterpret<CFunction<(COpaquePointer?, CPointer<COpaquePointerVar>?) -> Int>>()

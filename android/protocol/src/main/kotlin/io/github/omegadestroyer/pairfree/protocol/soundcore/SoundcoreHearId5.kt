@@ -1,7 +1,5 @@
 package io.github.omegadestroyer.pairfree.protocol.soundcore
 
-import kotlin.math.ceil
-import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log2
 import kotlin.math.nextDown

@@ -1,8 +1,5 @@
 package io.github.omegadestroyer.pairfree.protocol.skullcandy
 
-import io.github.omegadestroyer.pairfree.protocol.SettingChange
-import io.github.omegadestroyer.pairfree.protocol.Setting
-import io.github.omegadestroyer.pairfree.protocol.jbl.RacePacket
 import io.github.omegadestroyer.pairfree.protocol.repoFile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -10,7 +7,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 

@@ -7,7 +7,6 @@ import io.github.omegadestroyer.pairfree.eq.EqSource
 import io.github.omegadestroyer.pairfree.protocol.ConnectionReport
 import io.github.omegadestroyer.pairfree.protocol.Model
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyCChip
-import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyGaia
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyGaiaBandEq
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyGaiaTalk
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.usesGaia

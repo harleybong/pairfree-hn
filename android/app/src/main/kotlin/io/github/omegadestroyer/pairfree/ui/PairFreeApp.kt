@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +48,7 @@ import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.SoundOnly
 import io.github.omegadestroyer.pairfree.capture.Capture
 import io.github.omegadestroyer.pairfree.status.StatusChoice
 import io.github.omegadestroyer.pairfree.ui.theme.Look
@@ -128,7 +131,17 @@ private fun PermissionScreen(onResult: (Boolean) -> Unit) {
 @Composable
 private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomation: () -> Unit = {}) {
     val paired by vm.paired.collectAsStateWithLifecycle()
+    val soundOnly by vm.soundOnly.collectAsStateWithLifecycle()
     val bluetoothOn by vm.bluetoothOn.collectAsStateWithLifecycle()
+    // The sound profiles answer a moment after the screen opens, and earbuds can
+    // connect for sound while the list is on view: re-read while it is, foreground
+    // only, without opening any control channel.
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.refreshSoundOnly()
+            delay(SOUND_ONLY_REFRESH_MS)
+        }
+    }
     val context = LocalContext.current
     // JBL's LE models may need a scan to be found (docs/jbl/PROTOCOL.md section 3), and QCY's always do
     // (docs/qcy/PROTOCOL.md section 2). The permission is asked for only here, when the user opens one, and
@@ -178,7 +191,11 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomatio
             paired.isEmpty() -> Text(stringResource(R.string.no_paired))
             else -> Panel {
                 for (device in paired) {
-                    PairedRow(device, connecting = (status as? LinkStatus.Connecting)?.device == device) {
+                    PairedRow(
+                        device,
+                        connecting = (status as? LinkStatus.Connecting)?.device == device,
+                        soundOnly = soundOnly[device.address],
+                    ) {
                         val needsScan = Brands[device.brand].needsScan(device) &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
                         if (needsScan) {
@@ -330,16 +347,43 @@ private fun MissingDevice(vm: AppViewModel) {
 }
 
 @Composable
-private fun PairedRow(device: Paired, connecting: Boolean, onConnect: () -> Unit) {
+private fun PairedRow(device: Paired, connecting: Boolean, soundOnly: SoundOnly? = null, onConnect: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(device.shownName, Modifier.weight(1f), style = Look.type.heading)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(device.shownName, style = Look.type.heading)
+            if (soundOnly != null && !connecting) {
+                // Connected for sound, control free or with the other device: say so,
+                // with the last battery this phone received, instead of a plain row.
+                Text(stringResource(R.string.qcy_sound_only), style = Look.type.small, color = Look.colors.secondaryText)
+                soundOnly.battery?.let { battery ->
+                    val parts = listOfNotNull(
+                        battery.left?.let { stringResource(R.string.status_battery_left, "$it%") },
+                        battery.case?.let { stringResource(R.string.status_battery_case, "$it%") },
+                        battery.right?.let { stringResource(R.string.status_battery_right, "$it%") },
+                    )
+                    if (parts.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.qcy_sound_only_battery, parts.joinToString("  ")),
+                            style = Look.type.small,
+                            color = Look.colors.secondaryText,
+                        )
+                    }
+                }
+            }
+        }
         if (connecting) {
             Label(stringResource(R.string.connecting))
         } else {
-            AppButton(stringResource(R.string.connect), onConnect)
+            AppButton(
+                stringResource(if (soundOnly != null) R.string.qcy_resume_control else R.string.connect),
+                onConnect,
+            )
         }
     }
 }
+
+/** How often the list re-reads the sound connection while it is on view. */
+private const val SOUND_ONLY_REFRESH_MS = 3_000L
 
 @Composable
 private fun failure(status: LinkStatus): String? {

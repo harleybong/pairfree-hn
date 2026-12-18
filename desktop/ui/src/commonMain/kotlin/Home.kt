@@ -67,9 +67,9 @@ internal class HomeScreen(
                 Battery(s.text("case_label"), state.battery(Command.BATTERY_CASE), art.case, false).takeIf { state.supports(Command.BATTERY_CASE) },
                 Battery(s.text("right"), state.battery(Command.BATTERY_RIGHT), art.bud, true).takeIf { state.supports(Command.BATTERY_RIGHT) },
             )
+            // Headphones and a speaker have one battery and no case, whatever a stray reading says.
             Form.HEADPHONES, Form.SPEAKER -> listOfNotNull(
                 Battery(s.text(if (form == Form.SPEAKER) "speaker" else "headphones"), state.battery(Command.BATTERY_LEFT), art.bud, false).takeIf { state.supports(Command.BATTERY_LEFT) },
-                Battery(s.text("case_label"), state.battery(Command.BATTERY_CASE), art.case, false).takeIf { state.supports(Command.BATTERY_CASE) },
             )
         }
         if (items.isEmpty()) return null

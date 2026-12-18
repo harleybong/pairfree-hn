@@ -2,12 +2,9 @@
 
 package io.github.omegadestroyer.pairfree.linux
 
-import io.github.omegadestroyer.pairfree.linux.gio.GBusNameOwnerFlags
 import io.github.omegadestroyer.pairfree.linux.gio.GDBusConnection
-import io.github.omegadestroyer.pairfree.linux.gio.GDBusInterfaceInfo
 import io.github.omegadestroyer.pairfree.linux.gio.GDBusInterfaceVTable
 import io.github.omegadestroyer.pairfree.linux.gio.GDBusMethodInvocation
-import io.github.omegadestroyer.pairfree.linux.gio.GDBusNodeInfo
 import io.github.omegadestroyer.pairfree.linux.gio.GError
 import io.github.omegadestroyer.pairfree.linux.gio.GVariant
 import io.github.omegadestroyer.pairfree.linux.gio.G_BUS_TYPE_SESSION
@@ -57,7 +54,6 @@ import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
-import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.set
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toKString
