@@ -69,10 +69,13 @@ object WidgetLabels {
  * a size from 1x1 to 4x2 cells; each size shows its first buttons. Taps go to [WidgetService].
  */
 class PairFreeWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context, ids)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        refresh(context, ids)
+    }
 
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: android.os.Bundle) =
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: android.os.Bundle) {
         refresh(context, intArrayOf(id))
+    }
 
     override fun onDeleted(context: Context, ids: IntArray) {
         for (id in ids) WidgetStore.delete(context.hub.prefs, id)
