@@ -58,6 +58,12 @@ internal fun BluezDeviceRecord.toPaired(): Paired? {
 class LinuxBluetooth {
     fun pairedEarbuds(): List<Paired> = pairedEarbudsAndSound().first
 
+    companion object {
+        /** The last identified earbuds and the BlueZ list they came from, so unchanged pairings are not identified again every refresh. */
+        @kotlin.concurrent.Volatile
+        private var cache: Pair<List<String>, List<Paired>>? = null
+    }
+
     /**
      * The paired earbuds PairFree can control and, beside them, the addresses BlueZ has connected. One read
      * answers both, so the app can show a known pair connected for sound with its control released without
@@ -65,7 +71,12 @@ class LinuxBluetooth {
      */
     fun pairedEarbudsAndSound(): Pair<List<Paired>, Set<String>> {
         val records = readBluez().devices
-        val earbuds = records.mapNotNull(BluezDeviceRecord::toPaired).sortedBy { it.name }
+        // Connected is left out on purpose: sound is read fresh below, only the identification is cached.
+        val fingerprint = records.map {
+            listOf(it.address, it.name, it.paired.toString(), it.icon.orEmpty(), it.uuids.joinToString(",")).joinToString("|")
+        }
+        val earbuds = cache?.takeIf { it.first == fingerprint }?.second
+            ?: records.mapNotNull(BluezDeviceRecord::toPaired).sortedBy { it.name }.also { cache = fingerprint to it }
         val known = earbuds.map { it.address.lowercase() }.toSet()
         val sound = records.filter { it.connected && it.address.lowercase() in known }.map { it.address }.toSet()
         return earbuds to sound

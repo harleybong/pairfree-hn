@@ -298,13 +298,31 @@ class Hub(private val app: Application) {
      * then that brand's code picks the model and service (each brand's PROTOCOL.md). Empty without the
      * permission or with Bluetooth off.
      */
+    /** The last [pairedEarbuds] answer and the bonded list it was read from, so unchanged pairings are not identified again. */
+    private var pairedCache: Pair<List<String>, List<Paired>>? = null
+
     @SuppressLint("MissingPermission") // checked first
     fun pairedEarbuds(): List<Paired> {
-        if (!hasPermission() || adapter?.isEnabled != true) return emptyList()
-        return adapter.bondedDevices
+        if (!hasPermission() || adapter?.isEnabled != true) {
+            pairedCache = null
+            return emptyList()
+        }
+        val bonded = adapter.bondedDevices.toList()
+        // Everything listing() reads, per device, plus the placements a scan stored: any change misses the cache.
+        val fingerprint = bonded.map { d ->
+            listOf(
+                d.address, d.name.orEmpty(), d.alias.orEmpty(), d.type.toString(),
+                d.bluetoothClass?.majorDeviceClass.toString(),
+                d.uuids.orEmpty().joinToString(",") { it.uuid.toString() },
+            ).joinToString("|")
+        } + prefs.getString(KEY_PLACED, "{}").orEmpty()
+        pairedCache?.takeIf { it.first == fingerprint }?.let { return it.second }
+        val paired = bonded
             .mapNotNull { d -> listing(d).first?.let { Bond(it, isLeSide(d.type == BluetoothDevice.DEVICE_TYPE_LE, d.uuids.orEmpty().map { u -> u.uuid.toString() })) } }
             .withoutLeTwins()
             .sortedBy { it.shownName }
+        pairedCache = fingerprint to paired
+        return paired
     }
 
     /**

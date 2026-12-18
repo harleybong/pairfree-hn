@@ -80,6 +80,7 @@ class PairFreeWidget : AppWidgetProvider() {
 
     companion object {
         private var pending: Job? = null
+        private var settling: Job? = null
         private var lastRetry = 0L
         private const val RETRY_GAP_MS = 10_000L
 
@@ -109,35 +110,48 @@ class PairFreeWidget : AppWidgetProvider() {
          */
         fun refreshSoon(context: Context) {
             val app = context.applicationContext
-            for (wait in REFRESH_STEPS_MS) app.hub.scope.launch {
-                delay(wait)
-                refreshAll(app)
+            settling?.cancel()
+            settling = app.hub.scope.launch {
+                var waited = 0L
+                for (wait in REFRESH_STEPS_MS) {
+                    delay(wait - waited)
+                    waited = wait
+                    // Once every widget shows its earbuds live (or its setup), later redraws would draw the same thing.
+                    if (refreshAll(app)) break
+                }
             }
         }
 
         private val REFRESH_STEPS_MS = listOf(2_000L, 5_000L, 9_000L, 15_000L, 25_000L)
 
-        fun refreshAll(context: Context) {
+        /** Draws every widget; true when none is still waiting for Android's sound connection to answer. */
+        fun refreshAll(context: Context): Boolean {
             val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, PairFreeWidget::class.java))
-            if (ids.isNotEmpty()) refresh(context, ids)
+            return ids.isEmpty() || refresh(context, ids)
         }
 
-        fun refresh(context: Context, ids: IntArray) {
+        fun refresh(context: Context, ids: IntArray): Boolean {
             @Suppress("NAME_SHADOWING") val context = Languages.wrap(context)
             val manager = AppWidgetManager.getInstance(context)
             val hub = context.hub
             val devices = if (hub.hasPermission()) hub.pairedEarbuds() else emptyList()
-            for (id in ids) manager.updateAppWidget(id, build(context, id, devices))
+            var settled = true
+            for (id in ids) {
+                val (views, done) = build(context, id, devices)
+                manager.updateAppWidget(id, views)
+                settled = settled && done
+            }
+            return settled
         }
 
         private const val REFRESH_DELAY_MS = 300L
         private const val DIMMED = 0.45f
 
-        private fun build(context: Context, id: Int, devices: List<Paired>): RemoteViews {
+        private fun build(context: Context, id: Int, devices: List<Paired>): Pair<RemoteViews, Boolean> {
             val hub = context.hub
             val config = WidgetStore.load(hub.prefs, id)
             val shown = config?.let { shownDevice(context, it) }
-            if (config == null || shown == null) return setupViews(context, id)
+            if (config == null || shown == null) return setupViews(context, id) to true
             val (address, live) = shown
             val device = devices.firstOrNull { it.address == address }
             val slots = WidgetStore.padded(config.devices[address].orEmpty())
@@ -156,7 +170,7 @@ class PairFreeWidget : AppWidgetProvider() {
                     )
                 }
             }
-            return RemoteViews(views)
+            return RemoteViews(views) to live
         }
 
         /** Which earbuds' buttons to show: the connected pair, else one the phone has connected for sound, else the last one shown. */

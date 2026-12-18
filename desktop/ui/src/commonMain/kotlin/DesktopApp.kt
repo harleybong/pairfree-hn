@@ -402,8 +402,11 @@ class DesktopApp(
      * the ones used last are opened, else the first. Called from any thread.
      */
     fun setDevices(list: List<Paired>, soundConnectedAddresses: Set<String> = emptySet()) {
+        val sound = soundConnectedAddresses.map { it.lowercase() }.toSet()
+        // The refresh runs every few seconds: an unchanged list redraws nothing.
+        if (scanned && devices == list && soundConnected == sound) return
         devices = list
-        soundConnected = soundConnectedAddresses.map { it.lowercase() }.toSet()
+        soundConnected = sound
         scanned = true
         // Earbuds that are no longer paired are not reconnected when the window comes back.
         if (releasedQcy != null && list.none { it.address == releasedQcy?.address }) {

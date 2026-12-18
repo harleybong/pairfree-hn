@@ -180,7 +180,7 @@ class WidgetService : Service() {
         val connection = hub.connection
         val onIt = (connection.status.value as? LinkStatus.Connected)?.device?.address == device.address
         // Android's sound profiles come up a moment after the Bluetooth connection.
-        if (!onIt && !connectedForSound(device.address, SYNC_AUDIO_TRIES)) return
+        if (!onIt && !connectedForSound(device.address, SYNC_AUDIO_MS)) return
         hub.widget(holds = true)
         if (!onIt) {
             connection.connect(device)
@@ -194,15 +194,24 @@ class WidgetService : Service() {
     }
 
     /** True when the phone has the earbuds at [address] connected for sound; Android's profiles may need a moment to answer. */
-    private suspend fun connectedForSound(address: String, tries: Int = AUDIO_TRIES): Boolean {
-        for (attempt in 0 until tries) {
+    private suspend fun connectedForSound(address: String, budgetMs: Long = AUDIO_MS): Boolean {
+        var waited = 0L
+        var step = AUDIO_STEP_MS
+        while (true) {
             when (hub.audio.connected(address)) {
                 true -> return true
                 false -> return false
-                null -> delay(AUDIO_STEP_MS)
+                null -> {
+                    if (waited >= budgetMs) return false
+                    // Android's profiles answer when they answer: asking less often as the wait grows
+                    // keeps the same overall patience with far fewer wake-ups.
+                    val pause = minOf(step, budgetMs - waited)
+                    delay(pause)
+                    waited += pause
+                    step = minOf(step * 2, AUDIO_MAX_STEP_MS)
+                }
             }
         }
-        return false
     }
 
     private suspend fun setNoise(choice: NoiseChoice) {
@@ -261,11 +270,16 @@ class WidgetService : Service() {
         val hub = hub
         val wanted = profileId ?: ids?.firstOrNull() ?: return
         var state: io.github.omegadestroyer.pairfree.eq.EqState? = null
-        for (attempt in 0 until EQ_TRIES) {
+        var step = EQ_STEP_MS
+        var waited = 0L
+        while (true) {
             hub.eqOpener.open(device, modelOf(device, hub.connection.state.value))
             state = hub.equalizer.state.value?.takeIf { hub.equalizer.openFor == device.address && it.profiles.any { p -> p.id == wanted } }
-            if (state != null) break
-            delay(EQ_STEP_MS)
+            if (state != null || waited >= EQ_MS) break
+            val pause = minOf(step, EQ_MS - waited)
+            delay(pause)
+            waited += pause
+            step = minOf(step * 2, EQ_MAX_STEP_MS)
         }
         val open = state ?: hub.equalizer.state.value?.takeIf { hub.equalizer.openFor == device.address } ?: return
         val target = profileId ?: WidgetCycle.nextEq(ids.orEmpty(), open.selected?.id)
@@ -295,13 +309,15 @@ class WidgetService : Service() {
 
         /** How long to wait for the earbuds to report a sub-mode they are in. */
         private const val SUB_MS = 2_500L
-        private const val AUDIO_TRIES = 8
-        private const val SYNC_AUDIO_TRIES = 36
+        private const val AUDIO_MS = 2_000L
+        private const val SYNC_AUDIO_MS = 9_000L
+        private const val AUDIO_MAX_STEP_MS = 2_000L
         private const val SYNC = -2
         private const val CYCLE_NOISE = -3
         private const val AUDIO_STEP_MS = 250L
-        private const val EQ_TRIES = 20
+        private const val EQ_MS = 10_000L
         private const val EQ_STEP_MS = 500L
+        private const val EQ_MAX_STEP_MS = 3_000L
 
         /**
          * After the last write, the channel stays open this long. The connection reads a setting back 3 s after writing it

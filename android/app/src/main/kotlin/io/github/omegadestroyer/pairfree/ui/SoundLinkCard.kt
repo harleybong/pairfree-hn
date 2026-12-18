@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +13,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.omegadestroyer.pairfree.PairFreeApplication
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.SoundLink
@@ -33,10 +37,23 @@ fun SoundLinkCard(address: String) {
     var link by remember(address) { mutableStateOf(SoundLink.UNKNOWN) }
     /** Null until the button was tapped, then whether Android took the request. */
     var taken by remember(address) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(address) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(address, resumed) {
+        // Only while the screen is in front of the user: a hidden card asks Android nothing.
+        if (!resumed) return@LaunchedEffect
         while (true) {
             link = audio.sound(address)
-            delay(POLL_MS)
+            // While the phone already plays through them the card is hidden, so it can ask rarely;
+            // while it shows, a few seconds keeps the answer fresh after a tap.
+            delay(if (link == SoundLink.ACTIVE) ACTIVE_POLL_MS else POLL_MS)
         }
     }
     if (link != SoundLink.NOT_CONNECTED && link != SoundLink.CONNECTED) return
@@ -63,5 +80,8 @@ fun SoundLinkCard(address: String) {
     }
 }
 
-/** How often the sound link is re-checked while the Device screen is open: the card only shows whether the phone plays through the earbuds, so a few seconds is fresh enough. */
+/** How often the sound link is re-checked while the Device screen is open and in front: the card only shows whether the phone plays through the earbuds, so a few seconds is fresh enough. */
 private const val POLL_MS = 5_000L
+
+/** While the phone plays through the earbuds the card is hidden, so the re-check can be rare. */
+private const val ACTIVE_POLL_MS = 15_000L

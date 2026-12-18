@@ -115,14 +115,21 @@ class AutomationService : Service() {
     }
 
     private suspend fun connectedForSound(address: String): Boolean {
-        repeat(AUDIO_TRIES) {
+        var waited = 0L
+        var step = AUDIO_STEP_MS
+        while (true) {
             when (hub.audio.connected(address)) {
                 true -> return true
                 false -> return false
-                null -> delay(AUDIO_STEP_MS)
+                null -> {
+                    if (waited >= AUDIO_MS) return false
+                    val pause = minOf(step, AUDIO_MS - waited)
+                    delay(pause)
+                    waited += pause
+                    step = minOf(step * 2, AUDIO_MAX_STEP_MS)
+                }
             }
         }
-        return false
     }
 
     override fun onDestroy() {
@@ -138,8 +145,9 @@ class AutomationService : Service() {
         private const val STATE_MS = 5_000L
         private const val APPLY_MS = 120_000L
         private const val LET_GO_MS = 6_500L
-        private const val AUDIO_TRIES = 8
+        private const val AUDIO_MS = 2_000L
         private const val AUDIO_STEP_MS = 250L
+        private const val AUDIO_MAX_STEP_MS = 2_000L
 
         /** Starts the service for [ruleId]; false where Android refuses a background start. */
         fun apply(context: Context, ruleId: Long): Boolean {

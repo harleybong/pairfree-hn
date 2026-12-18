@@ -91,12 +91,18 @@ object PairedDevices {
      * enumeration answers both, so the app can show a known pair connected for sound with its control released
      * without opening or holding any channel to find out.
      */
+    /** The last identified earbuds and the pairing list they came from, so unchanged pairings are not identified again every refresh. */
+    @kotlin.concurrent.Volatile
+    private var cache: Pair<List<String>, List<Paired>>? = null
+
     fun earbudsAndSound(): Pair<List<Paired>, Set<String>> {
         val audio = all().filter { it.audio }
-        val earbuds = audio.mapNotNull { d ->
+        // Connected is left out on purpose: sound is read fresh below, only the identification is cached.
+        val fingerprint = audio.map { listOf(it.address, it.name, it.services.joinToString(",")).joinToString("|") }
+        val earbuds = cache?.takeIf { it.first == fingerprint }?.second ?: audio.mapNotNull { d ->
             val name = d.name.ifBlank { d.address }
             Identify.maker(name, d.services)?.let { Brands[it].paired(d.address, name, d.services) }
-        }.sortedBy { it.name }
+        }.sortedBy { it.name }.also { cache = fingerprint to it }
         val known = earbuds.map { it.address.lowercase() }.toSet()
         val sound = audio.filter { it.connected && it.address.lowercase() in known }.map { it.address }.toSet()
         return earbuds to sound
