@@ -1,7 +1,7 @@
 name: Windows EXE
 
 # A Windows build of the fork: the raw PairFree.exe and the Inno Setup installer (pairfreehn-v<version>-setup.exe), for testing on a real PC.
-# Triggered by a push to main or on demand. On a v* tag push, the installer and exe are also uploaded to the release. No signing: the release key stays outside the repo (desktop/build-windows.ps1 signs release builds).
+# Triggered by a push to main or on demand. On a v* tag push, only the installer is uploaded to the release: this workflow builds an unsigned exe, and uploading it would overwrite the signed PairFree.exe (with its PairFree.exe.sig) that desktop/build-windows.ps1 produces for the release. The unsigned exe stays as a workflow artifact for testing.
 on:
   push:
     branches: [main]
@@ -65,11 +65,11 @@ jobs:
         with:
           name: pairfreehn-windows-installer
           path: desktop/dist/pairfreehn-v*-setup.exe
-      - name: Upload the installer and exe to the release
+      - name: Upload the installer to the release
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
           gh release view "$env:TAG_NAME" --repo harleybong/pairfree-hn
-          gh release upload "$env:TAG_NAME" desktop/dist/pairfreehn-v*-setup.exe desktop/dist/PairFree.exe --clobber --repo harleybong/pairfree-hn
+          gh release upload "$env:TAG_NAME" desktop/dist/pairfreehn-v*-setup.exe --clobber --repo harleybong/pairfree-hn
