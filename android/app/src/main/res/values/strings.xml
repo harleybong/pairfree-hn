@@ -56,6 +56,9 @@
     <string name="desktop_status_sound">Sound connected</string>
     <string name="desktop_theme_light">Light theme</string>
     <string name="desktop_theme_dark">Dark theme</string>
+    <string name="desktop_layout">Layout</string>
+    <string name="desktop_layout_new">New</string>
+    <string name="desktop_layout_classic">Classic</string>
     <string name="desktop_devices">Devices</string>
     <string name="desktop_none">None</string>
     <string name="desktop_close_title">Close button</string>

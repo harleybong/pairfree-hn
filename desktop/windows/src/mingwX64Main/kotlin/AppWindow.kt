@@ -82,6 +82,9 @@ private object State {
     var smallIcon: HICON? = null
     var trayTip = ""
 
+    /** The program file's stamp when this copy started, to notice an install that replaced it while it sat in the tray. */
+    var programStamp: String? = null
+
     /** The frame is drawn here first, then copied over at once; kept between paints, remade when the window changes size. */
     var buffer: HDC? = null
     var bufferBitmap: HBITMAP? = null
@@ -291,11 +294,12 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             return 0
         }
         WM_REDRAW -> { updateTray(); InvalidateRect(window, null, 0); return 0 }
-        // No maximize and no fullscreen, as approved for the PC interface: resizing by the edges,
-        // minimizing and closing to the tray stay. The style below already drops the maximize box;
-        // this also refuses the system command behind double click on the title bar and shortcuts.
+        // Fixed size: no maximize, no fullscreen and no resizing. The style below drops the thick frame
+        // and the maximize box; this also refuses the system commands behind double click on the title
+        // bar, shortcuts and the system menu's size entry. Minimizing and closing to the tray stay.
         WM_SYSCOMMAND.toUInt() -> {
-            if ((w.toInt() and 0xFFF0) == SC_MAXIMIZE) return 0
+            val command = w.toInt() and 0xFFF0
+            if (command == SC_MAXIMIZE || command == SC_SIZE) return 0
             return DefWindowProcW(window, message, w, l)
         }
         WM_SIZE.toUInt() -> {
@@ -364,7 +368,7 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             if (app?.animating == true) InvalidateRect(window, null, 0)
             return 0
         }
-        WM_SHOW_APP -> { showWindow(window); return 0 }
+        WM_SHOW_APP -> { if (!restartIfProgramReplaced(window)) showWindow(window); return 0 }
         WM_QUIT_APP -> { saveBounds(window); DestroyWindow(window); return 0 }
         WM_CLOSE.toUInt() -> { onClose(window); return 0 }
         WM_DESTROY.toUInt() -> {
@@ -375,6 +379,52 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         }
     }
     return DefWindowProcW(window, message, w, l)
+}
+
+/** The program file's write time and size, as one stamp; null when the file cannot be read. */
+private fun programStamp(): String? = memScoped {
+    val exe = SelfUpdate.programPath()
+    val handle = CreateFileW(
+        exe.wcstr.ptr, GENERIC_READ.toUInt(), FILE_SHARE_READ.toUInt() or FILE_SHARE_WRITE.toUInt() or FILE_SHARE_DELETE.toUInt(),
+        null, OPEN_EXISTING.toUInt(), FILE_ATTRIBUTE_NORMAL.toUInt(), null,
+    )
+    if (handle == null || handle == INVALID_HANDLE_VALUE) return@memScoped null
+    try {
+        val written = alloc<FILETIME>()
+        val size = alloc<LARGE_INTEGER>()
+        if (GetFileTime(handle, null, null, written.ptr) == 0) return@memScoped null
+        if (GetFileSizeEx(handle, size.ptr) == 0) return@memScoped null
+        "${written.dwHighDateTime}-${written.dwLowDateTime}-${size.QuadPart}"
+    } finally {
+        CloseHandle(handle)
+    }
+}
+
+/**
+ * True when this copy restarted itself because the program file changed under it: an install over a copy left in the tray used to
+ * keep showing the old interface, because a second start only brings the first window to the front. The new copy waits a moment
+ * (--restarted) so this one has ended and let go of the single-instance mutex before it asks for it.
+ */
+private fun restartIfProgramReplaced(window: HWND?): Boolean {
+    val started = State.programStamp ?: return false
+    val now = programStamp() ?: return false
+    if (now == started) return false
+    val exe = SelfUpdate.programPath()
+    val startedNew = memScoped {
+        val startup = alloc<STARTUPINFOW>()
+        startup.cb = sizeOf<STARTUPINFOW>().convert()
+        val info = alloc<PROCESS_INFORMATION>()
+        val ok = CreateProcessW(exe, "\"$exe\" --restarted".wcstr.ptr, null, null, 0, 0u, null, null, startup.ptr, info.ptr) != 0
+        if (ok) {
+            CloseHandle(info.hProcess)
+            CloseHandle(info.hThread)
+        }
+        ok
+    }
+    if (!startedNew) return false
+    saveBounds(window)
+    DestroyWindow(window)
+    return true
 }
 
 /**
@@ -390,6 +440,7 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
         if (other != null) PostMessageW(other, WM_SHOW_APP, 0u, 0)
         return@memScoped
     }
+    State.programStamp = programStamp()
     // Windows 10 1607's calls, looked up by name: the headers the toolchain ships do not declare them.
     user32<(COpaquePointer?) -> Int>("SetProcessDpiAwarenessContext")?.invoke((-4L).toCPointer<CPointed>())
     val token = alloc<ULONG_PTRVar>()
@@ -411,10 +462,16 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     wc.hIcon = bigIcon
     wc.hIconSm = State.smallIcon
     RegisterClassExW(wc.ptr)
-    // The size is the one the design gives (840 x 720 logical pixels) at this display's scale, or where the user last left the window.
+    // Fixed size, as Harley asked from the screenshot: 840 x 720 logical pixels at this display's scale, always.
+    // Only the place is remembered, never the size. No thick frame means no resizing by the edges and no snap
+    // resize; no maximize box and no fullscreen path. Minimizing and closing to the tray stay.
     val saved = settings.windowBounds
-    val (wx, wy, ww, wh) = saved ?: listOf(CW_USEDEFAULT, CW_USEDEFAULT, (840 * State.scale).toInt(), (720 * State.scale).toInt())
-    val window = CreateWindowExW(0u, name, "PairFree".wcstr.ptr, (WS_OVERLAPPEDWINDOW and WS_MAXIMIZEBOX.inv()).toUInt(), wx, wy, ww, wh, null, null, instance, null)
+    val wx = saved?.getOrNull(0) ?: CW_USEDEFAULT
+    val wy = saved?.getOrNull(1) ?: CW_USEDEFAULT
+    val ww = (840 * State.scale).toInt()
+    val wh = (720 * State.scale).toInt()
+    val style = (WS_OVERLAPPED or WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX).toUInt()
+    val window = CreateWindowExW(0u, name, "PairFree".wcstr.ptr, style, wx, wy, ww, wh, null, null, instance, null)
     State.window = window
     State.settings = settings
     SetTimer(window, 1u, 50u, null)

@@ -605,6 +605,7 @@ class DesktopApp(
         val status: LinkStatus,
         val tab: Tab,
         val section: Section,
+        val classic: Boolean,
         val update: UpdateState,
         val soundConnected: Set<String>,
         val released: String?,
@@ -618,9 +619,13 @@ class DesktopApp(
         val state = connection.state.value
         val status = connection.status.value
         val current = device
-        val key = SidebarKey(theme, s, devices, current, state, status, tab, section, update, soundConnected, releasedQcy?.address)
+        val key = SidebarKey(theme, s, devices, current, state, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address)
         val cached = sidebarCache
         if (cached != null && key == sidebarKey) return cached
+        if (settings.layoutClassic) return classicSidebar(theme, current, state, status).also {
+            sidebarCache = it
+            sidebarKey = key
+        }
         val menu = Section.entries.map { sec ->
             Button(s.text(sec.titleKey), "section_${sec.name}", primary = sec == section) {
                 section = sec; scroll = 0f; profileNotice = null; invalidate()
@@ -633,6 +638,8 @@ class DesktopApp(
                 Spacer(12f),
                 Column(menu, 6f),
                 Spacer(16f),
+                layoutSelector(theme),
+                Spacer(16f),
                 Label(s.text("privacy_line"), theme.small, theme.secondaryText),
             ) + (if (update is UpdateState.Available) listOf<Widget>(Spacer(8f), Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { section = Section.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
             6f,
@@ -640,6 +647,65 @@ class DesktopApp(
             sidebarCache = it
             sidebarKey = key
         }
+    }
+
+    /** Switches the PC layout at once, without restarting, and keeps the choice for the next start. */
+    private fun setLayout(classic: Boolean) {
+        if (settings.layoutClassic == classic) return
+        settings.layoutClassic = classic
+        if (!classic) section = Section.HOME
+        scroll = 0f
+        profileNotice = null
+        sidebarCache = null
+        rowsCache = null
+        invalidate()
+    }
+
+    /** The visible new or classic choice, shown in both layouts so the way back is always on screen. */
+    private fun layoutSelector(theme: Theme): Widget {
+        val s = strings
+        val classic = settings.layoutClassic
+        return Column(
+            listOf(
+                Label(s.text("desktop_layout"), theme.labelFont, theme.label, caps = true),
+                Row(
+                    listOf(
+                        Button(s.text("desktop_layout_new"), "layout_new", primary = !classic) { setLayout(false) },
+                        Button(s.text("desktop_layout_classic"), "layout_classic", primary = classic) { setLayout(true) },
+                    ),
+                    6f,
+                    weights = listOf(1f, 1f),
+                ),
+            ),
+            6f,
+        )
+    }
+
+    /** The sidebar as it was before the new PC interface: the earbuds, then the tabs. */
+    private fun classicSidebar(theme: Theme, current: Paired?, state: EarbudState, status: LinkStatus): Widget {
+        val s = strings
+        val cards = devices.map { d ->
+            val selected = d.address == current?.address
+            val lines = mutableListOf<Widget>(Label(d.name, theme.heading))
+            if (selected) {
+                val released = soundOnly(d, status)
+                lines += Label(
+                    if (released) s.text("desktop_qcy_sound_only") else linkLine(status),
+                    theme.labelFont, if (status is LinkStatus.Connected) theme.label else theme.accent, caps = true,
+                )
+                val shown = if (released) lastReadingState(d) else state
+                batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
+            }
+            Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
+        }
+        val tabs = Tab.entries.map { t ->
+            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = current != null || t == Tab.SETTINGS) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
+        }
+        return Column(
+            listOf(Label("PairFree", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), layoutSelector(theme), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
+                (if (update is UpdateState.Available) listOf<Widget>(Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { tab = Tab.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
+            6f,
+        )
     }
 
     /** The batteries in one line: L, R and C for earbuds, the single battery alone for headphones and speakers. */
@@ -658,6 +724,7 @@ class DesktopApp(
     /** The main area: the section title and subtitle, the light and dark theme button, then the section itself. */
     private fun content(theme: Theme, wide: Boolean): Widget {
         val s = strings
+        if (settings.layoutClassic) return if (tab == Tab.SETTINGS) settingsScreen(theme) else contentBody(theme, wide)
         val night = nightNow()
         val header = Row(
             listOf(
@@ -1053,6 +1120,10 @@ class DesktopApp(
                             segmented("look", looks.map { s.text(it.nameKey) }, looks.indexOfFirst { it.id == settings.look }.takeIf { it >= 0 }, primary = false, perRow = 2) {
                                 settings.look = looks[it].id
                                 invalidate()
+                            },
+                            label(s.text("desktop_layout")),
+                            segmented("layout", listOf(s.text("desktop_layout_new"), s.text("desktop_layout_classic")), if (settings.layoutClassic) 1 else 0, primary = false, perRow = 2) {
+                                setLayout(it == 1)
                             },
                         ),
                         10f,

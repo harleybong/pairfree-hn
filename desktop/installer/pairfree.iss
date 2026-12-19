@@ -35,6 +35,12 @@ WizardStyle=modern
 SetupIconFile=..\app\PairFree.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 MinVersion=10.0
+; The running copy holds this mutex (AppWindow.kt). Without it, installing over a copy left in the tray
+; replaced the file but the old process kept showing the old interface, and the post-install launch only
+; brought that old window to the front. Setup now asks to close PairFree first.
+AppMutex=Local\PairFree-single-instance
+CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

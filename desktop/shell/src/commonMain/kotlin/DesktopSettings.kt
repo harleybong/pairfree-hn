@@ -80,6 +80,11 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         get() = doc["app", "look"] ?: "studio"
         set(value) = change { it.set("app", "look", value) }
 
+    /** The classic PC layout instead of the new one; the new layout is the default. */
+    var layoutClassic: Boolean
+        get() = doc["app", "layout"] == "classic"
+        set(value) = change { it.set("app", "layout", if (value) "classic" else "new") }
+
     /** Light or dark forced by the theme button; null follows the computer. */
     var nightOverride: Boolean?
         get() = doc["app", "night"]?.let { it == "true" }
@@ -126,7 +131,7 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         const val FILE_NAME = "PairFree.toml"
 
         const val DEFAULT_HEADER = "PairFree's settings. You may edit this file while PairFree is closed; PairFree writes it whole, so comments are not kept.\n" +
-            "[app]: language (a tag such as en or pt-BR, or system), look (studio, studio-light, sketchbook, system),\n" +
+            "[app]: language (a tag such as en or pt-BR, or system), look (studio, studio-light, sketchbook, system), layout (new, classic),\n" +
             "close (tray, exit; asked the first time), minimize_to_tray (true: the minimise button goes to the tray, false: to the taskbar), start_minimized, check_for_updates,\n" +
             "qcy_tray_notice_shown (the tray notice about releasing the QCY control has been shown).\n" +
             "[store]: texts PairFree keeps for its equalizer; delete a line to forget it."

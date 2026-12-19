@@ -146,10 +146,10 @@ private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: C
     gtk_window_set_title(window.reinterpret(), "PairFree")
     gtk_window_set_icon_name(window.reinterpret(), "audio-headphones")
     gtk_window_set_default_size(window.reinterpret(), 840, 720)
-    // No maximize and no fullscreen, as approved for the PC interface: resizing by the edges,
-    // minimizing and closing to the tray stay. GTK leaves the buttons to the window manager, so
-    // a maximize or fullscreen that slips through is undone at once.
-    gtk_window_set_resizable(window.reinterpret(), 1)
+    // Fixed size, as Harley asked from the screenshot: 840 x 720, no resizing by the edges, no maximize
+    // and no fullscreen. Minimizing and closing to the tray stay. GTK leaves the buttons to the window
+    // manager, so a maximize or fullscreen that slips through is undone at once.
+    gtk_window_set_resizable(window.reinterpret(), 0)
     connect(window, "notify::maximized", staticCFunction<CPointer<GtkWidget>?, COpaquePointer?, COpaquePointer?, Unit> { win, _, _ ->
         if (win != null && gtk_window_is_maximized(win.reinterpret()) != 0) gtk_window_unmaximize(win.reinterpret())
     })
