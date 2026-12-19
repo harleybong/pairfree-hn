@@ -51,6 +51,14 @@ data class SystemColors(val accent: Int, val night: Boolean)
 
 enum class Tab(val titleKey: String) { HOME("tab_home"), SOUND("tab_sound"), CONTROLS("tab_controls"), DEVICE("tab_device"), SETTINGS("desktop_settings") }
 
+/** The fixed side menu of the PC interface, as approved in the preview: home, profiles, automation, settings. */
+enum class Section(val titleKey: String, val subtitleKey: String) {
+    HOME("tab_home", "desktop_home_subtitle"),
+    PROFILES("profiles_title", "desktop_profiles_subtitle"),
+    AUTOMATION("automation_title", "desktop_automation_subtitle"),
+    SETTINGS("desktop_settings", "desktop_settings_subtitle"),
+}
+
 /** What only the system can do for the app. */
 interface Host {
     fun openBluetoothSettings()
@@ -164,6 +172,7 @@ class DesktopApp(
     private fun act(block: EarbudsConnection.() -> Unit) = onConnection { connection.block() }
 
     private var tab = Tab.HOME
+    private var section = Section.HOME
     private var scroll = 0f
     private var contentHeight = 0f
     private var viewHeight = 0f
@@ -387,15 +396,19 @@ class DesktopApp(
 
     private fun theme(): Theme {
         val sys = system()
+        val night = settings.nightOverride ?: sys.night
         val cached = themeCache
-        if (cached != null && themeLook == settings.look && themeNight == sys.night && themeAccent == sys.accent) return cached
-        return Theme(DesktopLook.byId(settings.look), sys.night, SystemTones(sys.accent)).also {
+        if (cached != null && themeLook == settings.look && themeNight == night && themeAccent == sys.accent) return cached
+        return Theme(DesktopLook.byId(settings.look), night, SystemTones(sys.accent)).also {
             themeCache = it
             themeLook = settings.look
-            themeNight = sys.night
+            themeNight = night
             themeAccent = sys.accent
         }
     }
+
+    /** Whether the window is drawing dark now, forced or from the computer. */
+    private fun nightNow(): Boolean = settings.nightOverride ?: system().night
 
     /**
      * The earbuds Windows has paired, as the system last listed them. The earbuds shown stay while they are in the list; with none shown,
@@ -445,6 +458,7 @@ class DesktopApp(
         device = d
         settings.lastDevice = d.address
         tab = Tab.HOME
+        section = Section.HOME
         scroll = 0f
         act { connect(d) }
         invalidate()
@@ -590,6 +604,7 @@ class DesktopApp(
         val state: EarbudState,
         val status: LinkStatus,
         val tab: Tab,
+        val section: Section,
         val update: UpdateState,
         val soundConnected: Set<String>,
         val released: String?,
@@ -603,29 +618,23 @@ class DesktopApp(
         val state = connection.state.value
         val status = connection.status.value
         val current = device
-        val key = SidebarKey(theme, s, devices, current, state, status, tab, update, soundConnected, releasedQcy?.address)
+        val key = SidebarKey(theme, s, devices, current, state, status, tab, section, update, soundConnected, releasedQcy?.address)
         val cached = sidebarCache
         if (cached != null && key == sidebarKey) return cached
-        val cards = devices.map { d ->
-            val selected = d.address == current?.address
-            val lines = mutableListOf<Widget>(Label(d.name, theme.heading))
-            if (selected) {
-                val released = soundOnly(d, status)
-                lines += Label(
-                    if (released) s.text("desktop_qcy_sound_only") else linkLine(status),
-                    theme.labelFont, if (status is LinkStatus.Connected) theme.label else theme.accent, caps = true,
-                )
-                val shown = if (released) lastReadingState(d) else state
-                batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
-            }
-            Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
-        }
-        val tabs = Tab.entries.map { t ->
-            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = current != null || t == Tab.SETTINGS) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
+        val menu = Section.entries.map { sec ->
+            Button(s.text(sec.titleKey), "section_${sec.name}", primary = sec == section) {
+                section = sec; scroll = 0f; profileNotice = null; invalidate()
+            } as Widget
         }
         return Column(
-            listOf(Label("PairFree", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
-                (if (update is UpdateState.Available) listOf<Widget>(Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { tab = Tab.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
+            listOf(
+                Label("PairFree", theme.title),
+                Label("v$APP_VERSION", theme.labelFont, theme.label, caps = true),
+                Spacer(12f),
+                Column(menu, 6f),
+                Spacer(16f),
+                Label(s.text("privacy_line"), theme.small, theme.secondaryText),
+            ) + (if (update is UpdateState.Available) listOf<Widget>(Spacer(8f), Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { section = Section.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
             6f,
         ).also {
             sidebarCache = it
@@ -646,9 +655,127 @@ class DesktopApp(
             .takeIf { it.isNotEmpty() }?.joinToString("  ")
     }
 
+    /** The main area: the section title and subtitle, the light and dark theme button, then the section itself. */
     private fun content(theme: Theme, wide: Boolean): Widget {
         val s = strings
-        if (tab == Tab.SETTINGS) return settingsScreen(theme)
+        val night = nightNow()
+        val header = Row(
+            listOf(
+                Column(listOf(Label(s.text(section.titleKey), theme.title), Label(s.text(section.subtitleKey), theme.small, theme.secondaryText)), 4f),
+                Button(s.text(if (night) "desktop_theme_light" else "desktop_theme_dark"), "theme_toggle", primary = false) {
+                    settings.nightOverride = !night; sidebarCache = null; rowsCache = null; invalidate()
+                },
+            ),
+            16f,
+            weights = listOf(3f, 1f),
+        )
+        val body = when (section) {
+            Section.HOME -> Column(listOf(statusCards(theme), deviceGrid(theme), detailTabs(theme), contentBody(theme, wide)), 16f)
+            Section.PROFILES -> profilesSection(theme)
+            Section.AUTOMATION -> Panel(Column(listOf(Label(s.text("automation_note"), theme.body), Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText)), 10f))
+            Section.SETTINGS -> settingsScreen(theme)
+        }
+        return Column(listOf(header, body), 16f)
+    }
+
+    /** The four state cards of the preview: device in control, sound connected, game mode, multipoint. */
+    private fun statusCards(theme: Theme): Widget {
+        val s = strings
+        val current = device
+        val status = connection.status.value
+        val state = connection.state.value
+        fun onOff(command: Command): String = when (state.switch(command)) {
+            true -> s.text("on")
+            false -> s.text("off")
+            null -> s.text("desktop_none")
+        }
+        fun card(title: String, value: String) = Panel(Column(listOf(Label(title, theme.labelFont, theme.label, caps = true), Label(value, theme.heading)), 6f), 14f) as Widget
+        val sound = current != null && (isSoundConnected(current) || status is LinkStatus.Connected)
+        return Row(
+            listOf(
+                card(s.text("desktop_status_control"), current?.name ?: s.text("desktop_none")),
+                card(s.text("desktop_status_sound"), s.text(if (sound) "connected" else "disconnected")),
+                card(s.text("game_mode"), onOff(Command.GAME_MODE)),
+                card(s.text("two_devices"), onOff(Command.MULTIPOINT)),
+            ),
+            12f,
+            weights = listOf(1f, 1f, 1f, 1f),
+        )
+    }
+
+    /** The paired devices as a grid of cards: name, state, battery by type. Pressing one opens it below. */
+    private fun deviceGrid(theme: Theme): Widget {
+        val s = strings
+        if (devices.isEmpty()) return Panel(Label(s.text("no_paired"), theme.body))
+        val status = connection.status.value
+        val state = connection.state.value
+        val cards = devices.map { d ->
+            val selected = d.address == device?.address
+            val lines = mutableListOf<Widget>(Label(d.name, theme.heading))
+            lines += Label(
+                when {
+                    selected && soundOnly(d, status) -> s.text("desktop_qcy_sound_only")
+                    selected -> linkLine(status)
+                    isSoundConnected(d) -> s.text("desktop_status_sound")
+                    else -> s.text("disconnected")
+                },
+                theme.labelFont, if (selected && status is LinkStatus.Connected) theme.label else theme.accent, caps = true,
+            )
+            if (selected) {
+                val shown = if (soundOnly(d, status)) lastReadingState(d) else state
+                batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
+            }
+            Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
+        }
+        val rows = cards.chunked(2).map { row ->
+            Row(row + if (row.size == 1) listOf(Spacer(0f)) else emptyList(), 12f, weights = listOf(1f, 1f))
+        }
+        return Column(listOf(Label(s.text("desktop_devices"), theme.labelFont, theme.label, caps = true)) + rows, 10f)
+    }
+
+    /** Sound, controls and device stay one press away inside home, so no setting of the old tabs is lost. */
+    private fun detailTabs(theme: Theme): Widget {
+        val s = strings
+        val tabs = listOf(Tab.HOME, Tab.SOUND, Tab.CONTROLS, Tab.DEVICE).map { t ->
+            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = device != null) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
+        }
+        return Row(tabs, 8f, weights = listOf(1f, 1f, 1f, 1f))
+    }
+
+    /** The profiles section: the same cards and reapply choice as home, for the device in control. */
+    private fun profilesSection(theme: Theme): Widget {
+        val s = strings
+        val current = device ?: return Panel(Label(s.text("no_paired"), theme.body))
+        val state = connection.state.value
+        val status = connection.status.value
+        return Column(
+            listOf(
+                Label(current.name, theme.heading),
+                profilesPanel(
+                    s, theme,
+                    active = connection.profileStore(current.address)?.let { Profiles.activeProfile(state, connection.settings.value, it) },
+                    applying = applyingProfile,
+                    live = status is LinkStatus.Connected,
+                    notice = profileNotice,
+                    onProfile = { profile -> askProfile(current, profile) },
+                    onEdit = { openEditProfiles(current, state, theme) },
+                ),
+                reapplyPanel(
+                    s, theme,
+                    settings = reapplyChoice?.takeIf { it.first == current.address }?.second ?: connection.reapplySettings(current.address),
+                ) { next ->
+                    reapplyChoice = current.address to next
+                    act { setReapply(current.address, next) }
+                    invalidate()
+                },
+                Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText),
+            ),
+            16f,
+        )
+    }
+
+    private fun contentBody(theme: Theme, wide: Boolean): Widget {
+        val s = strings
         val current = device
         if (current == null) {
             if (!scanned) return Label(s.text("connecting"), theme.heading)

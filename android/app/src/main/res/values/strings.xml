@@ -48,6 +48,16 @@
     <!-- Desktop apps only (Windows, macOS): the Android app does not show it. -->
     <string name="try_again">Try again</string>
     <string name="desktop_settings">Settings</string>
+    <string name="desktop_home_subtitle">Your earbuds, sound and control in one place.</string>
+    <string name="desktop_profiles_subtitle">One tap applies several settings at once.</string>
+    <string name="desktop_automation_subtitle">Rules by time or place, on the phone.</string>
+    <string name="desktop_settings_subtitle">Language, look and window behavior.</string>
+    <string name="desktop_status_control">Device in control</string>
+    <string name="desktop_status_sound">Sound connected</string>
+    <string name="desktop_theme_light">Light theme</string>
+    <string name="desktop_theme_dark">Dark theme</string>
+    <string name="desktop_devices">Devices</string>
+    <string name="desktop_none">None</string>
     <string name="desktop_close_title">Close button</string>
     <string name="desktop_close_tray">Minimise to the tray</string>
     <string name="desktop_close_exit">Close the app</string>

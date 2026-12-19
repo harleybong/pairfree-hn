@@ -1,6 +1,7 @@
 package io.github.omegadestroyer.pairfree.ui
 
 import io.github.omegadestroyer.pairfree.brands.modelOf
+import androidx.activity.compose.BackHandler
 
 
 import io.github.omegadestroyer.pairfree.protocol.hearing.HearingTables
@@ -154,6 +155,8 @@ internal fun ConnectedScreen(
     onAutomation: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
+    // Back walks inside the app first: any tab returns home, and only home lets back close.
+    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
     var editProfiles by rememberSaveable { mutableStateOf(false) }
     // A short notice at the foot of the screen, as the profiles preview has it; the count makes the
     // same words shown twice in a row count as a new notice each time.

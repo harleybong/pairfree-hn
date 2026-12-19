@@ -47,6 +47,16 @@
     <!-- Desktop apps only (Windows, macOS): the Android app does not show it. -->
     <string name="try_again">Tentar novamente</string>
     <string name="desktop_settings">Configurações</string>
+    <string name="desktop_home_subtitle">Seus fones, som e controle num lugar só.</string>
+    <string name="desktop_profiles_subtitle">Um toque aplica vários ajustes de uma vez.</string>
+    <string name="desktop_automation_subtitle">Regras por horário ou lugar, no celular.</string>
+    <string name="desktop_settings_subtitle">Idioma, visual e comportamento da janela.</string>
+    <string name="desktop_status_control">Aparelho em controle</string>
+    <string name="desktop_status_sound">Som conectado</string>
+    <string name="desktop_theme_light">Tema claro</string>
+    <string name="desktop_theme_dark">Tema escuro</string>
+    <string name="desktop_devices">Aparelhos</string>
+    <string name="desktop_none">Nenhum</string>
     <string name="desktop_close_title">Botão de fechar</string>
     <string name="desktop_close_tray">Minimizar para a bandeja</string>
     <string name="desktop_close_exit">Fechar o app</string>

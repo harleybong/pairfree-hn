@@ -80,6 +80,11 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         get() = doc["app", "look"] ?: "studio"
         set(value) = change { it.set("app", "look", value) }
 
+    /** Light or dark forced by the theme button; null follows the computer. */
+    var nightOverride: Boolean?
+        get() = doc["app", "night"]?.let { it == "true" }
+        set(value) = change { if (value == null) it.remove("app", "night") else it.setBoolean("app", "night", value) }
+
     var closeAction: CloseAction?
         get() = doc["app", "close"]?.let { v -> CloseAction.entries.firstOrNull { it.name.equals(v, ignoreCase = true) } }
         set(value) = change { if (value == null) it.remove("app", "close") else it.set("app", "close", value.name.lowercase()) }

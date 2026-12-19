@@ -42,6 +42,11 @@ import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_set_child
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_set_default_size
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_set_icon_name
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_set_title
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_set_resizable
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_is_maximized
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_unmaximize
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_is_fullscreen
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_unfullscreen
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_get_display
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_set_visible
 import io.github.omegadestroyer.pairfree.linux.gtk.gdk_display_get_clipboard
@@ -141,6 +146,16 @@ private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: C
     gtk_window_set_title(window.reinterpret(), "PairFree")
     gtk_window_set_icon_name(window.reinterpret(), "audio-headphones")
     gtk_window_set_default_size(window.reinterpret(), 840, 720)
+    // No maximize and no fullscreen, as approved for the PC interface: resizing by the edges,
+    // minimizing and closing to the tray stay. GTK leaves the buttons to the window manager, so
+    // a maximize or fullscreen that slips through is undone at once.
+    gtk_window_set_resizable(window.reinterpret(), 1)
+    connect(window, "notify::maximized", staticCFunction<CPointer<GtkWidget>?, COpaquePointer?, COpaquePointer?, Unit> { win, _, _ ->
+        if (win != null && gtk_window_is_maximized(win.reinterpret()) != 0) gtk_window_unmaximize(win.reinterpret())
+    })
+    connect(window, "notify::fullscreened", staticCFunction<CPointer<GtkWidget>?, COpaquePointer?, COpaquePointer?, Unit> { win, _, _ ->
+        if (win != null && gtk_window_is_fullscreen(win.reinterpret()) != 0) gtk_window_unfullscreen(win.reinterpret())
+    })
 
     val area = gtk_drawing_area_new() ?: return@staticCFunction
     State.area = area

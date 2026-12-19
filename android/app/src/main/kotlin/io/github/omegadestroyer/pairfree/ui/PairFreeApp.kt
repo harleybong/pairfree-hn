@@ -1,6 +1,7 @@
 package io.github.omegadestroyer.pairfree.ui
 
 import io.github.omegadestroyer.pairfree.Hub
+import androidx.activity.compose.BackHandler
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -65,6 +66,8 @@ fun PairFreeApp(vm: AppViewModel = viewModel()) {
     val localSleep = rememberLocalSleepSelection()
     var automationFor by remember { mutableStateOf<String?>(null) }
     var automationOpen by remember { mutableStateOf(false) }
+    // Back closes automation and returns to the screen under it before it can close the app.
+    BackHandler(enabled = automationOpen) { automationOpen = false }
     val pairedForAutomation by vm.paired.collectAsStateWithLifecycle()
     Box(
         Modifier
@@ -218,6 +221,8 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomatio
             // One pair open at a time: every pair's section stacked at once buried the
             // rest of this screen under the first pair's panel (2026-12-16).
             var openAddress by remember { mutableStateOf<String?>(null) }
+            // Back folds the open pair first, then the notification settings, before closing.
+            BackHandler(enabled = settingsOpen) { if (openAddress != null) openAddress = null else settingsOpen = false }
             AppButton(
                 stringResource(R.string.notification_settings),
                 { settingsOpen = !settingsOpen },

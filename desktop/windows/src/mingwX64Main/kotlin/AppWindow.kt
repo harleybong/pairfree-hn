@@ -291,6 +291,13 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             return 0
         }
         WM_REDRAW -> { updateTray(); InvalidateRect(window, null, 0); return 0 }
+        // No maximize and no fullscreen, as approved for the PC interface: resizing by the edges,
+        // minimizing and closing to the tray stay. The style below already drops the maximize box;
+        // this also refuses the system command behind double click on the title bar and shortcuts.
+        WM_SYSCOMMAND.toUInt() -> {
+            if ((w.toInt() and 0xFFF0) == SC_MAXIMIZE) return 0
+            return DefWindowProcW(window, message, w, l)
+        }
         WM_SIZE.toUInt() -> {
             if (w.toInt() == SIZE_MINIMIZED && State.settings?.minimizeToTray == true) { hideToTray(window); return 0 }
             State.width = (l.toInt() and 0xFFFF)
@@ -407,7 +414,7 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     // The size is the one the design gives (840 x 720 logical pixels) at this display's scale, or where the user last left the window.
     val saved = settings.windowBounds
     val (wx, wy, ww, wh) = saved ?: listOf(CW_USEDEFAULT, CW_USEDEFAULT, (840 * State.scale).toInt(), (720 * State.scale).toInt())
-    val window = CreateWindowExW(0u, name, "PairFree".wcstr.ptr, WS_OVERLAPPEDWINDOW.toUInt(), wx, wy, ww, wh, null, null, instance, null)
+    val window = CreateWindowExW(0u, name, "PairFree".wcstr.ptr, (WS_OVERLAPPEDWINDOW and WS_MAXIMIZEBOX.inv()).toUInt(), wx, wy, ww, wh, null, null, instance, null)
     State.window = window
     State.settings = settings
     SetTimer(window, 1u, 50u, null)
