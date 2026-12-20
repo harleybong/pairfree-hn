@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The desktop apps' own wording (docs/DESKTOP.md): only entries whose text differs on a computer, under the same name as in
+      android/app/src/main/res/values/strings.xml, which the desktop apps use for every other entry. A language's file is
+      desktop/strings/<language tag>.xml. For a language, its own desktop wording comes first, then its main file, then English's
+      desktop wording and then English.
+    -->
+    <!-- On a computer the look that takes the phone's colours takes the system's: its accent colour and its dark or light mode. -->
+    <string name="look_material_you">Sistema</string>
+    <string name="app_language_system">Igual que el ordenador</string>
+    <string name="no_paired">No hay auriculares compatibles vinculados. Vincúlalos primero en los ajustes de Bluetooth del ordenador.</string>
+    <string name="privacy_line">Sin cuenta. Sin internet. Nada sale de este ordenador.</string>
+    <string name="ldac_phone_note">El ordenador elige el códec, y muchos no tienen LDAC propio; este ajuste solo cambia lo que ofrecen los auriculares.</string>
+    <string name="eq_unknown_hint">Estos auriculares no pueden informar su EQ, y este ordenador aún no ha ajustado ninguno en ellos. Elige un perfil o mueve una banda para ajustarlo.</string>
+    <string name="eq_delete_body">El perfil se elimina de este ordenador. Los auriculares conservan el sonido que tienen ahora.</string>
+    <string name="eq_note">0 dB en cada banda es la afinación propia de los auriculares. Los auriculares no pueden informar su EQ, así que cada vez que PairFree se conecta vuelve a poner el último que ajustó este ordenador, como hace la app oficial.</string>
+    <string name="setting_call_path_note">Las llamadas suenan por los auriculares mientras los llevas puestos, y por el ordenador cuando no.</string>
+    <string name="le_audio_note">Usa Bluetooth LE Audio donde el ordenador lo admite. Los auriculares se reinician para cambiar y se reconectan solos.</string>
+    <string name="setting_jbl_touch_assistant">Asistente de voz: mantén pulsado para hablar con el asistente de voz del dispositivo al que están conectados</string>
+    <string name="setting_codec_note">El ordenador elige el códec cuando los auriculares se conectan. Reconéctalos para que un cambio surta efecto.</string>
+    <string name="setting_sleep_listening_mode_note">Bluetooth reproduce desde tu ordenador. Local reproduce los sonidos guardados en los auriculares, que dura más con una carga.</string>
+    <string name="factory_reset_body">Todos los ajustes de los auriculares vuelven a como salieron de fábrica. También pueden olvidar este ordenador; en ese caso, vincúlalos de nuevo en los ajustes de Bluetooth del ordenador.</string>
+    <string name="setting_sony_connection_priority_note">La calidad de sonido permite que los auriculares ofrezcan LDAC; una conexión estable se corta menos en lugares con mucha gente.</string>
+    <string name="setting_bose_le_audio_note">Usa LE Audio, el Bluetooth de audio más nuevo, donde tu ordenador lo admite. Los auriculares se reconectan cuando lo cambias, así que la conexión se corta un momento.</string>
+    <string name="setting_ef_codec_in_use_note">El códec de audio Bluetooth que los auriculares informan que están usando ahora. El ordenador lo elige; PairFree solo lo muestra.</string>
+    <string name="setting_connection_mode_note">El modo de juego reduce el retardo del sonido; LDAC aumenta su calidad donde el ordenador lo admite. El ordenador sigue eligiendo el códec cuando los auriculares se conectan.</string>
+    <string name="setting_ca_codec_note">Los cambios de idioma y códec necesitan ambos auriculares. Una preferencia de códec cambia lo que ofrecen los auriculares; el ordenador elige el códec activo. Cambiarlo puede reconectar los auriculares.</string>
+    <string name="setting_sh_fit_note">Ponte ambos auriculares y empieza. PairFree reproduce un tono grave constante desde el ordenador mientras los auriculares miden durante unos 25 segundos; mantén el volumen en un nivel medio cómodo y quédate en silencio.</string>
+    <string name="battery_tap_history">Haz clic para ver el historial.</string>
+    <string name="battery_alert_notification_body">Es hora de cargar el estuche. Haz clic para ver la batería.</string>
+    <string name="desktop_qcy_sound_only">Conectado para sonido, control liberado</string>
+    <string name="desktop_qcy_sound_only_body">Estos auriculares están conectados a este ordenador para sonido, pero PairFree no está reteniendo su canal de control, así que el teléfono puede usarlo. La batería de abajo es la última lectura que recibió este ordenador. Conecta el control para cambiar sus ajustes aquí.</string>
+</resources>

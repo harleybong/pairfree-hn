@@ -4,7 +4,7 @@
 
 ## What this fork adds
 
-- **Brazilian Portuguese.** The whole app in pt-BR, on Android and on Windows.
+- **Brazilian Portuguese and Spanish.** The whole app in pt-BR and in Spanish, on Android and on Windows, following the system language with a manual choice in the settings.
 - **Soundcore P31i game mode, with multipoint and LDAC at the same time.** The official Soundcore app turns multipoint and LDAC off when game mode is on; here all three stay on together. Tried on real earbuds.
 - **QCY MeloBuds A30 game mode.** The A30's game mode (item 4A) is wired up and tried on real earbuds: it stays on together with two devices while LDAC is off, and the earbuds restart when it opens or closes.
 - **Edifier, the Edifier Connect catalogue.** 269 products are catalogued: 266 Bluetooth models with a unique search UUID (237 also resolve by a guessed Bluetooth name) and 3 USB-C products catalogued only, with battery, noise control, EQ presets, game mode and scene, LDAC and LHDC, multipoint, renaming and button modes where each model offers them. The Windows program was tried with a real W820NB Plus; the other 265 Bluetooth models await a hardware test. The fork also remembers the name and button modes you set and re-applies them when the headphones connect: the official app lets them fall back to the defaults when the headphones are switched off.
