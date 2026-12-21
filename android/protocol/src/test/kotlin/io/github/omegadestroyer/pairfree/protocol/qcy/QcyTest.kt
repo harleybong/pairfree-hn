@@ -208,7 +208,8 @@ class QcyTest {
         val group = s.groups.firstOrNull { it.key == "ai_matrix" }
         assertNotNull(group)
         assertEquals(
-            listOf("qcy_ai_anc") + (1..3).flatMap { activity -> (0..2).map { noise -> "qcy_ai_${activity}_$noise" } },
+            listOf("qcy_ai_anc", "qcy_ai_activity_now", "qcy_ai_noise_now", "qcy_ai_scene_now", "qcy_ai_controlled") +
+                (1..3).flatMap { activity -> (0..2).map { noise -> "qcy_ai_${activity}_$noise" } },
             group!!.settings.map { it.key },
         )
     }
@@ -290,7 +291,7 @@ class QcyTest {
         // while AI controls noise cancelling.
         val s = QcySession(QcyModels.of(32893))
         s.receive(settings("ff051703010102"))
-        s.receive(settings("ff0854060201010101"))
+        s.receive(settings("ff085406020101010101"))
         val scene = setting(s, "anc_scene") as Setting.Choice
         assertEquals("indoor", scene.value)
         assertEquals(listOf("adaptive", "indoor", "commuting", "outdoor", "anti_wind"), scene.options)
