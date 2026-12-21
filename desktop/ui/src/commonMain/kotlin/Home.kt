@@ -40,17 +40,16 @@ internal class HomeScreen(
     fun build(wide: Boolean, extra: List<Widget> = emptyList(), top: List<Widget> = emptyList()): Widget {
         val header = header()
         val battery = battery()
-        val noise = if (state.supports(Command.ANC_MODE) && model?.code != "A3954") noiseControl() else null
-        val switches = quickSwitches()
+        // Noise, settings, EQ and quick switches live in their own detail tabs, never duplicated here.
         val left = listOfNotNull(battery)
-        val right = listOfNotNull(noise, switches) + extra
+        val right = extra
         val body: Widget = if (wide && left.isNotEmpty() && right.isNotEmpty()) {
             Row(listOf(Column(left, 16f), Column(right, 16f)), gap = 16f, weights = listOf(1f, 1f))
         } else {
             Column(left + right, 16f)
         }
-        // The use profiles and the reapply choice sit across the content, above the main controls.
-        return Column(listOf(header) + top + listOf(body) + listOfNotNull(if (battery == null && noise == null) Label(s.text("reading"), color = theme.secondaryText) else null), 16f)
+        // Profiles and automation live in their own sections, never duplicated on home.
+        return Column(listOf(header) + top + listOf(body) + listOfNotNull(if (battery == null && right.isEmpty()) Label(s.text("reading"), color = theme.secondaryText) else null), 16f)
     }
 
     private fun header(): Widget {

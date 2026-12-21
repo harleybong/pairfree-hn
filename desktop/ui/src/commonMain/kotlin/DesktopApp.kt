@@ -827,7 +827,7 @@ class DesktopApp(
         return Row(tabs, 8f, weights = listOf(1f, 1f, 1f, 1f))
     }
 
-    /** The profiles section: the same cards and reapply choice as home, for the device in control. */
+    /** The profiles section: the cards and reapply choice, only here, for the device in control. */
     private fun profilesSection(theme: Theme): Widget {
         val s = strings
         val current = device ?: return Panel(Label(s.text("no_paired"), theme.body))
@@ -918,29 +918,7 @@ class DesktopApp(
                 currentMonth = connection.localTime()?.let { BatteryMonths.key(it.year, it.month) } ?: 0,
             ).build(
                 wide,
-                rows(SettingTab.HOME, theme),
-                top = listOf(
-                    profilesPanel(
-                        s, theme,
-                        active = connection.profileStore(current.address)?.let {
-                            Profiles.activeProfile(state, connection.settings.value, it)
-                        },
-                        applying = applyingProfile,
-                        live = status is LinkStatus.Connected,
-                        notice = profileNotice,
-                        onProfile = { profile -> askProfile(current, profile) },
-                        onEdit = { openEditProfiles(current, state, theme) },
-                    ),
-                    reapplyPanel(
-                        s, theme,
-                        settings = reapplyChoice?.takeIf { it.first == current.address }?.second
-                            ?: connection.reapplySettings(current.address),
-                    ) { next ->
-                        reapplyChoice = current.address to next
-                        act { setReapply(current.address, next) }
-                        invalidate()
-                    },
-                ),
+                emptyList(),
             )
             Tab.SOUND -> Column(listOf(SoundScreen(equalizer.state.value, eqActions, eqBand, eqMessage, s, theme, soundCallbacks, hearingOpener(current), eqAboutQ).build()) + rows(SettingTab.SOUND, theme), 16f)
             Tab.CONTROLS -> ControlsTab(

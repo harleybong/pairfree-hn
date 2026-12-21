@@ -66,7 +66,6 @@ import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
-import io.github.omegadestroyer.pairfree.bluetooth.SoundOnly
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
@@ -129,7 +128,6 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
     val pendingProfile by vm.pendingProfile.collectAsStateWithLifecycle()
     val openBatteryFor by vm.openBatteryFor.collectAsStateWithLifecycle()
     val pairedDevices by vm.paired.collectAsStateWithLifecycle()
-    val soundOnly by vm.soundOnly.collectAsStateWithLifecycle()
     LaunchedEffect(device.address) { vm.refreshSoundOnly() }
     StatusPrompts(prompt, device.address, vm::statusPromptDone)
     ConnectedScreen(
@@ -139,10 +137,7 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
         pendingProfile = pendingProfile?.takeIf { it.address == device.address }?.profile,
         onPendingProfileDone = vm::clearPendingProfile,
         openBattery = openBatteryFor == device.address,
-        onAutomation = onAutomation,
         pairedDevices = pairedDevices,
-        soundOnly = soundOnly,
-        onConnectDevice = vm::connect,
         requestedTab = requestedTab,
         onRequestedTabDone = onRequestedTabDone,
         onOpenBatteryDone = vm::clearOpenBattery,
@@ -180,12 +175,8 @@ internal fun ConnectedScreen(
     /** A low case alert asked for this device's battery screen. */
     openBattery: Boolean = false,
     onOpenBatteryDone: () -> Unit = {},
-    /** Opens automation for this device (the approved preview, section 5). */
-    onAutomation: () -> Unit = {},
     /** Every paired pair, for the automation tab; empty in previews. */
     pairedDevices: List<Paired> = emptyList(),
-    soundOnly: Map<String, SoundOnly> = emptyMap(),
-    onConnectDevice: (Paired) -> Unit = {},
     /** A tab a shortcut asked for, applied once. */
     requestedTab: Tab? = null,
     onRequestedTabDone: () -> Unit = {},
@@ -398,12 +389,9 @@ internal fun ConnectedScreen(
                         }
                     }
                     tab == Tab.EARBUDS -> HomeScreen(
-                        device, state, model, actions, live, eq, settings,
-                        connection = connection, profileGroups = profileGroups,
-                        applyingProfile = applyingProfile, onApplyingChange = { applyingProfile = it },
-                        onEditProfiles = { editProfiles = true }, onNotice = showNotice,
-                        onOpenBattery = { batteryScreen = true }, onAutomation = { tab = Tab.AUTOMATION },
-                        pairedDevices = pairedDevices, soundOnly = soundOnly, onConnectDevice = onConnectDevice,
+                        device, state, model, actions, live, eq,
+                        connection = connection,
+                        onOpenBattery = { batteryScreen = true },
                         onOpenControls = { sub = EarbudsSub.CONTROLS },
                         onOpenAnc = { sub = EarbudsSub.ANC },
                     ) { sub = EarbudsSub.SOUND }
@@ -567,20 +555,10 @@ private fun HomeScreen(
     actions: EarbudsActions,
     live: Boolean,
     eq: EqState?,
-    settings: List<SettingGroup>,
     connection: EarbudsConnection? = null,
-    profileGroups: List<SettingGroup> = emptyList(),
-    applyingProfile: UseProfile? = null,
-    onApplyingChange: (UseProfile?) -> Unit = {},
-    onEditProfiles: () -> Unit = {},
-    onNotice: (String) -> Unit = {},
     onOpenBattery: () -> Unit = {},
-    onAutomation: () -> Unit = {},
     onOpenControls: () -> Unit = {},
     onOpenAnc: () -> Unit = {},
-    pairedDevices: List<Paired> = emptyList(),
-    soundOnly: Map<String, SoundOnly> = emptyMap(),
-    onConnectDevice: (Paired) -> Unit = {},
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
@@ -617,7 +595,8 @@ private fun HomeScreen(
         }
     val reportOnly = model?.reportOnly == true || Brands[device.brand].reportOnlyWhenUnknown && model == null
     // Direction F, block by block: hero with the earbuds and their batteries, the four actions,
-    // the segmented profile, then the detailed controls. Two columns on a tablet, one on the phone.
+    // then the detailed controls. Profiles, automation and other devices live in their own tabs
+    // or in the device picker, never duplicated on the connected home. Two columns on a tablet.
     BlocksContent(
         listOf(
             { SoninHeader() },
@@ -680,23 +659,6 @@ private fun HomeScreen(
                     }
                     ActionTiles(state, model, actions, eq, onOpenSound, onOpenAnc)
                     AppButton(stringResource(R.string.tab_controls), onOpenControls, Modifier.fillMaxWidth())
-                }
-            },
-            {
-                if (connection != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ProfilesSection(device, state, profileGroups, connection, live, applyingProfile, onApplyingChange, onEditProfiles, onNotice, compact = true)
-                        OtherDevices(device, pairedDevices, soundOnly, onConnectDevice)
-                        AppButton(stringResource(R.string.automation_for_device), onAutomation, Modifier.fillMaxWidth())
-                    }
-                }
-            },
-            {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (state.supports(Command.ANC_MODE) && model?.code != "A3954") NoiseControl(state, actions)
-                    SettingGroups(settings, SettingTab.HOME, actions::changeSetting)
-                    eq?.let { SoundCard(it, onOpenSound) }
-                    QuickSwitches(state, model, actions)
                 }
             },
         ),
@@ -883,39 +845,6 @@ private fun EarbudsHeroDrawing(modifier: Modifier = Modifier) {
         bud(size.width * 0.64f, 1f)
         drawRoundRect(c.outline, Offset(size.width * 0.43f, size.height * 0.68f), Size(size.width * 0.14f, size.height * 0.16f), androidx.compose.ui.geometry.CornerRadius(18f, 18f), style = stroke)
         drawCircle(c.accent, 3.dp.toPx(), Offset(size.width * 0.50f, size.height * 0.76f))
-    }
-}
-
-/** The other paired devices below the profile segment, as in the approved preview. */
-@Composable
-private fun OtherDevices(current: Paired, paired: List<Paired>, soundOnly: Map<String, SoundOnly>, onConnect: (Paired) -> Unit) {
-    val others = paired.filter { it.address != current.address }
-    if (others.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (other in others) {
-            val released = soundOnly[other.address]
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(other.shownName, style = Look.type.heading)
-                        Text(
-                            stringResource(if (released != null) R.string.qcy_sound_only else R.string.disconnected),
-                            style = Look.type.small,
-                            color = Look.colors.secondaryText,
-                        )
-                        released?.battery?.let { battery ->
-                            val parts = listOfNotNull(
-                                battery.left?.let { stringResource(R.string.status_battery_left, "$it%") },
-                                battery.case?.let { stringResource(R.string.status_battery_case, "$it%") },
-                                battery.right?.let { stringResource(R.string.status_battery_right, "$it%") },
-                            )
-                            if (parts.isNotEmpty()) Text(parts.joinToString("  "), style = Look.type.small, color = Look.colors.secondaryText)
-                        }
-                    }
-                    AppButton(stringResource(if (released != null) R.string.qcy_resume_control else R.string.connect), { onConnect(other) })
-                }
-            }
-        }
     }
 }
 
