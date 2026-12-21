@@ -13,7 +13,10 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -39,6 +42,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -78,16 +83,20 @@ import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.status.StatusUi
 import io.github.omegadestroyer.pairfree.ui.theme.Look
 
+/** The Sonin tabs (direction F): earbuds, profiles, automation, settings. Sound and controls live inside Earbuds. */
 internal enum class Tab(@StringRes val title: Int) {
-    HOME(R.string.tab_home),
-    SOUND(R.string.tab_sound),
-    CONTROLS(R.string.tab_controls),
-    DEVICE(R.string.tab_device),
+    EARBUDS(R.string.tab_earbuds),
+    PROFILES(R.string.tab_profiles),
+    AUTOMATION(R.string.tab_automation),
+    SETTINGS(R.string.tab_settings),
 }
+
+/** A screen inside the Earbuds tab, reached from its action tiles; back returns to the tab first. */
+internal enum class EarbudsSub { SOUND, CONTROLS }
 
 /** The tabs for connected earbuds. [live] is false while the channel is being reopened; the last state stays. */
 @Composable
-internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, localSleep: LocalSleepSelection, onAutomation: () -> Unit = {}) {
+internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, localSleep: LocalSleepSelection, onAutomation: () -> Unit = {}, requestedTab: Tab? = null, onRequestedTabDone: () -> Unit = {}) {
     val state by vm.connection.state.collectAsStateWithLifecycle()
     val model = remember(device, state.firmware?.code, state.firmware?.text, state.supports(Command.BATTERY_RIGHT)) { modelOf(device, state) }
     LaunchedEffect(device.address, model) { vm.openEqualizer(device, model) }
@@ -108,6 +117,7 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
     val prompt by vm.statusPrompt.collectAsStateWithLifecycle()
     val pendingProfile by vm.pendingProfile.collectAsStateWithLifecycle()
     val openBatteryFor by vm.openBatteryFor.collectAsStateWithLifecycle()
+    val pairedDevices by vm.paired.collectAsStateWithLifecycle()
     StatusPrompts(prompt, device.address, vm::statusPromptDone)
     ConnectedScreen(
         device, state, vm, eq, vm.equalizer, live = live, touch = soundcore?.let(SoundcoreTouch::of), settings = settings,
@@ -117,6 +127,9 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
         onPendingProfileDone = vm::clearPendingProfile,
         openBattery = openBatteryFor == device.address,
         onAutomation = onAutomation,
+        pairedDevices = pairedDevices,
+        requestedTab = requestedTab,
+        onRequestedTabDone = onRequestedTabDone,
         onOpenBatteryDone = vm::clearOpenBattery,
     )
 }
@@ -133,7 +146,8 @@ internal fun ConnectedScreen(
     actions: EarbudsActions,
     eq: EqState?,
     eqActions: EqActions,
-    startTab: Tab = Tab.HOME,
+    startTab: Tab = Tab.EARBUDS,
+    startSub: EarbudsSub? = null,
     live: Boolean = true,
     touch: SoundcoreTouch? = null,
     settings: List<SettingGroup> = emptyList(),
@@ -153,10 +167,25 @@ internal fun ConnectedScreen(
     onOpenBatteryDone: () -> Unit = {},
     /** Opens automation for this device (the approved preview, section 5). */
     onAutomation: () -> Unit = {},
+    /** Every paired pair, for the automation tab; empty in previews. */
+    pairedDevices: List<Paired> = emptyList(),
+    /** A tab a shortcut asked for, applied once. */
+    requestedTab: Tab? = null,
+    onRequestedTabDone: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
-    // Back walks inside the app first: any tab returns home, and only home lets back close.
-    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+    var sub by rememberSaveable { mutableStateOf(startSub) }
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            tab = requestedTab
+            sub = null
+            onRequestedTabDone()
+        }
+    }
+    // Back walks inside the app first: a sub-screen returns to Earbuds, any tab returns to
+    // Earbuds, and only Earbuds itself lets back close the app.
+    BackHandler(enabled = sub != null) { sub = null }
+    BackHandler(enabled = sub == null && tab != Tab.EARBUDS) { tab = Tab.EARBUDS }
     var editProfiles by rememberSaveable { mutableStateOf(false) }
     // A short notice at the foot of the screen, as the profiles preview has it; the count makes the
     // same words shown twice in a row count as a new notice each time.
@@ -325,39 +354,67 @@ internal fun ConnectedScreen(
         HearingTestScreen(eq, hearing, (eq.target as? BandEqTarget)?.source is SoundpeatsBandEq, stringResource(R.string.hearing_test_result), eqActions::applyCurve, onClose = { hearingTest = false })
         return
     }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            when (tab) {
-                Tab.HOME -> HomeScreen(
-                    device, state, model, actions, live, eq, settings,
-                    connection = connection, profileGroups = profileGroups,
-                    applyingProfile = applyingProfile, onApplyingChange = { applyingProfile = it },
-                    onEditProfiles = { editProfiles = true }, onNotice = showNotice,
-                    onOpenBattery = { batteryScreen = true }, onAutomation = onAutomation,
-                ) { tab = Tab.SOUND }
-                // With no equalizer to offer yet, a recording from the official app adds it.
-                Tab.SOUND -> SoundScreen(
-                    eq, eqActions, if (Brands[device.brand].offersRecording) actions::openCapture else null, settings, actions::changeSetting,
-                    unavailableNote = Brands[device.brand].eqNote(device).text,
-                    onHearingTest = if (samsungHearing || qcyHearing != null || jblPersonifi != null || soundcoreHearing != null || soundcoreHearId5 != null || oneplusTest != null || hearing != null) ({ hearingTest = true }) else null,
-                    onFinder = if (eq != null && eq.target.hasCustom) ({ finder = true }) else null,
-                )
-                Tab.CONTROLS -> ControlsScreen(device, state, actions, touch, settings)
-                Tab.DEVICE -> DeviceScreen(device, state, model, actions, settings, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
-            }
-            notice?.let { (_, text) ->
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(16.dp)
-                        .surface(Look.shape.control, Look.colors.raised, Look.colors.outline)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text(text, style = Look.type.small)
+    // Direction F: a floating bar on the phone; from 600 dp a side rail and the same screens in
+    // two columns where they have blocks to split, in portrait, landscape and split window alike,
+    // because the width decides, not the device.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val tablet = maxWidth >= 600.dp
+        val content: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    sub == EarbudsSub.SOUND -> SubScreen(stringResource(R.string.tab_sound), { sub = null }) {
+                        // With no equalizer to offer yet, a recording from the official app adds it.
+                        SoundScreen(
+                            eq, eqActions, if (Brands[device.brand].offersRecording) actions::openCapture else null, settings, actions::changeSetting,
+                            unavailableNote = Brands[device.brand].eqNote(device).text,
+                            onHearingTest = if (samsungHearing || qcyHearing != null || jblPersonifi != null || soundcoreHearing != null || soundcoreHearId5 != null || oneplusTest != null || hearing != null) ({ hearingTest = true }) else null,
+                            onFinder = if (eq != null && eq.target.hasCustom) ({ finder = true }) else null,
+                        )
+                    }
+                    sub == EarbudsSub.CONTROLS -> SubScreen(stringResource(R.string.tab_controls), { sub = null }) {
+                        ControlsScreen(device, state, actions, touch, settings)
+                    }
+                    tab == Tab.EARBUDS -> HomeScreen(
+                        device, state, model, actions, live, eq, settings,
+                        connection = connection, profileGroups = profileGroups,
+                        applyingProfile = applyingProfile, onApplyingChange = { applyingProfile = it },
+                        onEditProfiles = { editProfiles = true }, onNotice = showNotice,
+                        onOpenBattery = { batteryScreen = true }, onAutomation = { tab = Tab.AUTOMATION },
+                        onOpenControls = { sub = EarbudsSub.CONTROLS },
+                    ) { sub = EarbudsSub.SOUND }
+                    tab == Tab.PROFILES -> ProfilesTab(
+                        device, state, profileGroups, connection, live, applyingProfile,
+                        { applyingProfile = it }, { editProfiles = true }, showNotice,
+                    )
+                    tab == Tab.AUTOMATION -> AutomationScreen(
+                        pairedDevices.ifEmpty { listOf(device) }, device.address,
+                    ) { tab = Tab.EARBUDS }
+                    else -> DeviceScreen(device, state, model, actions, settings, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
+                }
+                notice?.let { (_, text) ->
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 16.dp, end = 16.dp, bottom = if (tablet) 16.dp else 104.dp)
+                            .surface(Look.shape.control, Look.colors.raised, Look.colors.outline)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(text, style = Look.type.small)
+                    }
                 }
             }
         }
-        TabBar(tab) { tab = it }
+        if (tablet) {
+            Row(Modifier.fillMaxSize()) {
+                TabRail(tab) { tab = it; sub = null }
+                Box(Modifier.weight(1f)) { content() }
+            }
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) { content() }
+                FloatingTabBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it; sub = null }
+            }
+        }
     }
 }
 
@@ -385,18 +442,96 @@ private const val FIRST_READ_WAIT_MS = 3_000L
 
 /** The model's table entry, as its brand finds it from the name and what the earbuds have answered so far. */
 
-/** A tab's content: scrolls if it must, 16 px gutters, 16 px between blocks. */
+/** A tab's content: scrolls if it must, 16 px gutters, 16 px between blocks. On a wide window it keeps a readable measure. */
 @Composable
 internal fun TabContent(content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        content()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val side = if (maxWidth >= 600.dp) ((maxWidth - 760.dp) / 2).coerceAtLeast(16.dp) else 16.dp
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = side, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            content()
+        }
     }
+}
+
+/** Blocks in one column on the phone and two columns from 600 dp, the same blocks in the same order. */
+@Composable
+internal fun BlocksContent(blocks: List<@Composable () -> Unit>) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= 600.dp) {
+            val split = (blocks.size + 1) / 2
+            Row(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    blocks.take(split).forEach { it() }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    blocks.drop(split).forEach { it() }
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                blocks.forEach { it() }
+            }
+        }
+    }
+}
+
+/** A screen inside the Earbuds tab, with its way back named at the top. */
+@Composable
+private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AppButton("‹ " + stringResource(R.string.tab_earbuds), onBack)
+            Text(title, style = Look.type.heading)
+        }
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+/** The Profiles tab: the three profiles, editing them and what happens on reconnect. */
+@Composable
+private fun ProfilesTab(
+    device: Paired,
+    state: EarbudState,
+    profileGroups: List<SettingGroup>,
+    connection: EarbudsConnection?,
+    live: Boolean,
+    applyingProfile: UseProfile?,
+    onApplyingChange: (UseProfile?) -> Unit,
+    onEditProfiles: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    if (connection == null) {
+        TabContent { Text(stringResource(R.string.profiles_title), style = Look.type.title) }
+        return
+    }
+    BlocksContent(
+        listOf(
+            { Text(stringResource(R.string.tab_profiles), style = Look.type.title) },
+            {
+                ProfilesSection(
+                    device, state, profileGroups, connection, live, applyingProfile,
+                    onApplyingChange, onEditProfiles, onNotice,
+                )
+            },
+            { ReapplySection(device, connection) },
+        ),
+    )
 }
 
 @Composable
@@ -416,101 +551,184 @@ private fun HomeScreen(
     onNotice: (String) -> Unit = {},
     onOpenBattery: () -> Unit = {},
     onAutomation: () -> Unit = {},
+    onOpenControls: () -> Unit = {},
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
     val art = remember(state.firmware?.code, device.name, form) { deviceArt(state.firmware?.code, device.name, form) }
-    TabContent {
-        // Model name and connection state, and a button to switch earbuds.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(device.shownName, style = Look.type.title)
-                val firmware = state.firmware?.let { stringResource(R.string.firmware, it.version) }
-                val link = stringResource(if (live) R.string.connected else R.string.reconnecting)
-                Label(listOfNotNull(link, firmware).joinToString("  ·  "), color = if (live) Look.colors.label else Look.colors.accent)
+    // Battery by part: earbuds show left, case and right; headphones and speakers show their one
+    // battery and no case or sides (BatteryParts).
+    val wholeProduct = AppleModels.b2p(device.name) != null
+    val reported = buildSet {
+        if (state.supports(Command.BATTERY_LEFT)) add(BatteryPart.LEFT)
+        if (state.supports(Command.BATTERY_RIGHT)) add(BatteryPart.RIGHT)
+        if (state.supports(Command.BATTERY_CASE)) add(BatteryPart.CASE)
+    }
+    val parts = if (wholeProduct) {
+        listOf(BatteryPart.LEFT).filter { it in reported }
+    } else {
+        BatteryParts.shown(model?.form, reported).filter { it in reported }
+    }
+    val batteries = listOf(BatteryPart.LEFT, BatteryPart.CASE, BatteryPart.RIGHT)
+        .filter { it in parts }
+        .map { part ->
+            when (part) {
+                BatteryPart.LEFT -> Battery(
+                    when {
+                        wholeProduct -> R.string.earbuds_battery
+                        form == Form.SPEAKER -> R.string.speaker
+                        form == Form.HEADPHONES -> R.string.headphones
+                        else -> R.string.left
+                    },
+                    state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = part,
+                )
+                BatteryPart.CASE -> Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false, part = part)
+                BatteryPart.RIGHT -> Battery(R.string.right, state.battery(Command.BATTERY_RIGHT), art.bud, mirrored = true, part = part)
             }
-            AppButton(stringResource(R.string.switch_earbuds), actions::switchEarbuds)
         }
-
-        // The phone is not playing through these earbuds: offer to make it (issue #48).
-        if (live) SoundLinkCard(device.address)
-
-        // Soundcore earbuds PairFree knows by name and number only: ask for a report rather than show a guess.
-        if (model?.reportOnly == true || Brands[device.brand].reportOnlyWhenUnknown && model == null) {
-            Panel {
-                Text(stringResource(R.string.report_only_title), style = Look.type.heading)
-                Text(stringResource(R.string.report_only_note), style = Look.type.small, color = Look.colors.secondaryText)
-            }
-        }
-
-        // Battery by part: drawing, then a percentage and a bar, or one bar per step for
-        // devices that report steps. Earbuds show left, case and right; headphones and
-        // speakers show their one battery and no case or sides (BatteryParts).
-        val wholeProduct = AppleModels.b2p(device.name) != null
-        val reported = buildSet {
-            if (state.supports(Command.BATTERY_LEFT)) add(BatteryPart.LEFT)
-            if (state.supports(Command.BATTERY_RIGHT)) add(BatteryPart.RIGHT)
-            if (state.supports(Command.BATTERY_CASE)) add(BatteryPart.CASE)
-        }
-        val parts = if (wholeProduct) {
-            // Apple's Beats report one level for the whole product (docs/apple/B2P.md): not a left bud.
-            listOf(BatteryPart.LEFT).filter { it in reported }
-        } else {
-            BatteryParts.shown(model?.form, reported).filter { it in reported }
-        }
-        val batteries = listOf(BatteryPart.LEFT, BatteryPart.CASE, BatteryPart.RIGHT)
-            .filter { it in parts }
-            .map { part ->
-                when (part) {
-                    BatteryPart.LEFT -> Battery(
-                        when {
-                            wholeProduct -> R.string.earbuds_battery
-                            form == Form.SPEAKER -> R.string.speaker
-                            form == Form.HEADPHONES -> R.string.headphones
-                            else -> R.string.left
-                        },
-                        state.battery(Command.BATTERY_LEFT), art.bud, mirrored = false, part = part,
-                    )
-                    BatteryPart.CASE -> Battery(R.string.case_label, state.battery(Command.BATTERY_CASE), art.case, mirrored = false, part = part)
-                    BatteryPart.RIGHT -> Battery(R.string.right, state.battery(Command.BATTERY_RIGHT), art.bud, mirrored = true, part = part)
-                }
-            }
-        val reportOnly = model?.reportOnly == true || Brands[device.brand].reportOnlyWhenUnknown && model == null
-        if (batteries.isEmpty()) {
-            // The older Beats (BCD) have no battery or noise control that PairFree reads: say so instead of waiting for ever.
-            if (AppleModels.bcd(device.name) != null) Label(stringResource(R.string.beats_bcd_home))
-            else if (!reportOnly) Label(stringResource(R.string.reading))
-        } else {
-            val now = remember(state) { System.currentTimeMillis() / 1000 }
-            val history = remember(device.address) { connection?.batteryHistory(device.address) }
-            val lastCase = if (BatteryPart.CASE in parts) history?.lastReading(BatteryPart.CASE, now) else null
-            Panel(Modifier.clickable(role = Role.Button, onClick = onOpenBattery)) {
-                Label(stringResource(R.string.battery))
-                // The left earbud on the left and the right one on the right, in every language.
-                Physical {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (b in batteries) BatteryItem(b, Modifier.weight(1f))
+    val reportOnly = model?.reportOnly == true || Brands[device.brand].reportOnlyWhenUnknown && model == null
+    // Direction F, block by block: hero with the earbuds and their batteries, the four actions,
+    // the segmented profile, then the detailed controls. Two columns on a tablet, one on the phone.
+    BlocksContent(
+        listOf(
+            {
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(device.shownName, style = Look.type.title)
+                            val firmware = state.firmware?.let { stringResource(R.string.firmware, it.version) }
+                            val link = stringResource(if (live) R.string.connected else R.string.reconnecting)
+                            Label(listOfNotNull(link, firmware).joinToString("  ·  "), color = if (live) Look.colors.secondaryText else Look.colors.accent)
+                        }
+                        AppButton(stringResource(R.string.other_earbuds), actions::switchEarbuds)
+                    }
+                    val hero = art.case ?: art.bud
+                    if (hero != null) {
+                        Image(
+                            deviceArtPainter(hero),
+                            contentDescription = null,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth().height(150.dp),
+                        )
+                    }
+                    if (batteries.isEmpty()) {
+                        if (AppleModels.bcd(device.name) != null) Label(stringResource(R.string.beats_bcd_home))
+                        else if (!reportOnly) Label(stringResource(R.string.reading))
+                    } else {
+                        val now = remember(state) { System.currentTimeMillis() / 1000 }
+                        val history = remember(device.address) { connection?.batteryHistory(device.address) }
+                        val lastCase = if (BatteryPart.CASE in parts) history?.lastReading(BatteryPart.CASE, now) else null
+                        Column(
+                            Modifier.clickable(role = Role.Button, onClick = onOpenBattery),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Label(stringResource(R.string.battery))
+                            Physical {
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    for (b in batteries) BatteryItem(b, Modifier.weight(1f))
+                                }
+                            }
+                            if (BatteryPart.CASE in parts) {
+                                Text(lastReadingText(lastCase?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
+                            }
+                            Text(stringResource(R.string.battery_tap_history), style = Look.type.small, color = Look.colors.secondaryText)
+                        }
                     }
                 }
-                if (BatteryPart.CASE in parts) {
-                    Text(lastReadingText(lastCase?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
+            },
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (live) SoundLinkCard(device.address)
+                    if (reportOnly) {
+                        Panel {
+                            Text(stringResource(R.string.report_only_title), style = Look.type.heading)
+                            Text(stringResource(R.string.report_only_note), style = Look.type.small, color = Look.colors.secondaryText)
+                        }
+                    }
+                    ActionTiles(state, model, actions, onOpenSound, onOpenControls)
                 }
-                Text(stringResource(R.string.battery_tap_history), style = Look.type.small, color = Look.colors.secondaryText)
+            },
+            {
+                if (connection != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ProfilesSection(device, state, profileGroups, connection, live, applyingProfile, onApplyingChange, onEditProfiles, onNotice)
+                        AppButton(stringResource(R.string.automation_for_device), onAutomation, Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (state.supports(Command.ANC_MODE) && model?.code != "A3954") NoiseControl(state, actions)
+                    SettingGroups(settings, SettingTab.HOME, actions::changeSetting)
+                    eq?.let { SoundCard(it, onOpenSound) }
+                    QuickSwitches(state, model, actions)
+                }
+            },
+        ),
+    )
+}
+
+/**
+ * The four actions of direction F: game mode and multipoint as switches, ANC and EQ opening their
+ * screens inside the Earbuds tab. A tile the earbuds did not answer for is left out.
+ */
+@Composable
+private fun ActionTiles(
+    state: EarbudState,
+    model: Model?,
+    actions: EarbudsActions,
+    onOpenSound: () -> Unit,
+    onOpenControls: () -> Unit,
+) {
+    val tiles = buildList<@Composable (Modifier) -> Unit> {
+        if (state.supports(Command.GAME_MODE)) add { m ->
+            SwitchTile(Command.GAME_MODE, stringResource(R.string.game_mode), state, model, actions, m)
+        }
+        if (state.supports(Command.MULTIPOINT)) add { m ->
+            SwitchTile(Command.MULTIPOINT, stringResource(R.string.two_devices), state, model, actions, m)
+        }
+        if (state.supports(Command.ANC_MODE)) add { m ->
+            ActionTile(stringResource(R.string.noise_control), ancModeName(state), m, onOpenControls)
+        }
+        add { m -> ActionTile(stringResource(R.string.profile_eq), stringResource(R.string.tab_sound), m, onOpenSound) }
+    }
+    if (tiles.isEmpty()) return
+    Panel {
+        for (row in tiles.chunked(2)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (tile in row) tile(Modifier.weight(1f))
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
+}
 
-        // The use profiles under the battery, and the reapply choice under them, above the
-        // noise and EQ controls (the approved preview, sections 1 and 2).
-        if (connection != null) {
-            ProfilesSection(device, state, profileGroups, connection, live, applyingProfile, onApplyingChange, onEditProfiles, onNotice)
-            AppButton(stringResource(R.string.automation_for_device), onAutomation, Modifier.fillMaxWidth())
-            ReapplySection(device, connection)
+@Composable
+private fun ancModeName(state: EarbudState): String {
+    val value = state.number(Command.ANC_MODE) ?: return stringResource(R.string.unknown)
+    return when (Command.ANC_MODE.labels[value]) {
+        "anc" -> stringResource(R.string.anc_cancelling)
+        "transparency" -> stringResource(R.string.anc_transparency)
+        "off" -> stringResource(R.string.anc_off)
+        else -> stringResource(R.string.unknown)
+    }
+}
+
+@Composable
+private fun ActionTile(title: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = Look.colors
+    Column(
+        modifier
+            .fillMaxHeight()
+            .surface(Look.shape.control, c.raised, c.outline)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, Modifier.weight(1f))
+            Chevron()
         }
-
-        if (state.supports(Command.ANC_MODE) && model?.code != "A3954") NoiseControl(state, actions)
-        SettingGroups(settings, SettingTab.HOME, actions::changeSetting)
-        eq?.let { SoundCard(it, onOpenSound) }
-        QuickSwitches(state, model, actions)
+        Text(value, style = Look.type.small, color = c.secondaryText)
     }
 }
 
@@ -678,42 +896,106 @@ private fun SwitchTile(
 }
 
 /**
- * Four tabs along the bottom. The selected one gets an amber bar and amber text, not colour alone.
- * Each tab is a Box so it takes the height of its label: a weighted spacer here would stretch
- * the bar over the whole screen.
+ * The floating bar of direction F: four tabs in a rounded panel lifted off the bottom edge, the
+ * chosen one filled in the accent's highlight with its mark and name in the accent, the others in
+ * a readable secondary tone on every look, OLED included, never colour alone.
  */
 @Composable
-private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
+internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, onSelect: (Tab) -> Unit) {
     val c = Look.colors
-    Column(Modifier.background(c.panel)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(Look.shape.hairline)
-                .background(c.hairline),
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .surface(Look.shape.panel, c.panel, c.outline)
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (tab in Tab.entries) {
+            TabItem(tab, tab == selected, Modifier.weight(1f)) { onSelect(tab) }
+        }
+    }
+}
+
+/** The tablet side rail: the same four tabs, the same marks and names, down the side. */
+@Composable
+private fun TabRail(selected: Tab, onSelect: (Tab) -> Unit) {
+    val c = Look.colors
+    Column(
+        Modifier
+            .width(96.dp)
+            .fillMaxHeight()
+            .background(c.panel)
+            .padding(horizontal = 10.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.app_name), style = Look.type.heading, color = c.accent)
+        Spacer(Modifier.height(8.dp))
+        for (tab in Tab.entries) {
+            TabItem(tab, tab == selected, Modifier.fillMaxWidth()) { onSelect(tab) }
+        }
+    }
+}
+
+@Composable
+private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) {
+    val c = Look.colors
+    Column(
+        modifier
+            .heightIn(min = 56.dp)
+            .surface(Look.shape.control, if (on) c.highlight else Color.Transparent, if (on) c.accent else null)
+            .selectable(selected = on, role = Role.Tab) { onSelect() }
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        TabMark(tab, if (on) c.accent else c.secondaryText)
+        Text(
+            stringResource(tab.title),
+            style = Look.type.small,
+            color = if (on) c.text else c.secondaryText,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        Row(Modifier.fillMaxWidth()) {
-            for (tab in Tab.entries) {
-                val on = tab == selected
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp)
-                        .selectable(selected = on, role = Role.Tab) { onSelect(tab) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth(0.5f)
-                            .height(2.dp)
-                            .background(if (on) c.accent else Color.Transparent),
+    }
+}
+
+/** A tab's mark, drawn: earbuds, profiles, automation, settings. */
+@Composable
+private fun TabMark(tab: Tab, color: Color) {
+    Canvas(Modifier.size(24.dp)) {
+        val w = 1.8.dp.toPx()
+        val stroke = Stroke(width = w, cap = StrokeCap.Round)
+        when (tab) {
+            Tab.EARBUDS -> {
+                drawCircle(color, size.width * 0.16f, androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.38f), style = stroke)
+                drawCircle(color, size.width * 0.16f, androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.38f), style = stroke)
+                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.54f), androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.82f), w, StrokeCap.Round)
+                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.54f), androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.82f), w, StrokeCap.Round)
+            }
+            Tab.PROFILES -> {
+                for ((i, y) in listOf(0.28f, 0.52f, 0.76f).withIndex()) {
+                    drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * y), androidx.compose.ui.geometry.Offset(size.width * 0.86f, size.height * y), w, StrokeCap.Round)
+                    drawCircle(color, w * 1.6f, androidx.compose.ui.geometry.Offset(size.width * (0.32f + i * 0.18f), size.height * y))
+                }
+            }
+            Tab.AUTOMATION -> {
+                drawCircle(color, size.width * 0.34f, center, style = stroke)
+                drawLine(color, center, androidx.compose.ui.geometry.Offset(center.x, size.height * 0.28f), w, StrokeCap.Round)
+                drawLine(color, center, androidx.compose.ui.geometry.Offset(size.width * 0.66f, center.y), w, StrokeCap.Round)
+            }
+            Tab.SETTINGS -> {
+                drawCircle(color, size.width * 0.14f, center, style = stroke)
+                for (a in 0 until 6) {
+                    val angle = a * Math.PI / 3
+                    val from = androidx.compose.ui.geometry.Offset(
+                        center.x + (kotlin.math.cos(angle) * size.width * 0.24f).toFloat(),
+                        center.y + (kotlin.math.sin(angle) * size.height * 0.24f).toFloat(),
                     )
-                    Label(
-                        stringResource(tab.title),
-                        Modifier.padding(vertical = 16.dp),
-                        color = if (on) c.accent else c.label,
+                    val to = androidx.compose.ui.geometry.Offset(
+                        center.x + (kotlin.math.cos(angle) * size.width * 0.40f).toFloat(),
+                        center.y + (kotlin.math.sin(angle) * size.height * 0.40f).toFloat(),
                     )
+                    drawLine(color, from, to, w, StrokeCap.Round)
                 }
             }
         }

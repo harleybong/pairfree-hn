@@ -1,6 +1,6 @@
-# PairFree-HN: open-source app for earbuds and headphones, on Android, Windows and Linux
+# Sonin: open-source app for earbuds and headphones, on Android, Windows and Linux
 
-**PairFree-HN (pairfree-hn) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream v0.30.0.** It is the same app, with a few things added: Brazilian Portuguese from upstream, support for more earbuds, and a Windows installer. Updates come from this fork's releases, not the original's.
+**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream v0.30.0.** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the update files keep their old names so an installed copy keeps updating.
 
 ## What this fork adds
 
@@ -25,7 +25,7 @@ with no account, no analytics and no server in between.
   control protocol the maker's app does, so the same settings work on Android, Windows and Linux.
 - **One app for many devices.** Whoever owns earbuds from more than one maker, or a household that does, otherwise installs one app per brand, each
   with its own account, permissions, updates and look. PairFree gives every brand the same screens.
-- **Your devices, your data.** No account, no analytics, no server in between. The only network use is the update check: on Android it runs only when you tap it, and it asks GitHub for this fork's latest release and sends nothing about you or your earbuds. The settings of a
+- **Your devices, your data.** No account, no analytics, no server in between. The only network use is the update check and the Ko-fi support button, both only when you tap them: the check asks GitHub for this fork's latest release and sends nothing about you or your earbuds, and Ko-fi opens in your browser. The settings of a
   device you own should not depend on a company's server or on an app that may one day be withdrawn.
 - **In the open.** Every protocol is documented, the code is GPL-licensed, and the way the protocols were worked out, and why that is lawful
   interoperability work, is written down: see [Is this allowed?](#is-this-allowed).
@@ -45,19 +45,19 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | **Windows** 10 or 11, 64-bit | `pairfreehn-v<version>-setup.exe` (installer) or portable `PairFree.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v1.5.2. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v1.6.0. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 
 ## Why PairFree
 
-- **No account, no tracking.** Nothing to sign up for. The apps contact GitHub only for the update check, and on Android only when you tap it.
+- **No account, no tracking.** Nothing to sign up for. The apps contact GitHub only for the update check and open Ko-fi only when you tap it.
 - **Nothing leaves your phone or computer** unless you share it yourself, such as a device report or an equalizer profile. No ads, no analytics, no
   crash reports. (The update check asks GitHub for this fork's latest release and sends nothing about you or your earbuds.)
 - **One app instead of a drawer full of them.** Every brand gets the same screens.
 - **Light and quick.** About 8 MB on Android and on Windows (the installer is about 6 MB to download), with no login and no server to wait for.
 - **Open source** (GPL-3.0), with every protocol documented and tested, and reproducible Android builds.
-- **Your look.** Four are built in, and they follow through the screens, the device drawings and the widget (below).
+- **Your look.** Six are built in, Sonin and Sonin OLED first, and they follow through the screens, the device drawings and the widget (below).
 - **Your equalizer, as files.** Save your own curves, and export and share them.
 
 ## What it controls

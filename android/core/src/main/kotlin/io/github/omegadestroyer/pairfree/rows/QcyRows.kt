@@ -5,7 +5,12 @@ package io.github.omegadestroyer.pairfree.rows
 object QcyRows {
     val data = RowData(
         titles = mapOf(
+            "qcy_adaptive_spatial_conflict" to "setting_qcy_adaptive_spatial_conflict",
+            "qcy_ai_activity_now" to "setting_qcy_ai_activity_now",
             "qcy_ai_anc" to "setting_qcy_ai_anc",
+            "qcy_ai_controlled" to "setting_qcy_ai_controlled",
+            "qcy_ai_noise_now" to "setting_qcy_ai_noise_now",
+            "qcy_ai_scene_now" to "setting_qcy_ai_scene_now",
             "qcy_btn_adaptive" to "scene_adaptive",
             "qcy_btn_commuting" to "setting_scene_commuting",
             "qcy_btn_indoor" to "scene_indoor",
@@ -87,5 +92,6 @@ object QcyRows {
             "qcy_pair" to ActionConfirm("setting_qcy_pair_warning", true),
         ),
         harmless = setOf("qcy_pair"),
+        informationWords = setOf("qcy_adaptive_spatial_conflict", "qcy_ai_activity_now", "qcy_ai_controlled", "qcy_ai_noise_now", "qcy_ai_scene_now"),
     )
 }

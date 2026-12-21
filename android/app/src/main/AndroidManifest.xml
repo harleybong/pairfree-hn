@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- JBL and QCY only (docs/DESIGN.md, Permissions): most JBL models are controlled over
-         Bluetooth LE, and when their LE side does not answer on the paired address, PairFree looks
+         Bluetooth LE, and when their LE side does not answer on the paired address, Sonin looks
          for its advert; QCY's always need their advert, which names the model and the LE side.
          Asked for only when the user opens one of them; never used for location. -->
     <uses-permission
@@ -14,8 +14,8 @@
 
     <!-- The status notification (docs/DESIGN.md, Notification): it shows the battery, and holds
          the earbuds' channel as a connected-device foreground service while it does. Android
-         lets it start when the earbuds connect with PairFree closed only once the user has
-         linked PairFree to them as their companion app. -->
+         lets it start when the earbuds connect with Sonin closed only once the user has
+         linked Sonin to them as their companion app. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -29,7 +29,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Automation by time and place (the approved preview, section 5), Android only. Each is
-         asked for only when a rule that needs it is saved, after an explanation in PairFree:
+         asked for only when a rule that needs it is saved, after an explanation in Sonin:
          exact alarms for a rule's minute, location for a place rule, and boot so rules are
          scheduled again after a restart. The place stays on the phone. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -45,7 +45,7 @@
     <!-- Nothing leaves the phone except files the user exports and the update check/download the
          user starts: no cloud backup or device transfer. -->
     <application
-        android:name=".PairFreeApplication"
+        android:name=".SoninApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -59,6 +59,9 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -109,9 +112,9 @@
         </receiver>
 
         <!-- The home screen widget (docs/DESIGN.md, Widget): its provider, the setup screen Android opens when it is added, and the
-             service that applies a tap while PairFree is closed. -->
+             service that applies a tap while Sonin is closed. -->
         <receiver
-            android:name=".widget.PairFreeWidget"
+            android:name=".widget.SoninWidget"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

@@ -1,0 +1,38 @@
+{
+  "_about": "Sonin: graphite and orange, the direction F approved for the rename. Dark graphite surfaces, one orange accent, rounded panels and a floating bar on the phone; the same identity on tablet and Windows.",
+  "name": "Sonin",
+  "order": 1,
+  "dark": {
+    "background": "#202124",
+    "panel": "#282A2E",
+    "raised": "#313338",
+    "hairline": "#3E4148",
+    "text": "#F5F2EC",
+    "secondary_text": "#C2C6CE",
+    "label": "#AEB4BE",
+    "accent": "#FF7A1A",
+    "on_accent": "#1A1206",
+    "destructive": "#FF9D7A",
+    "outline": "#454A52",
+    "shadow": "#17181A",
+    "highlight": "#3A2A1C",
+    "art_fill": "#313338",
+    "art_accent": "#FF7A1A"
+  },
+  "type": {
+    "text": "plex_sans",
+    "numbers": "plex_mono",
+    "label_caps": false
+  },
+  "shape": {
+    "hairline": 1,
+    "corner": 18,
+    "small_corner": 12,
+    "panel_border": true,
+    "selected_fill": true
+  },
+  "art": {
+    "style": "line",
+    "stroke": 1.1
+  }
+}

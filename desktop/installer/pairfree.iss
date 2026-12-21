@@ -1,4 +1,4 @@
-; PairFree's Windows installer (Inno Setup 6, free). Built by desktop/build-windows.ps1 and by .github/workflows/windows.yml,
+; Sonin's Windows installer (was PairFree-HN; exe, AppId, mutex, Run entry and settings folder keep their old names so an upgrade keeps everything) (Inno Setup 6, free). Built by desktop/build-windows.ps1 and by .github/workflows/windows.yml,
 ; which pass the version from android/app/build.gradle.kts as /DMyAppVersion; the fallback below is only for a local run of
 ; ISCC on this file by hand.
 ;
@@ -7,12 +7,12 @@
 ; reads and writes (desktop/windows/.../AutoStart.kt). The settings file lives in %APPDATA%\PairFree, never beside the
 ; program, so an installed copy keeps its settings (desktop/app/.../Main.kt).
 
-#define MyAppName "PairFree-HN"
+#define MyAppName "Sonin"
 #define MyAppExeName "PairFree.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.2"
+  #define MyAppVersion "1.6.0"
 #endif
-#define MyAppPublisher "PairFree-HN"
+#define MyAppPublisher "Sonin"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"
 
 [Setup]
@@ -23,7 +23,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={autopf}\{#MyAppName}
+DefaultDirName={autopf}\PairFree-HN
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -37,7 +37,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 MinVersion=10.0
 ; The running copy holds this mutex (AppWindow.kt). Without it, installing over a copy left in the tray
 ; replaced the file but the old process kept showing the old interface, and the post-install launch only
-; brought that old window to the front. Setup now asks to close PairFree first.
+; brought that old window to the front. Setup now asks to close Sonin first.
 AppMutex=Local\PairFree-single-instance
 CloseApplications=yes
 RestartApplications=no
@@ -45,10 +45,12 @@ RestartApplications=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "portuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [CustomMessages]
 english.StartWithWindows=Start with Windows
 portuguese.StartWithWindows=Iniciar junto com o Windows
+spanish.StartWithWindows=Iniciar con Windows
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -59,6 +61,18 @@ Source: "..\dist\PairFree.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Sonin - Fones e Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"
+Name: "{group}\Sonin - Perfis dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"
+Name: "{group}\Sonin - Automação dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"
+Name: "{group}\Sonin - Ajustes"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"
+Name: "{group}\Sonin - Earbuds and Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"
+Name: "{group}\Sonin - Earbud profiles"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"
+Name: "{group}\Sonin - Earbud automation"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"
+Name: "{group}\Sonin - Settings"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"
+Name: "{group}\Sonin - Auriculares y Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"
+Name: "{group}\Sonin - Perfiles de auriculares"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"
+Name: "{group}\Sonin - Automatización de auriculares"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"
+Name: "{group}\Sonin - Ajustes de Sonin"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"
 Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]

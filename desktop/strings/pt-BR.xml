@@ -7,11 +7,11 @@
     <string name="look_material_you">Sistema</string>
     <string name="app_language_system">Igual ao do computador</string>
     <string name="no_paired">Nenhum fone compatível pareado. Primeiro pareie-os nas configurações de Bluetooth do computador.</string>
-    <string name="privacy_line">Sem conta. Sem internet. Nada sai deste computador.</string>
+    <string name="privacy_line">Sem conta. Rede só na verificação de atualização e no Ko-fi, ao clicar. Nada mais sai deste computador.</string>
     <string name="ldac_phone_note">O computador escolhe o codec, e muitos não têm LDAC próprio; esta configuração só muda o que os fones oferecem.</string>
     <string name="eq_unknown_hint">Estes fones não conseguem informar o EQ deles, e este computador ainda não definiu um neles. Escolha um perfil ou mova uma banda para definir.</string>
     <string name="eq_delete_body">O perfil é removido deste computador. Os fones mantêm o som que têm agora.</string>
-    <string name="eq_note">0 dB em todas as bandas é a calibração original dos fones. Os fones não conseguem informar o EQ deles, então cada vez que o PairFree conecta ele recoloca o último que este computador definiu, como faz o app oficial.</string>
+    <string name="eq_note">0 dB em todas as bandas é a calibração original dos fones. Os fones não conseguem informar o EQ deles, então cada vez que o Sonin conecta ele recoloca o último que este computador definiu, como faz o app oficial.</string>
     <string name="setting_call_path_note">As chamadas tocam pelos fones enquanto eles estão nos seus ouvidos e pelo computador quando não estão.</string>
     <string name="le_audio_note">Usa o Bluetooth LE Audio quando o computador é compatível. Os fones reiniciam para trocar e reconectam sozinhos.</string>
     <string name="setting_jbl_touch_assistant">Assistente de voz: segure para falar com o assistente de voz do aparelho ao qual eles estão conectados</string>
@@ -20,12 +20,12 @@
     <string name="factory_reset_body">Todas as configurações dos fones voltam ao que eram quando saíram de fábrica. Eles também podem esquecer este computador; nesse caso, pareie-os de novo nas configurações de Bluetooth do computador.</string>
     <string name="setting_sony_connection_priority_note">Qualidade de som permite que os fones ofereçam LDAC; uma conexão estável cai menos em lugares movimentados.</string>
     <string name="setting_bose_le_audio_note">Usa o LE Audio, o áudio Bluetooth mais novo, quando o computador é compatível. Os fones reconectam quando você muda isso, então a conexão cai por um instante.</string>
-    <string name="setting_ef_codec_in_use_note">O codec de áudio Bluetooth que os fones informam estar usando agora. O computador escolhe; o PairFree só mostra.</string>
+    <string name="setting_ef_codec_in_use_note">O codec de áudio Bluetooth que os fones informam estar usando agora. O computador escolhe; o Sonin só mostra.</string>
     <string name="setting_connection_mode_note">O modo jogo reduz o atraso do som; o LDAC eleva a qualidade onde o computador é compatível. O computador ainda escolhe o codec quando os fones se conectam.</string>
     <string name="setting_ca_codec_note">Mudanças de idioma e de codec exigem os dois fones. Uma preferência de codec muda o que os fones oferecem; o computador escolhe o codec ativo. Mudá-la pode reconectar os fones.</string>
-    <string name="setting_sh_fit_note">Use os dois fones e inicie. O PairFree toca um tom grave constante pelo computador enquanto os fones medem por cerca de 25 segundos; mantenha o volume em um nível médio confortável e fique em silêncio.</string>
+    <string name="setting_sh_fit_note">Use os dois fones e inicie. O Sonin toca um tom grave constante pelo computador enquanto os fones medem por cerca de 25 segundos; mantenha o volume em um nível médio confortável e fique em silêncio.</string>
     <string name="battery_tap_history">Clique para ver o histórico.</string>
     <string name="battery_alert_notification_body">Hora de carregar a caixinha. Clique para ver a bateria.</string>
     <string name="desktop_qcy_sound_only">Conectado para som, controle liberado</string>
-    <string name="desktop_qcy_sound_only_body">Estes fones estão conectados a este computador para som, mas o PairFree não está segurando o canal de controle deles, então o celular pode usá-lo. A bateria abaixo é a última leitura que este computador recebeu. Conecte o controle para mudar as configurações deles aqui.</string>
+    <string name="desktop_qcy_sound_only_body">Estes fones estão conectados a este computador para som, mas o Sonin não está segurando o canal de controle deles, então o celular pode usá-lo. A bateria abaixo é a última leitura que este computador recebeu. Conecte o controle para mudar as configurações deles aqui.</string>
 </resources>

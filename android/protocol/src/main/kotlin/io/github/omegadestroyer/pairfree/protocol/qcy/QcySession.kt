@@ -145,8 +145,22 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
 
     override fun takeOutbox(): List<ByteArray> = outbox.toList().also { outbox.clear() }
 
-    /** The battery read, to send again now and then. */
-    override fun batteryRequests(): List<ByteArray> = listOf(GattEnvelope.read(QcyWire.BATTERY_SHORT))
+    /**
+     * The battery read, to send again now and then (the 30 s poll on the open channel; it never opens
+     * or holds a channel by itself). While AI noise cancelling is on, or the adaptive scene is the
+     * current one, the poll also re-reads items 17 and 54, so the activity, noise and scene the
+     * earbuds moved to by themselves reach the screen instead of the last manual choice.
+     */
+    override fun batteryRequests(): List<ByteArray> = buildList {
+        add(GattEnvelope.read(QcyWire.BATTERY_SHORT))
+        if (ai?.on == true || isAdaptiveNoise()) {
+            add(request(QcyItem.ANC_SETTING))
+            add(request(QcyItem.AI_ANC))
+        }
+    }
+
+    /** True while the current noise value is the adaptive cancelling scene (mode 1, scene 5). */
+    private fun isAdaptiveNoise(): Boolean = noise?.let { it shr 16 == AI_CANCELLING && ((it shr 8) and 0xFF) == AI_ADAPTIVE } == true
 
     /** The requests that confirm the last changes, for the connection to send a little later. */
     override fun takeReadBacks(): List<ByteArray> = readBacks.distinctBy { it.toList() }.also { readBacks.clear() }
@@ -295,6 +309,10 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
      */
     override fun eqPreset(name: String): List<ByteArray>? {
         val preset = model?.eq?.paramPresets?.firstOrNull { it.name == name } ?: return null
+        // Adaptive cancelling and the Spatial sound effects preset (id 10) do not stay on together
+        // on the official panel: refuse the preset while adaptive is current, and say so on screen
+        // (the conflict row in aiRows) instead of writing a state the earbuds would undo.
+        if (preset.id == SPATIAL_PRESET_ID && isAdaptiveNoise()) return null
         val p = parametric ?: return null
         if (preset.bands.size > maxOf(p.slots, p.bands.size) || preset.bands.size > (maxEq ?: Int.MAX_VALUE)) return null
         val bands = preset.bands.map { QcyParametric.Band(it.hz, hundredths(it.gainDb), hundredths(it.q), if (p.item == QcyItem.MULTI_EQ_2) it.type else null) }
@@ -491,7 +509,25 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
         val config = aiConfig ?: aiDefault
         if (state == null && config == null) return emptyList()
         return buildList {
-            state?.let { add(Setting.Toggle("qcy_ai_anc", it.on)) }
+            state?.let {
+                add(Setting.Toggle("qcy_ai_anc", it.on))
+                // What item 54 says now: the activity it detected, the noise it measured and the
+                // scene it is applying. While it is on, manual noise control is AI-controlled, so
+                // the rows say so instead of leaving the manual choice looking like the truth.
+                if (it.on) {
+                    add(Setting.Information("qcy_ai_activity_now", when (it.status) {
+                        1 -> "standing"; 2 -> "walking"; 3 -> "running"; else -> "detecting"
+                    }))
+                    add(Setting.Information("qcy_ai_noise_now", when (it.noise) {
+                        0 -> "low"; 1 -> "medium"; 2 -> "high"; else -> "unknown"
+                    }))
+                    add(Setting.Information("qcy_ai_scene_now", aiSceneNow(it)))
+                    add(Setting.Information("qcy_ai_controlled", "on"))
+                }
+            }
+            if (isAdaptiveNoise() && parametric?.index == SPATIAL_PRESET_ID) {
+                add(Setting.Information("qcy_adaptive_spatial_conflict", "on"))
+            }
             for (activity in 1..3) for (noise in 0..2) {
                 val target = config?.firstOrNull { it.activity == activity && it.noise == noise }
                 add(Setting.Choice("qcy_ai_${activity}_$noise", target?.let(::aiToken), aiOptions()))
@@ -499,11 +535,32 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
         }
     }
 
+    /** The scene item 54 is applying now, by the model's own scene names. */
+    private fun aiSceneNow(state: QcyAiState): String = when (state.mode) {
+        AI_OFF -> "off"
+        AI_TRANSPARENCY -> "transparency"
+        AI_CANCELLING -> if (state.scene == AI_ADAPTIVE) "adaptive"
+            else aiScenes().entries.firstOrNull { it.value == state.scene }?.key ?: "unknown"
+        else -> "unknown"
+    }
+
+    /**
+     * The cancelling scenes by name and scene byte, from the model's own panel: the A30 panel names
+     * scene 1 indoor and 3 outdoor (QCY Audio), while other panels name 1 and 3 the other way round,
+     * so the model's table decides and no fixed map is trusted. Adaptive (5) is not a matrix scene.
+     */
+    private fun aiScenes(): Map<String, Int> {
+        val fromModel = model?.mode(CANCELLING)?.scenes.orEmpty()
+            .filter { it.scene != "adaptive" }
+            .associate { it.scene to ((it.from shr 8) and 0xFF) }
+        return fromModel.ifEmpty { AI_SCENES }
+    }
+
     private fun aiToken(t: QcyAiTarget): String? = when {
         t.mode == AI_OFF -> "off"
         t.mode == AI_TRANSPARENCY -> "transparency_${(t.level - aiFirstLevel() + 1).coerceIn(1, aiLevels())}"
         t.mode == AI_CANCELLING && t.scene == AI_ADAPTIVE -> "adaptive"
-        t.mode == AI_CANCELLING -> AI_SCENES.entries.firstOrNull { it.value == t.scene }?.key?.let { "anc_${it}_${t.level + 1}" }
+        t.mode == AI_CANCELLING -> aiScenes().entries.firstOrNull { it.value == t.scene }?.key?.let { "anc_${it}_${t.level + 1}" }
         else -> null
     }
 
@@ -519,7 +576,7 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
     /** The options a matrix cell offers: its transparency strength levels are the model's own, not a fixed six. */
     private fun aiOptions(): List<String> {
         return listOf("off") + (1..aiLevels()).map { "transparency_$it" } +
-            AI_SCENES.keys.flatMap { scene -> (1..3).map { "anc_${scene}_$it" } }
+            aiScenes().keys.flatMap { scene -> (1..3).map { "anc_${scene}_$it" } }
     }
 
     /** The mode, scene and level a matrix option stands for, or null for an option this model's matrix does not have. */
@@ -532,7 +589,7 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
         option.startsWith("anc_") -> {
             // The scene name itself can hold an underscore (anti_wind): split before the last one, not before the first.
             val body = option.removePrefix("anc_")
-            val scene = AI_SCENES[body.substringBeforeLast('_')] ?: return null
+            val scene = aiScenes()[body.substringBeforeLast('_')] ?: return null
             val level = body.substringAfterLast('_').toIntOrNull()?.minus(1) ?: return null
             if (level !in 0..2) null else QcyAiTarget(0, 0, AI_CANCELLING, scene, level)
         }
@@ -675,8 +732,10 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
     }
 
     private fun aiSwitch(on: Boolean): ByteArray {
-        ai = (ai ?: QcyAiState(if (on) 0 else QcyAiState.OFF, 0, 0, 0, 0)).copy(status = if (on) 0 else QcyAiState.OFF)
+        // No optimism: the switch shows what item 54 reports back, and item 17 is re-read too,
+        // because turning AI on or off moves the noise mode the earbuds apply.
         readBacks += request(QcyItem.AI_ANC)
+        readBacks += request(QcyItem.ANC_SETTING)
         return command(QcyItem.AI_ANC, if (on) 0 else 4, 0, 0, 0, 0, 1)
     }
 
@@ -689,6 +748,8 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
         val old = aiConfig ?: aiDefault ?: emptyList()
         aiConfig = old.filterNot { it.activity == activity && it.noise == noise } + cell
         readBacks += request(QcyItem.AI_ANC_CONFIG)
+        readBacks += request(QcyItem.AI_ANC)
+        readBacks += request(QcyItem.ANC_SETTING)
         return command(QcyItem.AI_ANC_CONFIG, activity, noise, cell.mode, cell.scene, cell.level)
     }
 
@@ -887,9 +948,15 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
             TRANSPARENCY -> lastTransparency
             else -> null
         }?.takeIf { mode == null || mode.covers(it) } ?: mode?.default ?: fallback()[target] ?: return null
-        noise(v)
+        // Adaptive cancelling does not stay on with the Spatial sound effects preset (id 10):
+        // refuse it here too, so neither side can be written over the other.
+        if (v shr 16 == AI_CANCELLING && ((v shr 8) and 0xFF) == AI_ADAPTIVE && parametric?.index == SPATIAL_PRESET_ID) return null
+        // While AI controls noise cancelling, a manual change is not shown optimistically: the
+        // screen keeps the last reported value until items 17 and 54 answer with the real one.
+        if (ai?.on != true) noise(v)
         val legacy = mode?.legacy ?: (v <= 0xFF)
         readBacks += request(if (legacy) QcyItem.NOISE_MODE else QcyItem.ANC_SETTING)
+        if (model?.aiAnc == true || ai != null) readBacks += request(QcyItem.AI_ANC)
         if (legacy) return command(QcyItem.NOISE_MODE, v)
         var scene = (v shr 8) and 0xFF
         val level = v and 0xFF
@@ -1066,7 +1133,9 @@ public class QcySession(override val model: QcyModel?, advert: QcyAdvert? = null
         private const val AI_TRANSPARENCY = 3
         private const val AI_ADAPTIVE = 5
         private const val AI_MAX_LEVEL = 6
-        private val AI_SCENES = linkedMapOf("noisy" to 1, "commuting" to 2, "indoor" to 3, "anti_wind" to 4)
+        private val AI_SCENES = linkedMapOf("indoor" to 1, "commuting" to 2, "outdoor" to 3, "anti_wind" to 4)
+        /** The Spatial sound effects EQ preset id: the official panel does not hold it with adaptive cancelling. */
+        private const val SPATIAL_PRESET_ID = 10
 
         private val FIND_MUTE_KEYS = setOf("find_mute_left", "find_mute_right")
 

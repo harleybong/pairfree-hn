@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Searchable function shortcuts (Fones/Bluetooth, Perfis, Automação, Ajustes), labels localized pt/en/es; each opens its tab. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="earbuds"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_earbuds"
+        android:shortcutShortLabel="@string/shortcut_earbuds_short"
+        android:shortcutLongLabel="@string/shortcut_earbuds_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.omegadestroyer.pairfree"
+            android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
+            <extra android:name="sonin_tab" android:value="earbuds" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="profiles"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_profiles"
+        android:shortcutShortLabel="@string/shortcut_profiles_short"
+        android:shortcutLongLabel="@string/shortcut_profiles_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.omegadestroyer.pairfree"
+            android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
+            <extra android:name="sonin_tab" android:value="profiles" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="automation"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_automation"
+        android:shortcutShortLabel="@string/shortcut_automation_short"
+        android:shortcutLongLabel="@string/shortcut_automation_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.omegadestroyer.pairfree"
+            android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
+            <extra android:name="sonin_tab" android:value="automation" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_settings"
+        android:shortcutShortLabel="@string/shortcut_settings_short"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.omegadestroyer.pairfree"
+            android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
+            <extra android:name="sonin_tab" android:value="settings" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

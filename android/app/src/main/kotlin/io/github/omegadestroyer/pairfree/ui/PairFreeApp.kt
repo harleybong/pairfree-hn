@@ -55,7 +55,7 @@ import io.github.omegadestroyer.pairfree.status.StatusChoice
 import io.github.omegadestroyer.pairfree.ui.theme.Look
 
 @Composable
-fun PairFreeApp(vm: AppViewModel = viewModel()) {
+fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = null, onRequestedTabDone: () -> Unit = {}) {
     LifecycleStartEffect(vm) {
         vm.onStart()
         onStopOrDispose { vm.onStop() }
@@ -66,6 +66,19 @@ fun PairFreeApp(vm: AppViewModel = viewModel()) {
     val localSleep = rememberLocalSleepSelection()
     var automationFor by remember { mutableStateOf<String?>(null) }
     var automationOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    // A shortcut asked for a tab: automation and settings open even with nothing connected;
+    // earbuds and profiles land on the connected screen's tab, or on the list to connect from.
+    LaunchedEffect(requestedTab) {
+        when (requestedTab) {
+            Tab.AUTOMATION -> { automationOpen = true; onRequestedTabDone() }
+            Tab.SETTINGS -> if (status !is LinkStatus.Connected && status !is LinkStatus.Reconnecting && status !is LinkStatus.Connecting) {
+                settingsOpen = true; onRequestedTabDone()
+            }
+            else -> Unit
+        }
+    }
+    BackHandler(enabled = settingsOpen) { settingsOpen = false }
     // Back closes automation and returns to the screen under it before it can close the app.
     BackHandler(enabled = automationOpen) { automationOpen = false }
     val pairedForAutomation by vm.paired.collectAsStateWithLifecycle()
@@ -79,6 +92,7 @@ fun PairFreeApp(vm: AppViewModel = viewModel()) {
         // One call site for both, so the open tab survives a reconnect.
         val shown = (current as? LinkStatus.Connected)?.device ?: (current as? LinkStatus.Reconnecting)?.device ?: (current as? LinkStatus.Connecting)?.device
         when {
+            settingsOpen -> SettingsScreen { settingsOpen = false }
             automationOpen -> AutomationScreen(pairedForAutomation, automationFor) { automationOpen = false }
             capture != Capture.Closed -> {
                 // Read here, not above: battery updates must not recompose the rest of the app.
@@ -86,8 +100,23 @@ fun PairFreeApp(vm: AppViewModel = viewModel()) {
                 CaptureScreen(capture, vm, earbuds.firmware?.code.takeIf { status is LinkStatus.Connected })
             }
             !hasPermission -> PermissionScreen(vm::onPermissionResult)
-            shown != null -> ConnectedScreen(vm, shown, live = current is LinkStatus.Connected, localSleep = localSleep, onAutomation = { automationFor = shown.address; automationOpen = true })
-            else -> NotConnectedScreen(vm, current) { automationFor = null; automationOpen = true }
+            shown != null -> ConnectedScreen(
+                vm, shown, live = current is LinkStatus.Connected, localSleep = localSleep,
+                onAutomation = { automationFor = shown.address; automationOpen = true },
+                requestedTab = requestedTab, onRequestedTabDone = onRequestedTabDone,
+            )
+            else -> Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
+                    NotConnectedScreen(vm, current) { automationFor = null; automationOpen = true }
+                }
+                FloatingTabBar(Tab.EARBUDS, Modifier.align(Alignment.BottomCenter)) { tab ->
+                    when (tab) {
+                        Tab.AUTOMATION -> { automationFor = null; automationOpen = true }
+                        Tab.SETTINGS -> settingsOpen = true
+                        else -> Unit
+                    }
+                }
+            }
         }
     }
 }
@@ -408,5 +437,30 @@ private fun failure(status: LinkStatus): String? {
         LinkStatus.Reason.NEEDS_NEWER_ANDROID -> stringResource(R.string.failed_needs_newer_android, name)
         LinkStatus.Reason.HIDDEN_BY_ANDROID -> stringResource(R.string.failed_hidden_by_android, name)
         LinkStatus.Reason.NOT_FOUND -> stringResource(R.string.failed_not_found, name)
+    }
+}
+
+/** Settings with nothing connected: language, look, update, Ko-fi and the privacy line. */
+@Composable
+private fun SettingsScreen(onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppButton("‹ " + stringResource(R.string.tab_earbuds), onClose)
+            Text(stringResource(R.string.tab_settings), style = Look.type.title)
+        }
+        LanguageButton(Modifier.fillMaxWidth())
+        LookButton(Modifier.fillMaxWidth())
+        UpdateButton(Modifier.fillMaxWidth())
+        KofiPanel()
+        Text(
+            stringResource(R.string.privacy_line),
+            Modifier.fillMaxWidth(),
+            style = Look.type.small,
+            color = Look.colors.label,
+            textAlign = TextAlign.Center,
+        )
     }
 }

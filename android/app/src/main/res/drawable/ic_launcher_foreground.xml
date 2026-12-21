@@ -1,21 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Placeholder launcher icon: a dot with two sound arcs, Studio amber. -->
+<!-- Sonin launcher icon: an orange earbud dot with sound arcs on graphite, drawn for the rename. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#E6A23C"
-        android:pathData="M40,54a6,6 0,1 0,12 0a6,6 0,1 0,-12 0z" />
+        android:fillColor="#FF7A1A"
+        android:pathData="M34,54a10,10 0,1 0,20 0a10,10 0,1 0,-20 0z" />
     <path
-        android:pathData="M52.5,42.74A13,13 0,0 1,52.5 65.26"
-        android:strokeWidth="3.5"
-        android:strokeColor="#E6A23C"
-        android:strokeLineCap="round" />
+        android:pathData="M56,38A22,22 0,0 1,56 70"
+        android:strokeWidth="6"
+        android:strokeColor="#FF7A1A"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
     <path
-        android:pathData="M57.5,34.08A23,23 0,0 1,57.5 73.92"
-        android:strokeWidth="3.5"
-        android:strokeColor="#E6A23C"
-        android:strokeLineCap="round" />
+        android:pathData="M66,28A36,36 0,0 1,66 80"
+        android:strokeWidth="6"
+        android:strokeColor="#F5F2EC"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
 </vector>

@@ -213,6 +213,8 @@ internal fun DeviceScreen(
             }
         }
 
+        KofiPanel()
+
         Text(
             stringResource(R.string.privacy_line),
             Modifier.fillMaxWidth(),

@@ -1,0 +1,38 @@
+{
+  "_about": "Sonin OLED: the Sonin identity on pure black. Every text, label, outline and inactive control was checked against black so nothing disappears; the orange accent and graphite raised surfaces stay.",
+  "name": "Sonin OLED",
+  "order": 2,
+  "dark": {
+    "background": "#000000",
+    "panel": "#0A0A0B",
+    "raised": "#161719",
+    "hairline": "#34373D",
+    "text": "#F5F2EC",
+    "secondary_text": "#C2C6CE",
+    "label": "#B4BAC3",
+    "accent": "#FF7A1A",
+    "on_accent": "#1A1206",
+    "destructive": "#FF9D7A",
+    "outline": "#4A4F57",
+    "shadow": "#000000",
+    "highlight": "#332416",
+    "art_fill": "#161719",
+    "art_accent": "#FF7A1A"
+  },
+  "type": {
+    "text": "plex_sans",
+    "numbers": "plex_mono",
+    "label_caps": false
+  },
+  "shape": {
+    "hairline": 1,
+    "corner": 18,
+    "small_corner": 12,
+    "panel_border": true,
+    "selected_fill": true
+  },
+  "art": {
+    "style": "line",
+    "stroke": 1.1
+  }
+}

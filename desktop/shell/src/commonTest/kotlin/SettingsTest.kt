@@ -50,7 +50,7 @@ class SettingsTest {
     @Test
     fun aNewFileHasTheDefaultsAndNoAnswerToTheUpdateQuestion() {
         val s = DesktopSettings(Path(folder("fresh"), "PairFree.toml"))
-        assertEquals("studio", s.look)
+        assertEquals("sonin", s.look)
         assertNull(s.language)
         assertNull(s.closeAction)
         assertNull(s.checkForUpdates)
@@ -82,6 +82,19 @@ class SettingsTest {
         assertTrue(SystemFileSystem.exists(Path(dir, "PairFree.toml.bad")))
         assertEquals("this is not a settings file at all", read(Path(dir, "PairFree.toml.bad")))
         assertNotNull(DesktopSettings(file).get("none") ?: "x")
+    }
+
+    @Test
+    fun studioMigratesToSoninOnceAndStudioCanBeChosenBack() {
+        val file = Path(folder("migrate"), "PairFree.toml")
+        write(file, "[app]\nlook = \"studio\"\n")
+        assertEquals("sonin", DesktopSettings(file).look)
+        val again = DesktopSettings(file)
+        again.look = "studio"
+        assertEquals("studio", DesktopSettings(file).look, "the migration runs once; choosing Studio back sticks")
+        val other = Path(folder("migrate-other"), "PairFree.toml")
+        write(other, "[app]\nlook = \"sketchbook\"\n")
+        assertEquals("sketchbook", DesktopSettings(other).look, "another chosen look is kept")
     }
 
     @Test

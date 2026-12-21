@@ -22,6 +22,17 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
     private val readNotes = mutableListOf<String>()
     private var doc: TomlDocument = load()
 
+    init {
+        // One-time Studio to Sonin migration (the rename), as on Android: the old default or no
+        // stored choice lands on Sonin once; any other look is kept and Studio can be chosen back.
+        if (doc["app", "sonin_look_migrated"] != "true") {
+            val current = doc["app", "look"]
+            if (current == null || current == "studio") doc.set("app", "look", "sonin")
+            doc.setBoolean("app", "sonin_look_migrated", true)
+            save()
+        }
+    }
+
     /** Why the last write failed, or null. The shell shows it once and offers the user's own folder. */
     var writeError: String? = null
         private set
@@ -75,9 +86,9 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         get() = doc["app", "last_device"]?.takeIf { it.isNotBlank() }
         set(value) = change { if (value == null) it.remove("app", "last_device") else it.set("app", "last_device", value) }
 
-    /** The look's id ("studio", "studio-light", "sketchbook", "system"). */
+    /** The look's id ("sonin", "sonin-oled", "studio", "studio-light", "material-you", "sketchbook"). */
     var look: String
-        get() = doc["app", "look"] ?: "studio"
+        get() = doc["app", "look"] ?: "sonin"
         set(value) = change { it.set("app", "look", value) }
 
     /** The classic PC layout instead of the new one; the new layout is the default. */
@@ -130,10 +141,10 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
     companion object {
         const val FILE_NAME = "PairFree.toml"
 
-        const val DEFAULT_HEADER = "PairFree's settings. You may edit this file while PairFree is closed; PairFree writes it whole, so comments are not kept.\n" +
-            "[app]: language (a tag such as en or pt-BR, or system), look (studio, studio-light, sketchbook, system), layout (new, classic),\n" +
+        const val DEFAULT_HEADER = "Sonin's settings. You may edit this file while Sonin is closed; Sonin writes it whole, so comments are not kept.\n" +
+            "[app]: language (a tag such as en or pt-BR, or system), look (sonin, sonin-oled, studio, studio-light, material-you, sketchbook), layout (new, classic),\n" +
             "close (tray, exit; asked the first time), minimize_to_tray (true: the minimise button goes to the tray, false: to the taskbar), start_minimized, check_for_updates,\n" +
             "qcy_tray_notice_shown (the tray notice about releasing the QCY control has been shown).\n" +
-            "[store]: texts PairFree keeps for its equalizer; delete a line to forget it."
+            "[store]: texts Sonin keeps for its equalizer; delete a line to forget it."
     }
 }

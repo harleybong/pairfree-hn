@@ -1,7 +1,7 @@
 {
   "_about": "Studio on paper: Studio's type, hairlines and line drawings with a light palette (owner, 2026-11-16). The amber is darkened so text in it passes 4.5:1 on every surface.",
   "name": "Studio Light",
-  "order": 2,
+  "order": 4,
   "light": {
     "background": "#F4F2ED",
     "panel": "#FBFAF7",

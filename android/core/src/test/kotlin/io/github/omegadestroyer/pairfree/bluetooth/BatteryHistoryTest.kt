@@ -110,4 +110,21 @@ class BatteryHistoryTest {
         assertEquals(2.0, estimate.chargesRemaining)
         assertTrue((estimate.daysToEmpty ?: 0.0) > 0.0)
     }
+
+    @Test fun forecastLearnsDrainAndChargePacePerPart() {
+        val hour = 3600L
+        // Left drains 20 points in 2 hours, then charges 40 points in 1 hour to 80.
+        val samples = listOf(
+            BatterySample(0, left = 60, leftCharging = false),
+            BatterySample(hour, left = 50, leftCharging = false),
+            BatterySample(2 * hour, left = 40, leftCharging = false),
+            BatterySample(3 * hour, left = 80, leftCharging = true),
+        )
+        val forecast = BatteryEstimates.forecast(samples, BatteryPart.LEFT, 3 * hour)
+        assertEquals(480, forecast.minutesToEmpty)
+        assertEquals(30, forecast.minutesToFull)
+        // Thin history invents nothing.
+        val thin = listOf(BatterySample(0, left = 90), BatterySample(600, left = 85))
+        assertEquals(BatteryForecast(), BatteryEstimates.forecast(thin, BatteryPart.LEFT, 600))
+    }
 }

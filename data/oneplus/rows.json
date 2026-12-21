@@ -245,7 +245,7 @@
     "setting_group_op_wm_key": "Official app's key",
     "setting_op_wm_key": "Enter the key",
     "setting_op_wm_key_state": "Key",
-    "setting_op_wm_key_note": "These earbuds need the official app's HMAC key before they answer. PairFree does not ship it: type it in once. It is kept on this device only, used for every earbud of this family, and never put in a report.",
+    "setting_op_wm_key_note": "These earbuds need the official app's HMAC key before they answer. Sonin does not ship it: type it in once. It is kept on this device only, used for every earbud of this family, and never put in a report.",
     "setting_op_wm_key_hint": "The official app's HMAC key",
     "setting_op_wm_key_save": "Save the key",
     "setting_op_wm_key_remove": "Remove the stored key",

@@ -49,14 +49,17 @@ import kotlin.math.min
 /** What the system says about its colours: its accent colour (opaque ARGB) and whether it is in dark mode. */
 data class SystemColors(val accent: Int, val night: Boolean)
 
+/** The project's Ko-fi page, the same one the owner's other apps open. */
+const val KOFI_URL = "https://ko-fi.com/harleynascimento"
+
 enum class Tab(val titleKey: String) { HOME("tab_home"), SOUND("tab_sound"), CONTROLS("tab_controls"), DEVICE("tab_device"), SETTINGS("desktop_settings") }
 
 /** The fixed side menu of the PC interface, as approved in the preview: home, profiles, automation, settings. */
 enum class Section(val titleKey: String, val subtitleKey: String) {
-    HOME("tab_home", "desktop_home_subtitle"),
-    PROFILES("profiles_title", "desktop_profiles_subtitle"),
-    AUTOMATION("automation_title", "desktop_automation_subtitle"),
-    SETTINGS("desktop_settings", "desktop_settings_subtitle"),
+    HOME("tab_earbuds", "desktop_home_subtitle"),
+    PROFILES("tab_profiles", "desktop_profiles_subtitle"),
+    AUTOMATION("tab_automation", "desktop_automation_subtitle"),
+    SETTINGS("tab_settings", "desktop_settings_subtitle"),
 }
 
 /** What only the system can do for the app. */
@@ -173,6 +176,18 @@ class DesktopApp(
 
     private var tab = Tab.HOME
     private var section = Section.HOME
+
+    /** Opens a section by name, for a Start menu function shortcut (`--tab=profiles` and the like). */
+    fun openSection(name: String?) {
+        section = when (name) {
+            "profiles" -> Section.PROFILES
+            "automation" -> Section.AUTOMATION
+            "settings" -> Section.SETTINGS
+            else -> Section.HOME
+        }
+        scroll = 0f
+        invalidate()
+    }
     private var scroll = 0f
     private var contentHeight = 0f
     private var viewHeight = 0f
@@ -633,7 +648,7 @@ class DesktopApp(
         }
         return Column(
             listOf(
-                Label("PairFree", theme.title),
+                Label("Sonin", theme.title),
                 Label("v$APP_VERSION", theme.labelFont, theme.label, caps = true),
                 Spacer(12f),
                 Column(menu, 6f),
@@ -702,7 +717,7 @@ class DesktopApp(
             Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = current != null || t == Tab.SETTINGS) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
         }
         return Column(
-            listOf(Label("PairFree", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), layoutSelector(theme), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
+            listOf(Label("Sonin", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), layoutSelector(theme), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
                 (if (update is UpdateState.Available) listOf<Widget>(Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { tab = Tab.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
             6f,
         )
@@ -1150,6 +1165,17 @@ class DesktopApp(
                     ),
                 ),
                 updatesPanel(theme),
+                // Support on Ko-fi: the browser opens only on the click; nothing is fetched or sent before.
+                Panel(
+                    Column(
+                        listOf(
+                            label(s.text("kofi_title")),
+                            Label(s.text("kofi_body"), theme.small, theme.secondaryText),
+                            Button(s.text("kofi_open"), "kofi_open") { host.openUrl(KOFI_URL) },
+                        ),
+                        10f,
+                    ),
+                ),
                 Label(s.text("desktop_settings_file", host.settingsPath), theme.small, theme.secondaryText),
             ),
             16f,
@@ -1160,7 +1186,7 @@ class DesktopApp(
     private fun connectionReport(): String? {
         val attempt = (connection.status.value as? LinkStatus.Failed)?.attempt ?: return null
         return ConnectionReport.text(
-            ConnectionReport.Attempt(attempt.name, listOf("App" to "PairFree $APP_VERSION") + attempt.facts, attempt.steps),
+            ConnectionReport.Attempt(attempt.name, listOf("App" to "Sonin $APP_VERSION") + attempt.facts, attempt.steps),
             ISSUES,
         )
     }
@@ -1386,7 +1412,7 @@ class DesktopApp(
                 releasedDetails(state),
             ).joinToString(" · ")
         }
-        val d = device ?: return "PairFree"
+        val d = device ?: return "Sonin"
         val state = connection.state.value
         return listOfNotNull(d.name, batteryLine(state, modelOf(d, state)?.form ?: Form.EARBUDS)).joinToString(" · ")
     }

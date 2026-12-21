@@ -48,7 +48,7 @@ data class DesktopLook(
     val usesSystemTones: Boolean get() = listOfNotNull(dark, light).any { p -> p.tones().any { it is Tone.System } }
 
     companion object {
-        /** The look with this id, or the first one (Studio) for an id no look has, as a settings file edited by hand may hold. */
+        /** The look with this id, or the first one (Sonin) for an id no look has, as a settings file edited by hand may hold. */
         fun byId(id: String?): DesktopLook = BUILT_IN_LOOKS.firstOrNull { it.id == id } ?: BUILT_IN_LOOKS.first()
     }
 }

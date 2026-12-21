@@ -60,9 +60,9 @@ object SonyRowFormat : RowFormatter {
  */
 object QcyRowFormat : RowFormatter {
     override fun title(key: String, words: RowWords): Word? {
-        if (!key.startsWith("qcy_ai_") || key == "qcy_ai_anc") return null
+        if (!key.startsWith("qcy_ai_") || key == "qcy_ai_anc" || key.endsWith("_now") || key == "qcy_ai_controlled") return null
         val parts = key.removePrefix("qcy_ai_").split('_')
-        if (parts.size != 2) return null
+        if (parts.size != 2 || parts.any { it.toIntOrNull() == null }) return null
         return Word("setting_qcy_ai_row", listOf(Word("setting_qcy_ai_activity_${parts[0]}"), Word("setting_qcy_ai_noise_${parts[1]}")))
     }
 
@@ -70,6 +70,21 @@ object QcyRowFormat : RowFormatter {
         if (key == "qcy_disconnect_power") {
             return listOf(if (option == "off") Word("action_off") else Word("setting_qcy_minutes", listOf(option.toIntOrNull() ?: return null)))
         }
+        if (key == "qcy_ai_activity_now") return listOf(Word(when (option) {
+            "standing" -> "setting_qcy_ai_activity_1"; "walking" -> "setting_qcy_ai_activity_2"
+            "running" -> "setting_qcy_ai_activity_3"; else -> "anc_ai_detecting"
+        }))
+        if (key == "qcy_ai_noise_now") return listOf(Word(when (option) {
+            "low" -> "setting_qcy_ai_noise_0"; "medium" -> "setting_qcy_ai_noise_1"
+            "high" -> "setting_qcy_ai_noise_2"; else -> "unknown"
+        }))
+        if (key == "qcy_ai_scene_now") return listOf(Word(when (option) {
+            "indoor" -> "scene_indoor"; "outdoor" -> "scene_outdoor"; "commuting" -> "setting_scene_commuting"
+            "anti_wind" -> "scene_wind"; "adaptive" -> "scene_adaptive"; "noisy" -> "setting_scene_noisy"
+            "transparency" -> "anc_transparency"; "off" -> "anc_off"; else -> "unknown"
+        }))
+        if (key == "qcy_ai_controlled") return listOf(Word("anc_ai_controlled"))
+        if (key == "qcy_adaptive_spatial_conflict") return listOf(Word("anc_adaptive_spatial_conflict"))
         if (!key.startsWith("qcy_ai_")) return null
         if (option == "off") return listOf(Word("action_off"))
         if (option == "adaptive") return listOf(Word("scene_adaptive"))
@@ -83,6 +98,7 @@ object QcyRowFormat : RowFormatter {
                 "noisy" -> Word("setting_scene_noisy")
                 "commuting" -> Word("setting_scene_commuting")
                 "indoor" -> Word("scene_indoor")
+                "outdoor" -> Word("scene_outdoor")
                 "anti_wind" -> Word("scene_wind")
                 else -> return null
             }

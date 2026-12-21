@@ -315,6 +315,20 @@ private fun BatteryPartRow(part: BatteryPart, state: EarbudState, store: Battery
             )
         }
         LevelBar(shownPercent)
+        val forecast = remember(store, part, now, shownPercent, charging) {
+            store?.let { BatteryEstimates.forecast(it.samples(now), part, now) }
+        }
+        val forecastMinutes = if (charging == true) forecast?.minutesToFull else forecast?.minutesToEmpty
+        if (forecastMinutes != null) {
+            Text(
+                stringResource(
+                    if (charging == true) R.string.battery_forecast_full else R.string.battery_forecast_empty,
+                    forecastDuration(forecastMinutes),
+                ),
+                style = Look.type.small,
+                color = Look.colors.secondaryText,
+            )
+        }
         Text(lastReadingText(last?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
     }
 }
@@ -451,4 +465,12 @@ private fun axisLabel(now: Long, rangeDays: Int): String {
         start.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, locale) + " · " +
             end.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, locale)
     }
+}
+
+
+@Composable
+private fun forecastDuration(minutes: Int): String = when {
+    minutes < 60 -> stringResource(R.string.battery_forecast_minutes, minutes)
+    minutes % 60 == 0 -> stringResource(R.string.battery_forecast_hours, minutes / 60)
+    else -> stringResource(R.string.battery_forecast_hours_minutes, minutes / 60, minutes % 60)
 }

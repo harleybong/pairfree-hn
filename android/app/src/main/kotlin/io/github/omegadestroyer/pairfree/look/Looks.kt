@@ -90,14 +90,26 @@ data class LookSpec(
 object Looks {
     val ALL: List<LookSpec> = BUILT_IN_LOOKS
 
-    const val DEFAULT = "studio"
+    const val DEFAULT = "sonin"
     private const val PREFS = "pairfree"
     private const val KEY = "look"
+    private const val SONIN_MIGRATED = "sonin_look_migrated"
 
     private var state: MutableStateFlow<LookSpec>? = null
 
     private fun stored(context: Context): LookSpec {
-        val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var id = prefs.getString(KEY, null)
+        // One-time Studio to Sonin migration (the rename): a phone on the old default, or with no
+        // choice stored, lands on Sonin once. Any other chosen look is kept, and choosing Studio
+        // again afterwards sticks, because the flag is already set.
+        if (!prefs.getBoolean(SONIN_MIGRATED, false)) {
+            if (id == null || id == "studio") {
+                id = DEFAULT
+                prefs.edit { putString(KEY, DEFAULT) }
+            }
+            prefs.edit { putBoolean(SONIN_MIGRATED, true) }
+        }
         return ALL.firstOrNull { it.id == id } ?: ALL.firstOrNull { it.id == DEFAULT } ?: ALL.first()
     }
 

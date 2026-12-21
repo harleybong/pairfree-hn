@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
@@ -62,6 +63,8 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
     var tick by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf<AutomationRule?>(null) }
     var creating by remember { mutableStateOf(false) }
+    // Back leaves the rule editor first, then the automation screen itself.
+    BackHandler(enabled = creating || editing != null) { creating = false; editing = null }
     val rules = remember(tick) { Automation.store(context).rules() }
     LifecycleStartEffect(Unit) {
         Automation.rescheduleAll(context)

@@ -1,7 +1,7 @@
 {
   "_about": "Sketchbook (docs/DESIGN.md, Looks): light, friendly, hand-drawn. The first look that changes more than colours: its own fonts, 2 px outlines with corners that are never quite alike, a hard shadow under panels and buttons, chosen secondary choices filled with peach, and the device drawings as cartoons, a flat teal fill set off from a heavier line.",
   "name": "Sketchbook",
-  "order": 4,
+  "order": 6,
   "light": {
     "background": "#EEF3EF",
     "panel": "#FBFCFA",

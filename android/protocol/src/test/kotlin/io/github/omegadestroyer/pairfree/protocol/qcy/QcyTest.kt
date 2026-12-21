@@ -282,6 +282,54 @@ class QcyTest {
         assertEquals("ff03230100", packet(s.set(Command.LDAC, 0)))
     }
 
+
+    @Test
+    fun theA30AiAncScenesReadBacksPollAndAdaptiveSpatialConflict() {
+        // The A30 panel names scene 1 indoor and 3 outdoor; item 54 says walking, medium noise,
+        // cancelling at the indoor scene. Manual changes re-read 17 and 54 and show no optimism
+        // while AI controls noise cancelling.
+        val s = QcySession(QcyModels.of(32893))
+        s.receive(settings("ff051703010102"))
+        s.receive(settings("ff0854060201010101"))
+        val scene = setting(s, "anc_scene") as Setting.Choice
+        assertEquals("indoor", scene.value)
+        assertEquals(listOf("adaptive", "indoor", "commuting", "outdoor", "anti_wind"), scene.options)
+        assertEquals(Setting.Information("qcy_ai_activity_now", "walking"), setting(s, "qcy_ai_activity_now"))
+        assertEquals(Setting.Information("qcy_ai_noise_now", "medium"), setting(s, "qcy_ai_noise_now"))
+        assertEquals(Setting.Information("qcy_ai_scene_now", "indoor"), setting(s, "qcy_ai_scene_now"))
+        assertEquals(Setting.Information("qcy_ai_controlled", "on"), setting(s, "qcy_ai_controlled"))
+        // The 30 s poll on the open channel re-reads battery, 17 and 54 while AI is on.
+        val poll = s.batteryRequests().map { GattEnvelope.out(it)!! }
+        assertEquals(3, poll.size)
+        assertTrue(poll.any { it.operation == GattEnvelope.READ })
+        assertEquals(
+            setOf(QcyItem.ANC_SETTING, QcyItem.AI_ANC),
+            poll.filter { it.operation == GattEnvelope.WRITE }.map { QcyPacket.parse(it.value).single().item }.toSet(),
+        )
+        // A manual scene change writes 17, re-reads 17 and 54, and the shown scene stays the
+        // reported indoor one until the earbuds answer.
+        assertEquals("ff051703010302", packet(s.change(SettingChange.Choice("anc_scene", "outdoor"))))
+        assertEquals(
+            setOf(QcyItem.ANC_SETTING, QcyItem.AI_ANC),
+            s.takeReadBacks().map { QcyPacket.parse(GattEnvelope.out(it)!!.value).single().item }.toSet(),
+        )
+        assertEquals("indoor", (setting(s, "anc_scene") as Setting.Choice).value)
+        // The AI switch re-reads 54 and 17; a matrix cell re-reads 56, 54 and 17.
+        s.receive(settings("ff2f562d" + "0100010102" + "0101010102" + "0102010202" + "0200010101" + "0201010102" + "0202010402" + "0300010400" + "0301010400" + "0302010402"))
+        assertEquals("anc_indoor_3", (setting(s, "qcy_ai_2_1") as Setting.Choice).value)
+        packet(s.change(SettingChange.Choice("qcy_ai_2_1", "anc_outdoor_2")))
+        assertEquals(
+            setOf(QcyItem.AI_ANC_CONFIG, QcyItem.AI_ANC, QcyItem.ANC_SETTING),
+            s.takeReadBacks().map { QcyPacket.parse(GattEnvelope.out(it)!!.value).single().item }.toSet(),
+        )
+        packet(s.change(SettingChange.Toggle("qcy_ai_anc", false)))
+        assertEquals(
+            setOf(QcyItem.AI_ANC, QcyItem.ANC_SETTING),
+            s.takeReadBacks().map { QcyPacket.parse(GattEnvelope.out(it)!!.value).single().item }.toSet(),
+        )
+        assertEquals(Setting.Toggle("qcy_ai_anc", true), setting(s, "qcy_ai_anc"), "no optimism: the switch waits for item 54")
+    }
+
     // The vectors of the next tests are those of grosserknallkopf's pull request #359 (issue #190), read on a MeloBuds N65 with the app he names, unless a
     // comment says PairFree's own: the saved capture in data/qcy/reports predates these rows, so no capture of ours holds them.
     @Test

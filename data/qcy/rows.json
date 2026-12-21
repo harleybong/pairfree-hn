@@ -27,7 +27,12 @@
     "qcy_phones_connected": "setting_qcy_phones_connected",
     "qcy_phones_paired": "setting_qcy_phones_paired",
     "qcy_spatial": "setting_op_spatial",
-    "qcy_touch_sensitivity": "setting_qcy_touch_sensitivity"
+    "qcy_touch_sensitivity": "setting_qcy_touch_sensitivity",
+    "qcy_ai_activity_now": "setting_qcy_ai_activity_now",
+    "qcy_ai_noise_now": "setting_qcy_ai_noise_now",
+    "qcy_ai_scene_now": "setting_qcy_ai_scene_now",
+    "qcy_ai_controlled": "setting_qcy_ai_controlled",
+    "qcy_adaptive_spatial_conflict": "setting_qcy_adaptive_spatial_conflict"
   },
   "groups": {
     "ai_matrix": "setting_qcy_ai_group",
@@ -126,5 +131,12 @@
         "confirm": "setting_sh_peer_delete_confirm"
       }
     }
-  }
+  },
+  "information_words": [
+    "qcy_ai_activity_now",
+    "qcy_ai_noise_now",
+    "qcy_ai_scene_now",
+    "qcy_ai_controlled",
+    "qcy_adaptive_spatial_conflict"
+  ]
 }

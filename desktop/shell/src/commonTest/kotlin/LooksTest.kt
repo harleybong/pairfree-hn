@@ -7,11 +7,11 @@ import kotlin.test.assertTrue
 
 class LooksTest {
     @Test
-    fun everyLookFileIsALookAndStudioIsFirst() {
-        assertEquals(listOf("studio", "studio-light", "material-you", "sketchbook"), BUILT_IN_LOOKS.map { it.id })
-        assertEquals("look_material_you", BUILT_IN_LOOKS[2].nameKey)
-        assertEquals("System", DesktopStrings("en").text(BUILT_IN_LOOKS[2].nameKey))
-        assertEquals("Studio", DesktopStrings("en").text(BUILT_IN_LOOKS[0].nameKey))
+    fun everyLookFileIsALookAndSoninIsFirst() {
+        assertEquals(listOf("sonin", "sonin-oled", "studio", "studio-light", "material-you", "sketchbook"), BUILT_IN_LOOKS.map { it.id })
+        assertEquals("look_material_you", BUILT_IN_LOOKS[4].nameKey)
+        assertEquals("System", DesktopStrings("en").text(BUILT_IN_LOOKS[4].nameKey))
+        assertEquals("Sonin", DesktopStrings("en").text(BUILT_IN_LOOKS[0].nameKey))
     }
 
     @Test
@@ -23,9 +23,19 @@ class LooksTest {
     }
 
     @Test
-    fun anUnknownIdIsStudio() {
-        assertEquals("studio", DesktopLook.byId("nonsense").id)
-        assertEquals("studio", DesktopLook.byId(null).id)
+    fun anUnknownIdIsSonin() {
+        assertEquals("sonin", DesktopLook.byId("nonsense").id)
+        assertEquals("sonin", DesktopLook.byId(null).id)
+    }
+
+    @Test
+    fun soninIsGraphiteAndOrangeAndItsOledTwinIsPureBlack() {
+        val sonin = DesktopLook.byId("sonin")
+        assertEquals(0xFF202124.toInt(), (sonin.palette(false).background as Tone.Fixed).argb)
+        assertEquals(0xFFFF7A1A.toInt(), (sonin.palette(false).accent as Tone.Fixed).argb)
+        val oled = DesktopLook.byId("sonin-oled")
+        assertEquals(0xFF000000.toInt(), (oled.palette(false).background as Tone.Fixed).argb)
+        assertTrue(oled.isDark(night = false) && oled.isDark(night = true))
     }
 
     @Test

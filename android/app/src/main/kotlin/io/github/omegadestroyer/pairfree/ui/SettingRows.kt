@@ -57,12 +57,12 @@ internal fun SettingGroups(groups: List<SettingGroup>, tab: SettingTab, onChange
     val shown = remember(groups, tab) { groups.filter { it.tab == tab } }
     // QCY's AI noise cancelling matrix is nine cells (standing, walking and running, each
     // at low, medium and high noise): the section starts closed so the home tab stays
-    // short, its switch stays in reach, and tapping the header opens the matrix.
+    // short, its switch and the current activity, noise and scene stay in reach, and tapping the header opens the matrix.
     var aiMatrixOpen by rememberSaveable { mutableStateOf(false) }
     for (group in shown) {
         val collapsible = group.key == AI_MATRIX_GROUP
         val settings = if (collapsible && !aiMatrixOpen) {
-            group.settings.filterIsInstance<Setting.Toggle>()
+            group.settings.filter { it is Setting.Toggle || it is Setting.Information }
         } else {
             group.settings
         }
@@ -232,7 +232,7 @@ private fun FitTone(active: Boolean) {
 private fun FindTone(active: Boolean, group: SettingGroup) {
     val context = LocalContext.current
     val player = remember { io.github.omegadestroyer.pairfree.hearing.TonePlayer(context) }
-    fun muted(key: String) = group.settings.filterIsInstance<Setting.Toggle>().any { it.key == key && it.on }
+    fun muted(key: String) = group.settings.filter { it is Setting.Toggle || it is Setting.Information }.any { it.key == key && it.on }
     val left = !muted("find_mute_left")
     val right = !muted("find_mute_right")
     DisposableEffect(active) {

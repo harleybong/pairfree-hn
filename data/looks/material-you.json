@@ -1,7 +1,7 @@
 {
   "_about": "Material You: the phone's own colours (Android 12's wallpaper palette, read as system colours, without the Material library), the phone's font, rounder corners and panels without outlines. It has a dark and a light palette, so it follows the phone's dark mode.",
   "name": "Material You",
-  "order": 3,
+  "order": 5,
   "dark": {
     "background": "system_neutral1_900",
     "panel": "system_neutral2_800",

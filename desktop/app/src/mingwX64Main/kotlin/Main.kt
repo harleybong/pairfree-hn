@@ -113,6 +113,7 @@ fun main(args: Array<String>) {
         val equalizer = Equalizer(settings, scope, { frames -> connection.sendEq(frames) }, { DesktopStrings(settings.language).text("eq_imported_name") })
         val opener = EqOpener(connection, equalizer, scope)
         val app = DesktopApp(connection, equalizer, settings, host, ::windowsColors, invalidate) { block -> scope.launch { block() } }
+        app.openSection(args.firstOrNull { it.startsWith("--tab=") }?.removePrefix("--tab="))
         scope.launch {
             combine(connection.status, connection.state) { s, e -> s to e }.collect { (status, state) ->
                 // The equalizer opens for the connected earbuds as Android's screens open it, and a new channel gets the curve this computer last set.

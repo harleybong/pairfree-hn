@@ -66,37 +66,37 @@ private val H3_EQ: EqState = run {
 }
 
 @Composable
-private fun Connected(tab: Tab, eq: EqState = H3_EQ, look: String = Looks.DEFAULT) {
+private fun Connected(tab: Tab, eq: EqState = H3_EQ, look: String = Looks.DEFAULT, sub: EarbudsSub? = null) {
     LookTheme(Looks.ALL.first { it.id == look }) {
         // Padded for the system bars as in PairFreeApp, so a preview run on a device matches the app.
         Box(Modifier.background(Look.colors.background).safeDrawingPadding()) {
-            ConnectedScreen(H3, H3_STATE, NoActions, eq, NoEqActions, tab)
+            ConnectedScreen(H3, H3_STATE, NoActions, eq, NoEqActions, tab, sub)
         }
     }
 }
 
-@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF101214, showBackground = true)
+@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF202124, showBackground = true)
 @Composable
-private fun HomePreview() = Connected(Tab.HOME)
+private fun HomePreview() = Connected(Tab.EARBUDS)
 
-@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF101214, showBackground = true)
+@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF202124, showBackground = true)
 @Composable
-private fun SoundPreview() = Connected(Tab.SOUND)
+private fun SoundPreview() = Connected(Tab.EARBUDS, sub = EarbudsSub.SOUND)
 
 /** A preset is on: drawn read-only, on a wider scale when it reaches past the sliders' range. */
-@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF101214, showBackground = true)
+@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF202124, showBackground = true)
 @Composable
-private fun SoundPresetPreview() = Connected(Tab.SOUND, H3_EQ.copy(setting = H3_EQ.setting.copy(profileId = EqProfile.PRESET + "Book Whisper")))
+private fun SoundPresetPreview() = Connected(Tab.EARBUDS, H3_EQ.copy(setting = H3_EQ.setting.copy(profileId = EqProfile.PRESET + "Book Whisper")), sub = EarbudsSub.SOUND)
 
-@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF101214, showBackground = true)
+@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF202124, showBackground = true)
 @Composable
-private fun ControlsPreview() = Connected(Tab.CONTROLS)
+private fun ControlsPreview() = Connected(Tab.EARBUDS, sub = EarbudsSub.CONTROLS)
 
-@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF101214, showBackground = true)
+@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF202124, showBackground = true)
 @Composable
-private fun DevicePreview() = Connected(Tab.DEVICE)
+private fun DevicePreview() = Connected(Tab.SETTINGS)
 
-@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF101214, showBackground = true)
+@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF202124, showBackground = true)
 @Composable
 private fun FitTestPreview() {
     LookTheme {
@@ -110,28 +110,40 @@ private fun FitTestPreview() {
 
 @Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFFF4F2ED, showBackground = true)
 @Composable
-private fun HomeStudioLightPreview() = Connected(Tab.HOME, look = "studio-light")
+private fun HomeStudioLightPreview() = Connected(Tab.EARBUDS, look = "studio-light")
 
 @Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFFF4F2ED, showBackground = true)
 @Composable
-private fun SoundStudioLightPreview() = Connected(Tab.SOUND, look = "studio-light")
+private fun SoundStudioLightPreview() = Connected(Tab.EARBUDS, look = "studio-light", sub = EarbudsSub.SOUND)
 
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
-private fun HomeMaterialYouPreview() = Connected(Tab.HOME, look = "material-you")
+private fun HomeMaterialYouPreview() = Connected(Tab.EARBUDS, look = "material-you")
 
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
-private fun SoundMaterialYouPreview() = Connected(Tab.SOUND, look = "material-you")
+private fun SoundMaterialYouPreview() = Connected(Tab.EARBUDS, look = "material-you", sub = EarbudsSub.SOUND)
 
 @Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFFEEF3EF, showBackground = true)
 @Composable
-private fun HomeSketchbookPreview() = Connected(Tab.HOME, look = "sketchbook")
+private fun HomeSketchbookPreview() = Connected(Tab.EARBUDS, look = "sketchbook")
 
 @Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFFEEF3EF, showBackground = true)
 @Composable
-private fun SoundSketchbookPreview() = Connected(Tab.SOUND, look = "sketchbook")
+private fun SoundSketchbookPreview() = Connected(Tab.EARBUDS, look = "sketchbook", sub = EarbudsSub.SOUND)
 
 @Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFFEEF3EF, showBackground = true)
 @Composable
-private fun ControlsSketchbookPreview() = Connected(Tab.CONTROLS, look = "sketchbook")
+private fun ControlsSketchbookPreview() = Connected(Tab.EARBUDS, look = "sketchbook", sub = EarbudsSub.CONTROLS)
+
+@Preview(widthDp = 390, heightDp = 844, backgroundColor = 0xFF000000, showBackground = true)
+@Composable
+private fun HomeSoninOledPreview() = Connected(Tab.EARBUDS, look = "sonin-oled")
+
+@Preview(widthDp = 800, heightDp = 1280, backgroundColor = 0xFF202124, showBackground = true)
+@Composable
+private fun HomeTabletPreview() = Connected(Tab.EARBUDS)
+
+@Preview(widthDp = 1280, heightDp = 800, backgroundColor = 0xFF202124, showBackground = true)
+@Composable
+private fun ProfilesTabletLandscapePreview() = Connected(Tab.PROFILES)

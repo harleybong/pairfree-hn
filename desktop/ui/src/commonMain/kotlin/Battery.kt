@@ -210,10 +210,22 @@ internal class BatteryPage(
                     120f,
                 ),
                 LevelBar(shownPercent?.let { it / 100f }, warnWhenLow = true),
+                forecastNote(part, store, now, charging),
                 note(lastReadingText(s, last?.epochSeconds, now, local)),
             ),
             6f,
         )
+    }
+    private fun forecastNote(part: BatteryPart, store: BatteryHistoryStore?, now: Long, charging: Boolean?): Widget {
+        val forecast = store?.let { BatteryEstimates.forecast(it.samples(now), part, now) }
+        val minutes = if (charging == true) forecast?.minutesToFull else forecast?.minutesToEmpty
+        if (minutes == null) return Label("", theme.small, theme.secondaryText)
+        val duration = when {
+            minutes < 60 -> s.text("battery_forecast_minutes", minutes)
+            minutes % 60 == 0 -> s.text("battery_forecast_hours", minutes / 60)
+            else -> s.text("battery_forecast_hours_minutes", minutes / 60, minutes % 60)
+        }
+        return note(s.text(if (charging == true) "battery_forecast_full" else "battery_forecast_empty", duration))
     }
 }
 

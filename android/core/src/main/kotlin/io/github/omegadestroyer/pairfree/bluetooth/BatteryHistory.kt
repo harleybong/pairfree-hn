@@ -69,6 +69,14 @@ data class BatteryAlert(val device: Paired, val percent: Int, val threshold: Int
 data class BatteryEstimate(val chargesRemaining: Double? = null, val daysToEmpty: Double? = null)
 
 /**
+ * Learned time forecast for one part, from this device's own reading history: how long
+ * the current level lasts at the observed drain pace, and how long charging to full
+ * takes at the observed charge pace. Either side is null until the history holds enough
+ * observed movement in that direction. No fixed factor is ever guessed.
+ */
+data class BatteryForecast(val minutesToEmpty: Int? = null, val minutesToFull: Int? = null)
+
+/**
  * Battery history for one device in the app's own settings text. Android and desktop
  * each keep the readings they received; nothing is merged or sent anywhere. Samples are
  * kept for seven days, at most one a minute unless a value changes, and a steady reading
@@ -227,6 +235,39 @@ object BatteryEstimates {
             (recent.last().case ?: 0).toDouble() / typical
         } else null
         return BatteryEstimate(chargesRemaining = charges, daysToEmpty = days)
+    }
+
+    /**
+     * The learned forecast for [part] at its latest level. Drain pace comes from
+     * intervals where the part was not charging and its level fell; charge pace from
+     * intervals where it was charging and its level rose. Gaps over two hours are not
+     * observed use and do not count. A direction needs at least 30 observed minutes and
+     * 5 points of movement, so a quantized percentage cannot invent a pace.
+     */
+    fun forecast(samples: List<BatterySample>, part: BatteryPart, nowSeconds: Long): BatteryForecast {
+        val recent = samples.filter { it.epochSeconds >= nowSeconds - 7L * 24 * 60 * 60 && it.percent(part) != null }
+        val level = recent.lastOrNull()?.percent(part) ?: return BatteryForecast()
+        var drainPoints = 0; var drainSeconds = 0L
+        var chargePoints = 0; var chargeSeconds = 0L
+        for ((a, b) in recent.zipWithNext()) {
+            val gap = b.epochSeconds - a.epochSeconds
+            if (gap <= 0 || gap > 2L * 60 * 60) continue
+            val before = a.percent(part) ?: continue
+            val after = b.percent(part) ?: continue
+            when {
+                b.charging(part) == true && after > before -> { chargePoints += after - before; chargeSeconds += gap }
+                b.charging(part) != true && after < before -> { drainPoints += before - after; drainSeconds += gap }
+            }
+        }
+        fun minutes(points: Int, seconds: Long, remaining: Int): Int? {
+            if (points < 5 || seconds < 30L * 60 || remaining <= 0) return null
+            val perHour = points / (seconds / 3600.0)
+            return if (perHour > 0) (remaining / perHour * 60).roundToInt().coerceAtLeast(1) else null
+        }
+        return BatteryForecast(
+            minutesToEmpty = minutes(drainPoints, drainSeconds, level),
+            minutesToFull = minutes(chargePoints, chargeSeconds, 100 - level),
+        )
     }
 
     /** One decimal, without pretending the history knows more than it does. */

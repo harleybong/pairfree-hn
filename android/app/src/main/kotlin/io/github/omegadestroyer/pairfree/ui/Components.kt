@@ -2,7 +2,9 @@ package io.github.omegadestroyer.pairfree.ui
 
 import io.github.omegadestroyer.pairfree.Languages
 import io.github.omegadestroyer.pairfree.look.Looks
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -775,5 +777,35 @@ fun LookButton(modifier: Modifier = Modifier) {
             onPick = { Looks.choose(context, it) },
             onDismiss = { picking = false },
         )
+    }
+}
+
+/** The project's Ko-fi page, the same one the owner's other apps open. */
+const val KOFI_URL = "https://ko-fi.com/harleynascimento"
+
+/**
+ * Support on Ko-fi, in Settings: nothing is fetched, sent or tracked; the browser opens only
+ * when the button is tapped, as in the owner's other apps.
+ */
+@Composable
+fun KofiPanel(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var failed by remember { mutableStateOf(false) }
+    Panel(modifier) {
+        Label(stringResource(R.string.kofi_title))
+        Text(stringResource(R.string.kofi_body), style = Look.type.small, color = Look.colors.secondaryText)
+        AppButton(
+            stringResource(R.string.kofi_open),
+            {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KOFI_URL)))
+                    failed = false
+                } catch (_: ActivityNotFoundException) {
+                    failed = true
+                }
+            },
+            Modifier.fillMaxWidth(),
+        )
+        if (failed) Text(stringResource(R.string.kofi_failed), style = Look.type.small, color = Look.colors.destructive)
     }
 }

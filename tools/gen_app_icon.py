@@ -1,5 +1,5 @@
-"""Draws PairFree's program icon (desktop/app/PairFree.ico) from the same shapes as the Android launcher icon (res/drawable/ic_launcher_foreground.xml):
-a dot with two sound arcs in Studio amber on the dark Studio background. Needs Pillow.
+"""Draws Sonin's program icon (the file keeps its old name for the updater) (desktop/app/PairFree.ico) from the same shapes as the Android launcher icon (res/drawable/ic_launcher_foreground.xml):
+an orange dot with sound arcs on graphite. Needs Pillow.
 
     python tools/gen_app_icon.py
 """
@@ -10,8 +10,8 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = ROOT / "desktop" / "app" / "PairFree.ico"
-BACK = (0x10, 0x12, 0x14, 255)
-AMBER = (0xE6, 0xA2, 0x3C, 255)
+BACK = (0x20, 0x21, 0x24, 255)
+AMBER = (0xFF, 0x7A, 0x1A, 255)
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 SCALE = 8  # supersampling, for edges that are smooth at every size
 

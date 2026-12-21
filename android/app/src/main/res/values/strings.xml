@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      PairFree's text, all of it: the one file a translation is made from (docs/TRANSLATING.md).
+      Sonin's text, all of it: the one file a translation is made from (docs/TRANSLATING.md).
       A translation is a copy of this file at res/values-<language code>/strings.xml with the texts changed and the
       names left as they are. Keep the placeholders (%1$s, %2$d, %%) and the escapes (\' \" \n). Leave out the entries
       marked translatable="false". An entry a translation leaves out shows in English, so a partial translation works.
       The sections: the first screens, Home, a brand's own settings by brand, the fit test, the recording, the widget,
       and at the end the EQ preset names, which are generated.
     -->
-    <string name="app_name" translatable="false">PairFree</string>
+    <string name="app_name" translatable="false">Sonin</string>
 
     <!-- The app's language. %1$s is the language's own name, or app_language_system. -->
     <string name="app_language">Language: %1$s</string>
@@ -22,16 +22,16 @@
     <string name="look_studio_light">Studio Light</string>
     <string name="look_material_you">Material You</string>
     <string name="look_sketchbook">Sketchbook</string>
-    <!-- Home tab, when PairFree can reach the earbuds' settings but the phone is not playing sound through them (issue #48). -->
+    <!-- Home tab, when Sonin can reach the earbuds' settings but the phone is not playing sound through them (issue #48). -->
     <string name="sound_link_title">This phone is not playing through these earbuds</string>
     <string name="sound_link_connected">They are connected, but Android is sending sound somewhere else.</string>
-    <string name="sound_link_none">PairFree can reach their settings, but Android has not connected them for sound. That happens when another device is using them.</string>
+    <string name="sound_link_none">Sonin can reach their settings, but Android has not connected them for sound. That happens when another device is using them.</string>
     <string name="sound_link_use">Use for sound on this phone</string>
     <string name="sound_link_asked">Android was asked to switch. If nothing changes in a few seconds, choose them in Bluetooth settings.</string>
     <string name="sound_link_refused">Android did not take the request on this phone. Choose them in Bluetooth settings.</string>
 
     <string name="permission_title">Bluetooth access</string>
-    <string name="permission_body">PairFree talks to your earbuds over Bluetooth, and Android asks you to allow that. Later it may ask for two more things, both only for its status notification and both optional: to show notifications, and to link PairFree to your earbuds so the notification can appear when they connect.</string>
+    <string name="permission_body">Sonin talks to your earbuds over Bluetooth, and Android asks you to allow that. Later it may ask for two more things, both only for its status notification and both optional: to show notifications, and to link Sonin to your earbuds so the notification can appear when they connect.</string>
     <string name="permission_allow">Allow Bluetooth access</string>
     <string name="permission_denied">Without Bluetooth access the app cannot reach your earbuds.</string>
     <string name="permission_settings">Open app settings</string>
@@ -44,7 +44,7 @@
     <string name="qcy_sound_only_battery">Last known battery: %1$s</string>
     <string name="qcy_resume_control">Resume control</string>
     <string name="desktop_qcy_sound_only">Connected for sound, control released</string>
-    <string name="desktop_qcy_sound_only_body">These earbuds are connected to this phone for sound, but PairFree is not holding their control channel, so another device can use it. The battery below is the last reading this phone received. Connect the control to change their settings here.</string>
+    <string name="desktop_qcy_sound_only_body">These earbuds are connected to this phone for sound, but Sonin is not holding their control channel, so another device can use it. The battery below is the last reading this phone received. Connect the control to change their settings here.</string>
     <!-- Desktop apps only (Windows, macOS): the Android app does not show it. -->
     <string name="try_again">Try again</string>
     <string name="desktop_settings">Settings</string>
@@ -71,8 +71,8 @@
     <string name="desktop_autostart">Start with Windows</string>
     <string name="desktop_on_off">%1$s: %2$s</string>
     <string name="desktop_settings_file">Settings file: %1$s</string>
-    <string name="desktop_close_question">What should the close button do? Yes minimises PairFree to the tray, where it keeps running; No closes the app. You can change this in Settings.</string>
-    <string name="desktop_tray_open">Open PairFree</string>
+    <string name="desktop_close_question">What should the close button do? Yes minimises Sonin to the tray, where it keeps running; No closes the app. You can change this in Settings.</string>
+    <string name="desktop_tray_open">Open Sonin</string>
     <string name="desktop_tray_exit">Exit</string>
     <string name="desktop_tray_disconnect">Disconnect</string>
     <string name="desktop_tray_noise">Noise control</string>
@@ -82,45 +82,45 @@
     <string name="desktop_tray_qcy_connect">Connect control</string>
     <string name="desktop_tray_qcy_connecting">Connecting control...</string>
     <!-- %1$s is the earbuds' name. -->
-    <string name="desktop_tray_qcy_released_tip">PairFree-HN · %1$s with control released</string>
+    <string name="desktop_tray_qcy_released_tip">Sonin · %1$s with control released</string>
     <string name="desktop_qcy_released_title">QCY control released</string>
-    <string name="desktop_qcy_released_body">When hidden in the tray, PairFree releases QCY control so the phone can connect. Open the window to reconnect.</string>
+    <string name="desktop_qcy_released_body">When hidden in the tray, Sonin releases QCY control so the phone can connect. Open the window to reconnect.</string>
     <string name="desktop_qcy_connect_failed_title">Could not connect the control</string>
-    <string name="desktop_qcy_connect_failed_body">Open PairFree to see the connection report.</string>
+    <string name="desktop_qcy_connect_failed_body">Open Sonin to see the connection report.</string>
     <string name="desktop_qcy_linux_note">On Linux, QCY does not have a control channel yet. QCY profiles, battery and settings work on Android and Windows.</string>
-    <string name="desktop_test_no_volume">PairFree cannot set this computer\'s volume, which the test needs. On Linux it uses the pactl command (PulseAudio or PipeWire) and one of paplay, pw-play or aplay.</string>
+    <string name="desktop_test_no_volume">Sonin cannot set this computer\'s volume, which the test needs. On Linux it uses the pactl command (PulseAudio or PipeWire) and one of paplay, pw-play or aplay.</string>
     <string name="desktop_fit_quiet">Before you start, stop any other sound playing on this computer (music, video, a call): the test is spoiled by it.</string>
     <string name="desktop_fit_sound_playing">Sound is playing on this computer right now. Stop it before you start the test.</string>
     <string name="desktop_update_title">Updates</string>
-    <string name="desktop_update_toggle">Check for a newer version when PairFree starts</string>
+    <string name="desktop_update_toggle">Check for a newer version when Sonin starts</string>
     <string name="desktop_update_question_title">Check for updates?</string>
-    <string name="desktop_update_question">PairFree can check for a newer version on GitHub when it starts. It asks only GitHub\'s release page, and sends nothing about you or your earbuds. You can change this in Settings.</string>
+    <string name="desktop_update_question">Sonin can check for a newer version on GitHub when it starts. It asks only GitHub\'s release page, and sends nothing about you or your earbuds. You can change this in Settings.</string>
     <string name="desktop_update_yes">Check for updates</string>
     <string name="desktop_update_no">Do not check</string>
     <string name="desktop_update_check_now">Check now</string>
     <string name="desktop_update_checking">Checking…</string>
-    <string name="desktop_update_latest">PairFree is up to date.</string>
+    <string name="desktop_update_latest">Sonin is up to date.</string>
     <string name="desktop_update_available">Version %1$s is available.</string>
     <string name="desktop_update_install">Install and restart</string>
     <string name="desktop_update_installing">Downloading and checking the new version…</string>
     <string name="desktop_update_failed">Could not check for or install an update: %1$s</string>
     <string name="desktop_update_open_page">Open the release page</string>
-    <string name="desktop_update_no_key">This copy of PairFree has no key to check downloads with, so it cannot install an update itself.</string>
+    <string name="desktop_update_no_key">This copy of Sonin has no key to check downloads with, so it cannot install an update itself.</string>
     <string name="desktop_update_sidebar">Update available</string>
     <string name="no_paired">No supported earbuds paired. Pair them in the Bluetooth settings first.</string>
     <string name="bluetooth_off">Bluetooth is off.</string>
     <string name="bluetooth_settings">Bluetooth settings</string>
     <string name="notification_settings">Notification settings</string>
-    <string name="privacy_line">No account. No internet. Nothing leaves this phone.</string>
+    <string name="privacy_line">No account. Network only for the update check and Ko-fi, when you tap. Nothing else leaves this phone.</string>
     <string name="failed_could_not_open">Could not reach the controls of %1$s. Close %2$s if it is open, check the earbuds are connected for audio, then try again.</string>
     <string name="failed_could_not_open_airpods">Could not reach the controls of %1$s. Check they are connected for audio (in your ears or the case open), then try again.</string>
     <string name="failed_lost">The connection to %1$s dropped.</string>
     <string name="failed_bluetooth_off">Bluetooth is off.</string>
-    <string name="failed_no_permission">Bluetooth access is turned off for PairFree.</string>
+    <string name="failed_no_permission">Bluetooth access is turned off for Sonin.</string>
     <string name="failed_needs_newer_android">The settings of %1$s need Android 17 on this phone. Before Android 17, Android\'s Bluetooth opens their channel only on Pixels with Android 16 QPR3 and on OnePlus, OPPO and realme phones with Android 16.</string>
-    <string name="failed_hidden_by_android">This version of Android hides from apps the Bluetooth socket that the settings of %1$s need, even after PairFree asked Android to show it to PairFree alone (no root is used). Send the connection report so the project can see what this phone does.</string>
-    <string name="failed_not_found">PairFree could not find %1$s nearby over Bluetooth. Take the earbuds out of the case, check they are connected for audio, close the official app, then try again.</string>
-    <string name="failed_no_scan_permission">To reach %1$s, PairFree has to look for it nearby over Bluetooth, which needs your permission to find nearby devices. PairFree never uses that for your location.</string>
+    <string name="failed_hidden_by_android">This version of Android hides from apps the Bluetooth socket that the settings of %1$s need, even after Sonin asked Android to show it to Sonin alone (no root is used). Send the connection report so the project can see what this phone does.</string>
+    <string name="failed_not_found">Sonin could not find %1$s nearby over Bluetooth. Take the earbuds out of the case, check they are connected for audio, close the official app, then try again.</string>
+    <string name="failed_no_scan_permission">To reach %1$s, Sonin has to look for it nearby over Bluetooth, which needs your permission to find nearby devices. Sonin never uses that for your location.</string>
 
     <string name="connected">Connected</string>
     <string name="reconnecting">Reconnecting…</string>
@@ -177,7 +177,7 @@
     <string name="needs_ldac_off">Turn LDAC off to use this</string>
     <string name="ldac_phone_note">Your phone picks the codec. On Samsung phones, also check that LDAC is on for these earbuds in the phone\'s Bluetooth settings.</string>
     <string name="ldac_on_title">Turn on LDAC on the phone too</string>
-    <string name="ldac_on_body">The earbuds now offer LDAC, but your phone picks the codec it plays. On Samsung phones, open Bluetooth settings, tap the gear next to these earbuds and check that LDAC is on there. Other phones may have a similar switch, such as HD audio. Android does not tell PairFree which codec the phone uses. Where the earbuds report it, it shows as Codec in use.</string>
+    <string name="ldac_on_body">The earbuds now offer LDAC, but your phone picks the codec it plays. On Samsung phones, open Bluetooth settings, tap the gear next to these earbuds and check that LDAC is on there. Other phones may have a similar switch, such as HD audio. Android does not tell Sonin which codec the phone uses. Where the earbuds report it, it shows as Codec in use.</string>
     <string name="close">Close</string>
     <string name="ldac_or_multipoint">On these earbuds LDAC and two devices take turns: turning one off turns the other on. The earbuds reconnect each time, which takes a few seconds.</string>
 
@@ -212,7 +212,7 @@
     <string name="profile_wind">Wind detection</string>
     <string name="profile_anc">ANC</string>
     <string name="profile_eq">EQ</string>
-    <string name="profile_conflict_ldac_multipoint">LDAC and multipoint do not stay on together on these earbuds. When applying, PairFree turns multipoint off before turning LDAC on.</string>
+    <string name="profile_conflict_ldac_multipoint">LDAC and multipoint do not stay on together on these earbuds. When applying, Sonin turns multipoint off before turning LDAC on.</string>
     <string name="profiles_restore">Restore default</string>
     <!-- %1$s is the profile's name. -->
     <string name="profile_restore_title">Restore the %1$s profile?</string>
@@ -221,7 +221,7 @@
 
     <string name="reapply_title">When reconnecting</string>
     <string name="reapply_switch">Reapply my settings</string>
-    <string name="reapply_note">When the earbuds connect, PairFree checks the settings below and writes only what is different.</string>
+    <string name="reapply_note">When the earbuds connect, Sonin checks the settings below and writes only what is different.</string>
     <string name="reapply_anc_eq">ANC and EQ</string>
     <string name="reapply_anc_eq_note">Reapplies the noise mode and the EQ preset chosen on this device.</string>
     <string name="reapply_toggles">Earbud switches</string>
@@ -242,22 +242,27 @@
     <string name="battery_history_24h">24 hours</string>
     <string name="battery_history_7d">7 days</string>
     <string name="battery_history_empty_title">History still empty</string>
-    <string name="battery_history_empty">Connect the earbuds a few times for PairFree to build the graph. The readings stay on this device.</string>
+    <string name="battery_history_empty">Connect the earbuds a few times for Sonin to build the graph. The readings stay on this device.</string>
     <string name="battery_estimate_title">Case estimate</string>
     <string name="battery_estimate_charges">About %1$s full charges left</string>
     <string name="battery_estimate_days">At the pace of the last 7 days, the case may run out in about %1$s days.</string>
     <string name="battery_estimate_honest">Estimate from the reading history. The earbuds report only the percentage, with no voltage or exact capacity.</string>
     <string name="battery_estimate_none">There are not enough readings to estimate yet.</string>
     <string name="battery_estimate_none_note">The estimate appears after a few days of use and readings at different levels.</string>
+    <string name="battery_forecast_empty">About %1$s left at your pace of use</string>
+    <string name="battery_forecast_full">About %1$s to full at the observed charging pace</string>
+    <string name="battery_forecast_minutes">%1$d min</string>
+    <string name="battery_forecast_hours">%1$d h</string>
+    <string name="battery_forecast_hours_minutes">%1$d h %2$d min</string>
     <string name="battery_alert_title">Low battery alert</string>
     <string name="battery_alert_switch">Alert on low case battery</string>
     <string name="battery_alert_note">Warns when a new reading shows the case at or below the chosen limit.</string>
     <string name="battery_alert_at">Warn at:</string>
-    <string name="battery_alert_limit">The alert fires when PairFree reads the battery. It does not hold the QCY channel in the background just to watch the closed case.</string>
+    <string name="battery_alert_limit">The alert fires when Sonin reads the battery. It does not hold the QCY channel in the background just to watch the closed case.</string>
     <string name="battery_graph_point">%1$s: %2$s</string>
     <string name="battery_graph_point_today">Today at %1$s</string>
     <string name="battery_alert_permission_title">Allow notifications?</string>
-    <string name="battery_alert_permission_body">PairFree uses notifications to warn when the case battery is low.</string>
+    <string name="battery_alert_permission_body">Sonin uses notifications to warn when the case battery is low.</string>
     <string name="battery_alert_permission_continue">Continue</string>
     <string name="battery_alert_permission_not_now">Not now</string>
     <!-- Automation by time and place (the approved preview, section 5). Android only. -->
@@ -300,16 +305,16 @@
     <string name="automation_place_name_hint">Home</string>
     <string name="automation_use_location">Use my current location</string>
     <string name="automation_location_set">Place set from your current location.</string>
-    <string name="automation_location_failed">PairFree could not read your location. Try again outdoors or with location on.</string>
+    <string name="automation_location_failed">Sonin could not read your location. Try again outdoors or with location on.</string>
     <string name="automation_radius">Radius</string>
     <string name="automation_radius_value">%1$d m</string>
     <string name="automation_arrive">Arriving</string>
     <string name="automation_leave">Leaving</string>
-    <string name="automation_place_privacy">The place stays on this phone only. PairFree does not send your location to the internet.</string>
+    <string name="automation_place_privacy">The place stays on this phone only. Sonin does not send your location to the internet.</string>
     <string name="automation_place_missing">Set the place to save this automation.</string>
     <string name="automation_restart_warning">This profile may restart the earbuds when applied. The sound may drop for some seconds.</string>
     <string name="automation_notifications_title">Allow notifications?</string>
-    <string name="automation_notifications_body">PairFree uses notifications to tell you when an automation runs, when it fails and when the case is low.</string>
+    <string name="automation_notifications_body">Sonin uses notifications to tell you when an automation runs, when it fails and when the case is low.</string>
     <string name="automation_not_now">Not now</string>
     <string name="automation_continue">Continue</string>
     <string name="automation_no_notifications">Without notifications, you will not be told when this rule runs or fails.</string>
@@ -317,11 +322,11 @@
     <string name="automation_exact_body">With an exact alarm, the rule runs at the chosen time. Without it, Android may delay the automation by some minutes to save battery.</string>
     <string name="automation_use_approximate">Use approximate time</string>
     <string name="automation_location_title">Allow location?</string>
-    <string name="automation_location_body">To know whether you arrived at or left the chosen place, Android needs to allow location for PairFree, including in the background. The place stays on this phone only.</string>
-    <string name="automation_location_needed">This rule needs background location to work with PairFree closed.</string>
+    <string name="automation_location_body">To know whether you arrived at or left the chosen place, Android needs to allow location for Sonin, including in the background. The place stays on this phone only.</string>
+    <string name="automation_location_needed">This rule needs background location to work with Sonin closed.</string>
     <string name="automation_review_permission">Review permission</string>
     <string name="automation_battery_title">Android may delay your automations</string>
-    <string name="automation_battery_body">The system battery saving may delay rules by time and place. If that happens, allow PairFree to run without battery restriction in Android settings.</string>
+    <string name="automation_battery_body">The system battery saving may delay rules by time and place. If that happens, allow Sonin to run without battery restriction in Android settings.</string>
     <string name="automation_open_android_settings">Open Android settings</string>
     <string name="automation_channel">Automation</string>
     <string name="automation_channel_description">When an automation rule applies a profile, is skipped or fails.</string>
@@ -331,7 +336,7 @@
     <string name="automation_skipped_title">Automation %1$s was not applied</string>
     <string name="automation_skipped_body">%1$s did not connect within the rule window.</string>
     <string name="automation_failed_title">Automation %1$s failed</string>
-    <string name="automation_failed_body">PairFree could not reach the controls of %1$s. Tap to open PairFree.</string>
+    <string name="automation_failed_body">Sonin could not reach the controls of %1$s. Tap to open Sonin.</string>
     <string name="automation_desktop_note">Automation by time and place stays on Android, because it depends on the phone permissions and sensors.</string>
     <string name="battery_alert_channel">Case battery</string>
     <string name="battery_alert_channel_description">Warns when the case battery is low.</string>
@@ -340,14 +345,14 @@
     <string name="status_button_profile_game">Game profile</string>
     <string name="status_button_profile_music">Music profile</string>
     <string name="status_button_profile_street">Street profile</string>
-    <string name="status_profile_tap">Tap the profile to apply it. PairFree does not hold the QCY channel in the background.</string>
+    <string name="status_profile_tap">Tap the profile to apply it. Sonin does not hold the QCY channel in the background.</string>
 
     <string name="sound_profile">Sound</string>
-    <string name="eq_soundcore_unchecked">PairFree does not know this model\'s equalizer yet. A recording of the Soundcore app setting it, sent from the button below, adds it for everyone.</string>
-    <string name="report_only_title">PairFree cannot read these earbuds yet</string>
-    <string name="report_only_note">The Soundcore app lists this model, but PairFree does not know yet where its battery and settings are. Copy the device report on the Device tab and send it: it holds what the earbuds answered, and adds them for everyone.</string>
-    <string name="eq_unconfirmed">Not yet tried on this model: PairFree sends the equalizer as OpenSCQ30\'s code gives it. If the sound does not change as shown, a recording of the official app setting it fixes it for everyone.</string>
-    <string name="eq_unavailable">PairFree does not support the equalizer for these earbuds yet. If you want to change EQ settings, you can contribute to the project by tapping the button below. It takes a few minutes with the official PeatsAudio app.</string>
+    <string name="eq_soundcore_unchecked">Sonin does not know this model\'s equalizer yet. A recording of the Soundcore app setting it, sent from the button below, adds it for everyone.</string>
+    <string name="report_only_title">Sonin cannot read these earbuds yet</string>
+    <string name="report_only_note">The Soundcore app lists this model, but Sonin does not know yet where its battery and settings are. Copy the device report on the Device tab and send it: it holds what the earbuds answered, and adds them for everyone.</string>
+    <string name="eq_unconfirmed">Not yet tried on this model: Sonin sends the equalizer as OpenSCQ30\'s code gives it. If the sound does not change as shown, a recording of the official app setting it fixes it for everyone.</string>
+    <string name="eq_unavailable">Sonin does not support the equalizer for these earbuds yet. If you want to change EQ settings, you can contribute to the project by tapping the button below. It takes a few minutes with the official PeatsAudio app.</string>
     <!-- The name an imported EQ profile gets when its file gives none. -->
     <string name="eq_imported_name">Imported</string>
     <string name="eq_stock">Stock</string>
@@ -383,14 +388,14 @@
     <string name="eq_exported">Saved the profile file.</string>
     <string name="eq_export_failed">Could not write the file.</string>
     <string name="eq_imported">Added the profile from the file.</string>
-    <string name="eq_import_wrong">That file is not a PairFree profile for these earbuds.</string>
+    <string name="eq_import_wrong">That file is not a Sonin profile for these earbuds.</string>
     <string name="eq_delete">Delete %1$s</string>
     <string name="eq_delete_title">Delete %1$s?</string>
     <string name="eq_delete_body">The profile is removed from this phone. The earbuds keep the sound they have now.</string>
     <string name="eq_note_reported">The earbuds report their EQ, so this shows what they hold, whichever app set it.</string>
-    <string name="eq_note_samsung">The earbuds report which preset they use, but not a custom curve, and they forget a custom curve when they turn off. PairFree keeps the last one it set and sends it again each time it connects.</string>
+    <string name="eq_note_samsung">The earbuds report which preset they use, but not a custom curve, and they forget a custom curve when they turn off. Sonin keeps the last one it set and sends it again each time it connects.</string>
     <string name="eq_preset_applied_by_earbuds">The earbuds apply this preset themselves. Their maker does not publish its curve.</string>
-    <string name="eq_note">0 dB on every band is the earbuds\' own tuning. The earbuds cannot report their EQ, so each time PairFree connects it puts back the one this phone last set, as the official app does.</string>
+    <string name="eq_note">0 dB on every band is the earbuds\' own tuning. The earbuds cannot report their EQ, so each time Sonin connects it puts back the one this phone last set, as the official app does.</string>
 
     <string name="taps">Taps</string>
     <string name="gesture_tap">Tap</string>
@@ -544,10 +549,10 @@
     <string name="setting_find_phone_note">Your phone plays a loud sound through the earbuds: take them out of your ears first. Mute one to hear the other.</string>
     <string name="setting_find_start">Make the earbuds beep</string>
     <string name="setting_find_hub_open">Open Find Hub</string>
-    <string name="setting_find_hub_note">Google\'s Find Hub rings and finds Pixel Buds. It uses a key the earbuds share with your Google account, which only Google Play services holds, so PairFree opens Find Hub, as the Pixel Buds app leaves it to Play services.</string>
+    <string name="setting_find_hub_note">Google\'s Find Hub rings and finds Pixel Buds. It uses a key the earbuds share with your Google account, which only Google Play services holds, so Sonin opens Find Hub, as the Pixel Buds app leaves it to Play services.</string>
     <string name="setting_group_find_hub">Find my earbuds</string>
     <string name="setting_group_sk_tile">Find with Tile</string>
-    <string name="setting_sk_tile_note">These earbuds carry Tile\'s tracker, which only Tile\'s own app and account can use to ring them or show where they were last. PairFree opens Tile\'s app (or its page) and does nothing more.</string>
+    <string name="setting_sk_tile_note">These earbuds carry Tile\'s tracker, which only Tile\'s own app and account can use to ring them or show where they were last. Sonin opens Tile\'s app (or its page) and does nothing more.</string>
     <string name="setting_sk_tile_open">Open Tile</string>
     <string name="setting_find_stop">Stop beeping</string>
     <string name="setting_find_mute">Mute %1$s</string>
@@ -588,16 +593,16 @@
     <string name="hearing_test_done">Done. Each pitch gets the gain for the quietest tone you heard.</string>
     <string name="hearing_test_apply">Save as %1$s and use it</string>
     <string name="seal_check">Seal check</string>
-    <string name="seal_check_about">No fit test of its own on these earbuds: PairFree can check the seal with low tones from the phone, one earbud at a time.</string>
+    <string name="seal_check_about">No fit test of its own on these earbuds: Sonin can check the seal with low tones from the phone, one earbud at a time.</string>
     <string name="seal_check_open">Check the seal with tones</string>
-    <string name="seal_check_intro">A low tone is only heard well when the ear tip seals your ear canal. PairFree plays a low tone in one earbud at a time, normal and then softer, and you say whether you hear it. Put both earbuds in, find a quiet place and stop any music or video first. The phone\'s media volume goes to the top for the check and back after.</string>
+    <string name="seal_check_intro">A low tone is only heard well when the ear tip seals your ear canal. Sonin plays a low tone in one earbud at a time, normal and then softer, and you say whether you hear it. Put both earbuds in, find a quiet place and stop any music or video first. The phone\'s media volume goes to the top for the check and back after.</string>
     <string name="seal_check_normal">A tone is playing in the %1$s earbud</string>
     <string name="seal_check_softer">A softer tone is playing in the %1$s earbud</string>
     <string name="seal_check_listen">Do you hear a low tone? Adjust the earbud if you do not, then answer.</string>
     <string name="seal_check_good">Good seal</string>
     <string name="seal_check_fair">Fair seal</string>
     <string name="seal_check_poor">Poor seal</string>
-    <string name="seal_check_advice">For a fair or poor seal, adjust the earbud or try another ear tip size and run the check again. The levels are PairFree\'s own, so compare the two earbuds with each other.</string>
+    <string name="seal_check_advice">For a fair or poor seal, adjust the earbud or try another ear tip size and run the check again. The levels are Sonin\'s own, so compare the two earbuds with each other.</string>
     <string name="oneplus_hearing_slider_intro">The earbuds play a tone for each of twelve points, six pitches in each earbud. Move the slider to the quietest level at which you still hear the tone, then tap Next. Find a quiet place and put both earbuds in. At the end you can listen to the result before saving it.</string>
     <string name="oneplus_hearing_point">%1$s earbud, pitch %2$d of %3$d</string>
     <string name="oneplus_hearing_listen">Lower the slider until the tone fades away, then raise it a little.</string>
@@ -617,7 +622,7 @@
     <string name="oneplus_hearing_done">Done. The earbuds have your hearing enhancement and it is on; the Sound tab\'s switch turns it off.</string>
     <string name="finder_open">Find my sound (A/B)</string>
     <string name="finder_title">Find my sound</string>
-    <string name="finder_intro">Play some music you know well. PairFree switches the earbuds between two sounds, A and B: tap A or B to hear each, then keep the one you like better. It then tries a small change to your favourite, up to twelve times, and ends with a curve to save. If you cannot tell them apart, keep A. Leaving early puts the earbuds back as they were.</string>
+    <string name="finder_intro">Play some music you know well. Sonin switches the earbuds between two sounds, A and B: tap A or B to hear each, then keep the one you like better. It then tries a small change to your favourite, up to twelve times, and ends with a curve to save. If you cannot tell them apart, keep A. Leaving early puts the earbuds back as they were.</string>
     <string name="finder_round">Comparison %1$d of up to %2$d</string>
     <string name="finder_listen">Switch between A and B while the music plays.</string>
     <string name="finder_a">Sound A</string>
@@ -669,23 +674,23 @@
     <string name="capture_open">Record from the official app</string>
     <string name="capture_title">Record from the official app</string>
     <string name="capture_close">Close</string>
-    <string name="capture_intro">PairFree learns what a model can do, and its equalizer, from what its official app (PeatsAudio, Soundcore, Galaxy Wearable, Sound Connect or Nothing X) reads from the earbuds and sends to them. Android can log that, and one recording per model is enough to add it for everyone.</string>
+    <string name="capture_intro">Sonin learns what a model can do, and its equalizer, from what its official app (PeatsAudio, Soundcore, Galaxy Wearable, Sound Connect or Nothing X) reads from the earbuds and sends to them. Android can log that, and one recording per model is enough to add it for everyone.</string>
     <string name="capture_step_developer">Turn on Developer options: in Settings, open About phone and tap Build number seven times. On Samsung it is under About phone, Software information.</string>
     <string name="capture_step_log">In Settings, Developer options, set Bluetooth HCI snoop log to Enabled (not Filtered). Then turn Bluetooth off and on.</string>
-    <string name="capture_step_app">Open the official app for these earbuds with them connected. Open each of its screens once, so it reads every setting. Then change each setting you want PairFree to learn, one at a time and a few seconds apart, and note what you changed. Do not come back to PairFree yet. If PairFree\'s status notification shows for these earbuds, set it to None on the Device tab first: while it shows, the official app cannot connect.</string>
+    <string name="capture_step_app">Open the official app for these earbuds with them connected. Open each of its screens once, so it reads every setting. Then change each setting you want Sonin to learn, one at a time and a few seconds apart, and note what you changed. Do not come back to Sonin yet. If Sonin\'s status notification shows for these earbuds, set it to None on the Device tab first: while it shows, the official app cannot connect.</string>
     <string name="capture_step_peats_eq">On SOUNDPEATS earbuds, also run PeatsAudio\'s fit test if it has one, and on its EQ screen tap SOUNDPEATS Classic and every other preset once, a few seconds apart.</string>
     <string name="capture_step_report">Back in Developer options, tap Take bug report, then Full report.</string>
     <string name="capture_step_report_wait">It takes several minutes, and Android shows nothing while it works. Wait for the notification that says it is ready.</string>
-    <string name="capture_step_share">When the notification says the bug report is ready, tap it and share it to PairFree. If you miss the notification, tap Choose a bug report below, open the menu and pick Bug reports to find it.</string>
-    <string name="capture_step_name">PairFree shows what it found. On SOUNDPEATS earbuds, name the EQ curves in the order you tapped them. Then send the report, and write in it what you changed in the official app. If PairFree is connected to the same earbuds, its own device report goes in too.</string>
-    <string name="capture_step_cleanup">Afterwards, set Bluetooth HCI snoop log back to Disabled and delete the bug report. It holds a lot of personal data: send PairFree\'s report, never the bug report itself, since GitHub issues are public.</string>
+    <string name="capture_step_share">When the notification says the bug report is ready, tap it and share it to Sonin. If you miss the notification, tap Choose a bug report below, open the menu and pick Bug reports to find it.</string>
+    <string name="capture_step_name">Sonin shows what it found. On SOUNDPEATS earbuds, name the EQ curves in the order you tapped them. Then send the report, and write in it what you changed in the official app. If Sonin is connected to the same earbuds, its own device report goes in too.</string>
+    <string name="capture_step_cleanup">Afterwards, set Bluetooth HCI snoop log back to Disabled and delete the bug report. It holds a lot of personal data: send Sonin\'s report, never the bug report itself, since GitHub issues are public.</string>
     <string name="capture_choose">Choose a bug report</string>
     <string name="capture_reading">Reading the bug report. This can take a minute.</string>
-    <string name="capture_privacy_title">What PairFree reads</string>
-    <string name="capture_privacy">PairFree reads the bug report only on this phone. From the Bluetooth log inside it, it reads only the messages exchanged with earbuds of the brands PairFree supports, and skips everything else. Known messages have addresses and serial numbers masked. Unknown messages show only short previews and technical summaries. Soundcore transfers can include sizes, timing and recognized file-format details; filenames, identifiers, audio contents and known sleep-history messages are left out. It does not keep the file. Nothing is sent until you submit the report yourself in your browser. PairFree has no internet access at all.</string>
-    <string name="capture_source">See PairFree\'s source code</string>
+    <string name="capture_privacy_title">What Sonin reads</string>
+    <string name="capture_privacy">Sonin reads the bug report only on this phone. From the Bluetooth log inside it, it reads only the messages exchanged with earbuds of the brands Sonin supports, and skips everything else. Known messages have addresses and serial numbers masked. Unknown messages show only short previews and technical summaries. Soundcore transfers can include sizes, timing and recognized file-format details; filenames, identifiers, audio contents and known sleep-history messages are left out. It does not keep the file. Nothing is sent until you submit the report yourself in your browser. Sonin uses the network only for the update check and Ko-fi, when you tap.</string>
+    <string name="capture_source">See Sonin\'s source code</string>
     <string name="capture_no_log">This bug report has no Bluetooth log. Set Bluetooth HCI snoop log to Enabled, turn Bluetooth off and on, use the official app again, then take a new bug report.</string>
-    <string name="capture_none">The Bluetooth log in this bug report has nothing from earbuds PairFree supports. Check that the snoop log was set to Enabled, not Filtered, and Bluetooth turned off and on, before you used the official app.</string>
+    <string name="capture_none">The Bluetooth log in this bug report has nothing from earbuds Sonin supports. Check that the snoop log was set to Enabled, not Filtered, and Bluetooth turned off and on, before you used the official app.</string>
     <string name="capture_not_report">That file is not a bug report.</string>
     <string name="capture_unreadable">Could not read that file.</string>
     <plurals name="capture_found">
@@ -696,7 +701,7 @@
         <item quantity="one">%d is new: tap it and pick the preset you tapped in PeatsAudio.</item>
         <item quantity="other">%d are new: tap each and pick the preset you tapped in PeatsAudio, in order.</item>
     </plurals>
-    <string name="capture_all_known">All of them are presets PairFree already knows, named for you.</string>
+    <string name="capture_all_known">All of them are presets Sonin already knows, named for you.</string>
     <string name="capture_needs_name">Needs a name</string>
     <string name="capture_known_preset">known %1$s preset</string>
     <string name="capture_custom_curve">Your own slider curve</string>
@@ -708,9 +713,9 @@
     <string name="capture_show_recording">Recording only</string>
     <string name="capture_earbuds">Earbuds in the log</string>
     <string name="capture_no_firmware">Not in the log. Turning Bluetooth off and on before opening PeatsAudio records it. The report is still useful without it.</string>
-    <string name="capture_new_model">A model PairFree does not know yet (%1$s)</string>
-    <string name="capture_own_report">PairFree\'s own device report for these earbuds goes in too.</string>
-    <string name="capture_own_report_missing">To add PairFree\'s own device report as well, connect these earbuds in PairFree before sending.</string>
+    <string name="capture_new_model">A model Sonin does not know yet (%1$s)</string>
+    <string name="capture_own_report">Sonin\'s own device report for these earbuds goes in too.</string>
+    <string name="capture_own_report_missing">To add Sonin\'s own device report as well, connect these earbuds in Sonin before sending.</string>
     <string name="capture_no_curves">No EQ curves in this recording. The settings are still worth sending.</string>
     <plurals name="capture_vendor_messages">
         <item quantity="one">%d message from the official app</item>
@@ -751,7 +756,7 @@
     <string name="setting_pause_taken_off">Pause when taken off</string>
     <string name="setting_voice_guidance">Voice guidance</string>
     <string name="eq_note_sony">The earbuds report the preset or curve they hold, whichever app set it. They apply their presets themselves, so no curve is drawn for those. Clear Bass is below.</string>
-    <string name="eq_sony_none">These Sony earbuds have not listed an equalizer PairFree reads, or have not answered yet. Some Sony models list a sound-effect or ULT equalizer of another kind that PairFree cannot read yet: Record from the official app helps add it.</string>
+    <string name="eq_sony_none">These Sony earbuds have not listed an equalizer Sonin reads, or have not answered yet. Some Sony models list a sound-effect or ULT equalizer of another kind that Sonin cannot read yet: Record from the official app helps add it.</string>
     <string name="setting_audio_mode">Mode</string>
     <string name="setting_anr">Noise cancelling</string>
     <string name="setting_anr_wind">Wind</string>
@@ -824,7 +829,7 @@
     <string name="setting_jbl_style_travel">Travel</string>
     <string name="setting_jbl_style_active">Active</string>
     <string name="setting_jbl_assistant">Voice assistant</string>
-    <string name="setting_jbl_assistant_note">The assistant the earbuds talk to when you hold a touch control. Google Assistant and Alexa have to be set up in their own apps first; PairFree moves the hold of the touch controls to the one you pick, as JBL\'s app does.</string>
+    <string name="setting_jbl_assistant_note">The assistant the earbuds talk to when you hold a touch control. Google Assistant and Alexa have to be set up in their own apps first; Sonin moves the hold of the touch controls to the one you pick, as JBL\'s app does.</string>
     <string name="setting_jbl_assistant_phone">Phone\'s own assistant</string>
     <string name="setting_jbl_assistant_google">Google Assistant</string>
     <string name="setting_jbl_assistant_alexa">Amazon Alexa</string>
@@ -842,7 +847,7 @@
     <string name="setting_jbl_case_saver_remove">Remove the custom screen saver</string>
     <string name="setting_jbl_case_saver_remove_body">The picture you put on the case is deleted from the case. The built-in screen savers stay.</string>
     <string name="setting_jbl_le_audio">LE Audio</string>
-    <string name="setting_jbl_le_audio_note">Lets the earbuds use Bluetooth LE Audio with a phone that has it. The earbuds restart their Bluetooth link when this changes, so the connection drops for a moment and PairFree reconnects.</string>
+    <string name="setting_jbl_le_audio_note">Lets the earbuds use Bluetooth LE Audio with a phone that has it. The earbuds restart their Bluetooth link when this changes, so the connection drops for a moment and Sonin reconnects.</string>
     <string name="setting_jbl_personifi">PersoniFi sound profile</string>
     <string name="setting_jbl_personifi_note">Plays everything through the sound profile that the hearing test made for your ears. Take the test from the Sound tab; the profile is the one the test last put on the earbuds.</string>
     <string name="personifi_test">PersoniFi hearing test</string>
@@ -853,9 +858,9 @@
     <string name="personifi_hold">Press and hold</string>
     <string name="personifi_listen">Hold while you can hear the tone, and let go as soon as it has faded away.</string>
     <string name="personifi_waiting">Getting the earbuds ready for this tone…</string>
-    <string name="personifi_volume_off">The phone\'s media volume is at 0. Turn it up to a level you can listen at comfortably, then start; PairFree does not change it, as JBL\'s own app does not.</string>
+    <string name="personifi_volume_off">The phone\'s media volume is at 0. Turn it up to a level you can listen at comfortably, then start; Sonin does not change it, as JBL\'s own app does not.</string>
     <string name="personifi_short">That was too short to count. Press again and hold until the tone has faded away.</string>
-    <string name="personifi1_intro">PersoniFi on the Club One: a soft pulsing tone plays in one ear and you turn it down until you can barely hear it, then go on. There are nine pitches for each ear, the left ear first. Find a quiet place, wear the headphones and stop any music or video first. PairFree sets the phone\'s media volume to 60 percent for the test and puts it back after, and sets the headphones\' own output for each tone, as JBL\'s app does. The result is a sound profile of up to four bands.</string>
+    <string name="personifi1_intro">PersoniFi on the Club One: a soft pulsing tone plays in one ear and you turn it down until you can barely hear it, then go on. There are nine pitches for each ear, the left ear first. Find a quiet place, wear the headphones and stop any music or video first. Sonin sets the phone\'s media volume to 60 percent for the test and puts it back after, and sets the headphones\' own output for each tone, as JBL\'s app does. The result is a sound profile of up to four bands.</string>
     <string name="personifi1_adjust">Turn the tone down until you can barely hear it, then press Next.</string>
     <string name="personifi1_level">Level %1$d dB</string>
     <string name="personifi1_softer">Softer</string>
@@ -1017,9 +1022,9 @@
     <string name="setting_jbl_fn_voice_aware">VoiceAware on or off</string>
     <string name="setting_jbl_fn_assistant">Voice assistant</string>
     <string name="setting_jbl_touch_note">What tapping and holding this earbud does.</string>
-    <string name="eq_beats">Apple\'s Beats app has no equalizer for Beats, so PairFree has none to show.</string>
+    <string name="eq_beats">Apple\'s Beats app has no equalizer for Beats, so Sonin has none to show.</string>
     <string name="earbuds_battery">Earbuds</string>
-    <string name="beats_bcd_home">PairFree reads no battery from this Beats; Android shows it in its Bluetooth settings where the Beats report it. Its settings are on the Device tab.</string>
+    <string name="beats_bcd_home">Sonin reads no battery from this Beats; Android shows it in its Bluetooth settings where the Beats report it. Its settings are on the Device tab.</string>
     <string name="eq_oneplus">HeyMelody\'s equalizer presets and the custom equalizers the earbuds keep are on this tab, when the earbuds report them.</string>
     <string name="setting_op_eq_preset">Equalizer preset</string>
     <string name="setting_op_sw_4">Pause when taken out</string>
@@ -1085,10 +1090,10 @@
     <string name="op_level_standard">Standard</string>
     <string name="op_level_more">More noise</string>
     <string name="eq_apple">AirPods have an equalizer only on Apple\'s newest beta firmware. Where they report one, it is below.</string>
-    <string name="eq_jbl">The equalizer shows once the headphones or earbuds report theirs. On some JBL models it goes another way in JBL\'s app, which PairFree does not send yet.</string>
+    <string name="eq_jbl">The equalizer shows once the headphones or earbuds report theirs. On some JBL models it goes another way in JBL\'s app, which Sonin does not send yet.</string>
     <string name="eq_bose">Bose earbuds and headphones have a tone control rather than an equalizer of bands by frequency. Where the model has one, it is below.</string>
-    <string name="eq_nothing">PairFree shows the equalizer once the earbuds have said which model they are, for the models it knows.</string>
-    <string name="eq_qcy">PairFree shows the equalizer once the earbuds have reported theirs. The older QCY models on JieLi\'s chips keep their equalizer in a setting PairFree does not send yet.</string>
+    <string name="eq_nothing">Sonin shows the equalizer once the earbuds have said which model they are, for the models it knows.</string>
+    <string name="eq_qcy">Sonin shows the equalizer once the earbuds have reported theirs. The older QCY models on JieLi\'s chips keep their equalizer in a setting Sonin does not send yet.</string>
     <string name="setting_anc_scene">Noise cancelling scene</string>
     <string name="setting_anc_scene_level">Strength</string>
     <string name="setting_transparency_strength">Transparency level</string>
@@ -1125,7 +1130,7 @@
     <string name="setting_head_tracking">Head tracking</string>
     <string name="setting_audio_360">360 Audio</string>
     <string name="setting_samsung_game_mode">Gaming mode</string>
-    <string name="setting_samsung_game_mode_note">Less delay between picture and sound. Samsung\'s own app offers this only on Samsung phones, and turns it on while a game is open; on other phones PairFree keeps it on until you switch it off. The sound may break up where many wireless devices are in use.</string>
+    <string name="setting_samsung_game_mode_note">Less delay between picture and sound. Samsung\'s own app offers this only on Samsung phones, and turns it on while a game is open; on other phones Sonin keeps it on until you switch it off. The sound may break up where many wireless devices are in use.</string>
     <string name="setting_adjust_sound_fit">Adjust sound to fit</string>
     <string name="setting_adjust_sound_fit_note">The earbuds tune their sound to how they sit in your ears.</string>
     <string name="setting_voice_boost">Voice boost</string>
@@ -1252,25 +1257,25 @@
     <string name="rename_title">Name</string>
     <string name="rename_hint">Name for these earbuds</string>
     <string name="rename_confirm">Rename</string>
-    <string name="rename_note">Only this phone shows the new name, as in Android\'s Bluetooth settings; the earbuds keep their own. Android asks you to link PairFree to the earbuds the first time.</string>
-    <string name="rename_failed">Android did not accept the name. Link PairFree to the earbuds and try again.</string>
+    <string name="rename_note">Only this phone shows the new name, as in Android\'s Bluetooth settings; the earbuds keep their own. Android asks you to link Sonin to the earbuds the first time.</string>
+    <string name="rename_failed">Android did not accept the name. Link Sonin to the earbuds and try again.</string>
     <string name="status_title">Status notification</string>
-    <string name="status_option_pairfree">PairFree</string>
+    <string name="status_option_pairfree">Sonin</string>
     <string name="status_option_fast_pair">Fast Pair</string>
     <string name="status_option_none">None</string>
-    <string name="status_note_pairfree">The battery and buttons for noise control in the notification shade while these earbuds are connected. PairFree keeps their connection open meanwhile, so their official app cannot connect.</string>
-    <string name="status_note_fast_pair">Google\'s Fast Pair notification shows their battery. PairFree shows none.</string>
-    <string name="status_note_none">PairFree shows no notification for these earbuds.</string>
-    <string name="status_google_also">Google shows its own battery notification for these earbuds too, and PairFree cannot hide it. To see only one, turn Google\'s off in Google Play services\' notification settings. That covers every Fast Pair device on this phone.</string>
+    <string name="status_note_pairfree">The battery and buttons for noise control in the notification shade while these earbuds are connected. Sonin keeps their connection open meanwhile, so their official app cannot connect.</string>
+    <string name="status_note_fast_pair">Google\'s Fast Pair notification shows their battery. Sonin shows none.</string>
+    <string name="status_note_none">Sonin shows no notification for these earbuds.</string>
+    <string name="status_google_also">Google shows its own battery notification for these earbuds too, and Sonin cannot hide it. To see only one, turn Google\'s off in Google Play services\' notification settings. That covers every Fast Pair device on this phone.</string>
     <string name="status_google_settings">Google\'s notification settings</string>
-    <string name="status_needs_permission">Android does not let PairFree show notifications yet.</string>
+    <string name="status_needs_permission">Android does not let Sonin show notifications yet.</string>
     <string name="status_allow">Allow notifications</string>
-    <string name="status_link_note">To show it when the earbuds connect while PairFree is closed, Android asks once to link PairFree to these earbuds. Its prompt says a linked app can sync information such as a caller\'s name; PairFree uses the link only to start this notification.</string>
+    <string name="status_link_note">To show it when the earbuds connect while Sonin is closed, Android asks once to link Sonin to these earbuds. Its prompt says a linked app can sync information such as a caller\'s name; Sonin uses the link only to start this notification.</string>
     <string name="status_link_title">Show it when the earbuds connect?</string>
-    <string name="status_link_body">Android starts PairFree\'s notification when these earbuds connect, with PairFree closed, only once PairFree is linked to them. Android\'s prompt that follows says a linked app can sync information such as a caller\'s name. PairFree uses the link only to start this notification, and it still has no internet access.</string>
+    <string name="status_link_body">Android starts Sonin\'s notification when these earbuds connect, with Sonin closed, only once Sonin is linked to them. Android\'s prompt that follows says a linked app can sync information such as a caller\'s name. Sonin uses the link only to start this notification, and it sends nothing about them.</string>
     <string name="status_link_continue">Continue</string>
     <string name="status_link_later">Not now</string>
-    <string name="status_link">Link PairFree to these earbuds</string>
+    <string name="status_link">Link Sonin to these earbuds</string>
     <string name="status_channel">Earbuds status</string>
     <string name="status_channel_description">The battery and noise control of the connected earbuds.</string>
     <string name="status_connecting">Connecting…</string>
@@ -1278,9 +1283,9 @@
     <string name="status_connected">Connected</string>
     <string name="status_noise_button">Noise: %1$s</string>
     <string name="status_noise_description">Noise control: %1$s. Tap for the next mode.</string>
-    <string name="tile_noise_connect_description">No earbuds are connected. Tap to open PairFree.</string>
+    <string name="tile_noise_connect_description">No earbuds are connected. Tap to open Sonin.</string>
     <string name="tile_noise_none">No noise control</string>
-    <string name="tile_noise_none_description">These earbuds do not report noise control. Tap to open PairFree.</string>
+    <string name="tile_noise_none_description">These earbuds do not report noise control. Tap to open Sonin.</string>
     <string name="tile_noise_description">Noise control. Tap for the next mode.</string>
     <string name="status_game_is_on">Game mode: on</string>
     <string name="status_toggle_on">%1$s: on</string>
@@ -1307,13 +1312,13 @@
     <string name="missing_device_pick">Which paired device is missing?</string>
     <string name="missing_device_copied">Copied what Android says about it. Paste it into a new issue on the project page.</string>
     <string name="missing_device_none">Every paired device is already in the list. If yours is missing, pair it in Android\'s Bluetooth settings first.</string>
-    <string name="scan_renamed_hint">Paired your earbuds under a name of your own? PairFree can look for their Bluetooth adverts, as their own app does, to tell which model they are. This needs permission to find nearby devices; PairFree never uses it for your location.</string>
+    <string name="scan_renamed_hint">Paired your earbuds under a name of your own? Sonin can look for their Bluetooth adverts, as their own app does, to tell which model they are. This needs permission to find nearby devices; Sonin never uses it for your location.</string>
     <string name="scan_renamed">Find renamed earbuds by scanning</string>
     <string name="scan_renamed_scanning">Looking nearby…</string>
     <string name="scan_renamed_found">Found. Your earbuds are in the list now. Turn them on and keep them near the phone if one is still missing.</string>
     <string name="scan_renamed_none">Nothing found. Take the earbuds out of the case, keep them near the phone and try again. If it still fails, copy what Android says about the device and paste it into a new issue.</string>
     <string name="scan_renamed_failed">The scan could not run. Check that Bluetooth is on.</string>
-    <string name="scan_renamed_denied">Without that permission PairFree cannot look for the earbuds.</string>
+    <string name="scan_renamed_denied">Without that permission Sonin cannot look for the earbuds.</string>
     <string name="copy_connection_report">Copy connection report</string>
     <string name="connection_report_copied">Copied. Paste it into a new issue on the project page, so we can see why the connection failed.</string>
     <string name="factory_reset">Factory reset</string>
@@ -1410,7 +1415,7 @@
     <string name="setting_baseus_lighting">Lighting effects</string>
     <string name="eq_baseus">Select Normal under Panoramic sound to use the equalizer.</string>
     <string name="eq_verification_pending">Equalizer verification on physical hardware is pending.</string>
-    <string name="eq_note_preset_readback">The headphones report the selected EQ mode. Custom gains appear after PairFree sets them during this connection.</string>
+    <string name="eq_note_preset_readback">The headphones report the selected EQ mode. Custom gains appear after Sonin sets them during this connection.</string>
     <string name="setting_panoramic_normal">Normal</string>
     <string name="setting_panoramic_music">Music</string>
     <string name="setting_panoramic_movie">Movie</string>
@@ -1610,7 +1615,7 @@
     <string name="setting_dirac_classical">Classical</string>
     <string name="setting_dirac_custom">Custom</string>
     <string name="setting_le_audio">LE Audio</string>
-    <string name="setting_le_audio_note">Switches between LE Audio and the older Classic Bluetooth audio. The headphones reconnect when you change this, so the connection drops for a moment and PairFree reconnects by itself.</string>
+    <string name="setting_le_audio_note">Switches between LE Audio and the older Classic Bluetooth audio. The headphones reconnect when you change this, so the connection drops for a moment and Sonin reconnects by itself.</string>
     <string name="setting_le_audio_mode">LE Audio connection mode</string>
     <string name="setting_le_audio_mode_note">Chooses between a more reliable connection and a lower delay. The lowest delay limits the equalizer. The headphones reconnect when you change it.</string>
     <string name="setting_le_high_reliability">High reliability</string>
@@ -1623,8 +1628,8 @@
     <string name="setting_upmix_option_music">Music</string>
     <string name="setting_vibrator_note">Turns the vibration of the headphones on or off.</string>
     <string name="setting_lr_balance_correction">Left and right balance correction</string>
-    <string name="setting_lr_balance_correction_note">Evens out a difference between your two ears. The measurement is made in Sony\'s app; PairFree only turns the result on or off, and cannot while no measurement has been made.</string>
-    <string name="setting_battery_safe_mode_note">Sony\'s battery care mode. It is meant to spare the battery from wear, which usually means charging to less than full. Sony\'s app does not say what the limit is, so PairFree does not either.</string>
+    <string name="setting_lr_balance_correction_note">Evens out a difference between your two ears. The measurement is made in Sony\'s app; Sonin only turns the result on or off, and cannot while no measurement has been made.</string>
+    <string name="setting_battery_safe_mode_note">Sony\'s battery care mode. It is meant to spare the battery from wear, which usually means charging to less than full. Sony\'s app does not say what the limit is, so Sonin does not either.</string>
     <string name="setting_caring_charge_note">Sony\'s battery care for the case or headband charging. Its exact limit is set by the earbuds\' firmware; Sony\'s app does not state it.</string>
     <string name="setting_caring_charge_threshold_note">Sony\'s battery care for charging. Its exact limit is set by the earbuds\' firmware; Sony\'s app does not state it.</string>
     <string name="setting_stamina_note">Stamina mode saves battery. Sony\'s app does not say which features it limits.</string>
@@ -1643,13 +1648,13 @@
     <string name="setting_ef_extra_ambient_voice_note">Lets your own voice and speech around you through while the headphones cancel noise.</string>
     <string name="setting_ef_extra_call_env_note">Tunes the microphones for the place you are calling from.</string>
     <string name="setting_ef_extra_voice_tip_note">Turns the spoken prompts (such as "power on" or "connected") on or off.</string>
-    <string name="setting_ef_codec_in_use_note">The Bluetooth audio codec the earbuds report using right now. Your phone chooses it; PairFree only shows it.</string>
+    <string name="setting_ef_codec_in_use_note">The Bluetooth audio codec the earbuds report using right now. Your phone chooses it; Sonin only shows it.</string>
     <string name="setting_sound_mode_note">Switches between the earbuds\' normal music sound and their sleep sound. The sleep mode follows 1MORE\'s app, which does not describe it further.</string>
     <string name="setting_voice_enhancement_note">Makes voices clearer, as 1MORE\'s app offers it on the Q50.</string>
     <string name="setting_qcy_music_mode_note">Picks a sound mode for music, gaming or movies, as the earbuds\' panel in QCY\'s app lists it.</string>
     <string name="setting_qcy_touch_sensitivity_note">How lightly the touch area reacts. QCY\'s app says it takes effect after the earbuds restart.</string>
     <string name="setting_dual_connection_note">Keeps the earbuds connected to two devices at once, such as a phone and a laptop. Some models restart when you change this.</string>
-    <string name="setting_personalised_anc_note">Tunes noise cancelling to how the earbuds sit in your ears. PairFree can switch it on and off; the setup measurement is only in Nothing X.</string>
+    <string name="setting_personalised_anc_note">Tunes noise cancelling to how the earbuds sit in your ears. Sonin can switch it on and off; the setup measurement is only in Nothing X.</string>
     <string name="setting_personalised_anc">Personalised noise cancelling</string>
     <string name="setting_qcy_music_mode">Sound mode</string>
     <string name="setting_qcy_mode_music">Music</string>
@@ -1728,7 +1733,7 @@
 
     <!-- Home screen widget (docs/DESIGN.md, Widget) -->
     <string name="widget_description">Switch noise control or an equalizer setting from the home screen.</string>
-    <string name="widget_set_up">Tap to set up PairFree\'s widget</string>
+    <string name="widget_set_up">Tap to set up Sonin\'s widget</string>
     <string name="widget_caption_noise">Noise</string>
     <string name="widget_caption_eq">EQ</string>
     <string name="widget_caption_sound">Sound</string>
@@ -1738,11 +1743,11 @@
     <string name="widget_working">Changing %1$s…</string>
     <string name="widget_syncing">Reading your earbuds…</string>
     <string name="widget_title">Widget buttons</string>
-    <string name="widget_needs_permission">PairFree needs the Bluetooth permission first. Open PairFree to allow it.</string>
-    <string name="widget_open_app">Open PairFree</string>
+    <string name="widget_needs_permission">Sonin needs the Bluetooth permission first. Open Sonin to allow it.</string>
+    <string name="widget_open_app">Open Sonin</string>
     <string name="widget_no_earbuds">No supported earbuds are paired with this phone.</string>
-    <string name="widget_connect_once">Some choices appear after these earbuds have connected to PairFree once.</string>
-    <string name="widget_nothing_to_offer">PairFree has nothing to put on a widget button for these earbuds.</string>
+    <string name="widget_connect_once">Some choices appear after these earbuds have connected to Sonin once.</string>
+    <string name="widget_nothing_to_offer">Sonin has nothing to put on a widget button for these earbuds.</string>
     <string name="widget_size_hint">A 1×1 widget shows the first button; wider widgets show more of the first row, and two rows show the second.</string>
     <string name="widget_follows_hint">The widget shows the buttons of whichever of these earbuds is connected.</string>
     <string name="widget_not_set_up">Not set up</string>
@@ -1816,12 +1821,12 @@
     <string name="setting_ca_celebrity">Celebrity voice</string>
     <string name="setting_ca_never">Never</string>
     <string name="eq_sennheiser">Pick a preset or drag the bands. The Sennheiser app sets the same equalizer; the earbuds are switched to their user equalizer mode when a curve is sent.</string>
-    <string name="eq_cambridge_connect">Pick a preset or drag the bands. The earbuds report their own band frequencies; Melomania Connect lets each band go down to -9 dB and up to +3 dB, so PairFree holds anything higher to +3 dB.</string>
+    <string name="eq_cambridge_connect">Pick a preset or drag the bands. The earbuds report their own band frequencies; Melomania Connect lets each band go down to -9 dB and up to +3 dB, so Sonin holds anything higher to +3 dB.</string>
     <string name="setting_ca_balance">Left and right balance</string>
     <string name="setting_ca_pairing_mode_control">Pairing mode control</string>
     <string name="setting_ca_wear_detect_control">Wear detection control</string>
     <string name="setting_ca_case_group">Case and power gestures</string>
-    <string name="setting_ca_case_note">Melomania Connect switches these on or off but cannot report them, so the rows show only what PairFree sent this time.</string>
+    <string name="setting_ca_case_note">Melomania Connect switches these on or off but cannot report them, so the rows show only what Sonin sent this time.</string>
     <string name="setting_ca_case_power">Power on and off gesture</string>
     <string name="setting_ca_case_pairing">Case pairing gesture</string>
     <string name="setting_ca_case_reset">Case factory reset gesture</string>
@@ -1861,11 +1866,11 @@
     <string name="setting_sc_hear_id_delete">Delete the HearID result</string>
     <string name="setting_sc_hear_id_delete_body">The earbuds forget the hearing test\'s result. To have it again you take the test again.</string>
     <string name="sc_hearing_title">HearID hearing test</string>
-    <string name="sc_hearing_intro">This is Soundcore\'s hearing test, done the way its app does it. Sit somewhere quiet with both earbuds in. Your phone plays tones into one ear at a time, with media volume turned up to the top (it is put back afterwards); the tones themselves are very quiet. Say each time whether you can hear one. PairFree has not been checked against Soundcore\'s app on real earbuds, and this is not a medical test.</string>
+    <string name="sc_hearing_intro">This is Soundcore\'s hearing test, done the way its app does it. Sit somewhere quiet with both earbuds in. Your phone plays tones into one ear at a time, with media volume turned up to the top (it is put back afterwards); the tones themselves are very quiet. Say each time whether you can hear one. Sonin has not been checked against Soundcore\'s app on real earbuds, and this is not a medical test.</string>
     <string name="sc_hearing_no_output">Connect the earbuds for audio first: the tones must not come out of the phone\'s speaker.</string>
     <string name="sc_hearing_wait">Getting the earbuds ready…</string>
     <string name="sc_hearing_question">Can you hear the tone?</string>
-    <string name="sc_hearing_intro_both">This is Soundcore\'s HearID hearing test, done the way its app does it. Sit somewhere quiet with both earbuds or the headphones on. Your phone plays quiet beeps into both ears, with media volume turned up to the top (it is put back afterwards). Set each of the eight tones to where you can only just hear it. PairFree has not been checked against Soundcore\'s app on real earbuds, and this is not a medical test.</string>
+    <string name="sc_hearing_intro_both">This is Soundcore\'s HearID hearing test, done the way its app does it. Sit somewhere quiet with both earbuds or the headphones on. Your phone plays quiet beeps into both ears, with media volume turned up to the top (it is put back afterwards). Set each of the eight tones to where you can only just hear it. Sonin has not been checked against Soundcore\'s app on real earbuds, and this is not a medical test.</string>
     <string name="sc_hearing_tone_both">Tone %1$d of %2$d</string>
     <string name="sc_hearing_loudness">Loudness %1$s of 4</string>
     <string name="sc_hearing_adjust">Make the beeps quieter or louder until you can only just hear them.</string>
@@ -1889,7 +1894,7 @@
     <string name="sc_hearing_applied">Sent to the earbuds. HearID is on.</string>
     <string name="sc_hearing_failed">It could not be sent. Check that the earbuds are still connected.</string>
     <string name="sc_hearid5_title">HearID sound test</string>
-    <string name="sc_hearid5_intro">This is Soundcore\'s HearID sound test, done the way its app does it: seven rounds in which you hear two sound profiles and say which you prefer. Play music you know well on your phone and keep it playing; the earbuds change profile when you press Listen. After the last round you hear the result against the sound you had, and keep it or leave it. A second test starts from what the first settled. PairFree has not been checked against Soundcore\'s app on real earbuds.</string>
+    <string name="sc_hearid5_intro">This is Soundcore\'s HearID sound test, done the way its app does it: seven rounds in which you hear two sound profiles and say which you prefer. Play music you know well on your phone and keep it playing; the earbuds change profile when you press Listen. After the last round you hear the result against the sound you had, and keep it or leave it. A second test starts from what the first settled. Sonin has not been checked against Soundcore\'s app on real earbuds.</string>
     <string name="sc_hearid5_round">Listen to both profiles over your music, then say which you prefer.</string>
     <string name="sc_hearid5_result">The sound this test settled on</string>
     <string name="sc_hearid5_compare">Listen to it against the sound you had before the test.</string>
@@ -1946,7 +1951,7 @@
     <string name="setting_sc_a10_countdown">Stop after</string>
     <string name="setting_sc_keep_playing">Keep playing</string>
     <string name="setting_sc_health">Health</string>
-    <string name="setting_sc_health_note">The readings are shown while measuring. PairFree keeps none of them. They are not medical measurements.</string>
+    <string name="setting_sc_health_note">The readings are shown while measuring. Sonin keeps none of them. They are not medical measurements.</string>
     <string name="setting_sc_heart_rate">Measure the heart rate</string>
     <string name="setting_sc_heart_rate_value">Heart rate (beats a minute)</string>
     <string name="setting_sc_blood_oxygen">Blood oxygen</string>
@@ -2123,7 +2128,7 @@
     <string name="setting_sh_fit_bad">Bad fit</string>
     <string name="setting_sh_fit_invalid">No usable result</string>
     <string name="setting_sh_fit_not_ready">Not ready: wear both earbuds</string>
-    <string name="setting_sh_fit_note">Wear both earbuds and start. PairFree plays a steady low tone from the phone while the earbuds measure for about 25 seconds; keep the phone volume at a comfortable medium level and stay quiet.</string>
+    <string name="setting_sh_fit_note">Wear both earbuds and start. Sonin plays a steady low tone from the phone while the earbuds measure for about 25 seconds; keep the phone volume at a comfortable medium level and stay quiet.</string>
     <string name="setting_sh_peer_connect">Connect a paired device</string>
     <string name="setting_bose_peer_connect">Connect a paired device</string>
     <string name="setting_bose_peer_disconnect">Disconnect a device</string>
@@ -2167,9 +2172,9 @@
     <string name="sleep_upload_title">Sleep sounds</string>
     <string name="sleep_upload_about">Put a sound from this phone on the earbuds, to play in their local mode. Experimental: not tried on a Sleep A30 yet.</string>
     <string name="sleep_upload_open">Send a sound to the earbuds</string>
-    <string name="sleep_upload_intro">Pick an audio file. PairFree cuts it to 60 seconds, makes it mono, converts it the way the Soundcore app does and sends it to the earbuds over their second Bluetooth channel. Keep the phone near the earbuds and charge them first.</string>
+    <string name="sleep_upload_intro">Pick an audio file. Sonin cuts it to 60 seconds, makes it mono, converts it the way the Soundcore app does and sends it to the earbuds over their second Bluetooth channel. Keep the phone near the earbuds and charge them first.</string>
     <string name="sleep_upload_warning_title">Not tried on real earbuds</string>
-    <string name="sleep_upload_warning">This was built from the Soundcore app’s code and checked only against a simulated earbud. Nobody has tried it on a Sleep A30. It uses the same transfer the earbuds use for updates, and PairFree makes up the sound’s ID itself, because the Soundcore app takes it from Soundcore’s server. The earbuds may refuse the sound, or the sound slot may need to be set up again in the Soundcore app. If something goes wrong, tell us in the project’s issues.</string>
+    <string name="sleep_upload_warning">This was built from the Soundcore app’s code and checked only against a simulated earbud. Nobody has tried it on a Sleep A30. It uses the same transfer the earbuds use for updates, and Sonin makes up the sound’s ID itself, because the Soundcore app takes it from Soundcore’s server. The earbuds may refuse the sound, or the sound slot may need to be set up again in the Soundcore app. If something goes wrong, tell us in the project’s issues.</string>
     <string name="sleep_upload_understood">I understand, and want to try it</string>
     <string name="sleep_upload_sound">Sound</string>
     <string name="sleep_upload_pick">Choose an audio file</string>
@@ -2180,7 +2185,7 @@
     <string name="sleep_upload_quality_note">Uses 32 kHz instead of 16 kHz. The file is the same size at the same bit rate, but the Soundcore app only does this for some of its own sounds.</string>
     <string name="sleep_upload_start">Send to the earbuds</string>
     <string name="sleep_upload_confirm_title">Send this sound?</string>
-    <string name="sleep_upload_confirm">PairFree will replace sound %2$d on the earbuds with \“%1$s\”. This is experimental and was never tried on a Sleep A30. Keep the phone near the earbuds until it is done.</string>
+    <string name="sleep_upload_confirm">Sonin will replace sound %2$d on the earbuds with \“%1$s\”. This is experimental and was never tried on a Sleep A30. Keep the phone near the earbuds until it is done.</string>
     <string name="sleep_upload_confirm_yes">Send</string>
     <string name="sleep_upload_preparing">Preparing the sound…</string>
     <string name="sleep_upload_connecting">Opening the earbuds’ sound channel…</string>
@@ -2188,9 +2193,9 @@
     <string name="sleep_upload_done">Sent: %1$d s of sound. Switch the earbuds to their local mode (Device tab) to play it.</string>
     <string name="sleep_upload_clipped">The sound was longer than 60 seconds, so it was cut.</string>
     <string name="sleep_upload_slot_holds">Sound %1$d: %2$s</string>
-    <string name="sleep_upload_slot_unknown">not sent from PairFree</string>
+    <string name="sleep_upload_slot_unknown">not sent from Sonin</string>
     <string name="sleep_upload_already">“%1$s” is already on the earbuds in sound %2$d, so nothing was sent.</string>
-    <string name="sleep_upload_already_note">PairFree remembers what it sent. If you changed the sound with the Soundcore app since, send it again.</string>
+    <string name="sleep_upload_already_note">Sonin remembers what it sent. If you changed the sound with the Soundcore app since, send it again.</string>
     <string name="sleep_upload_send_anyway">Send it again anyway</string>
     <string name="sleep_upload_catalogue">Sounds sent before</string>
     <string name="sleep_upload_catalogue_note">Kept on this phone, so you do not have to find the file again. Send goes to sound %1$d, chosen above. Remove only forgets it here; the earbuds keep it.</string>
@@ -2203,7 +2208,7 @@
     <string name="sleep_upload_failed_next">Nothing else changes on the earbuds. Try again, and if it keeps failing please report it in the project’s issues with the text above.</string>
 
     <!-- BEGIN EQ PRESET NAMES: generated by tools/gen_vendor_strings.py. In this English file, do not edit by hand. -->
-    <!-- Names PairFree gives the vendors' presets. Translate these. -->
+    <!-- Names Sonin gives the vendors' presets. Translate these. -->
     <string name="preset_name_acoustic">Acoustic</string>
     <string name="preset_name_acoustic_1">Acoustic 1</string>
     <string name="preset_name_acoustic_2">Acoustic 2</string>
@@ -2769,7 +2774,7 @@
     <string name="setting_hw_game_lock">Keep other devices from taking over (game mode)</string>
     <string name="setting_hw_game_latency">Low latency (game mode)</string>
     <string name="setting_hw_game_sound">Game sound enhancement</string>
-    <string name="setting_hw_sleep">Sleep mode (keep PairFree connected)</string>
+    <string name="setting_hw_sleep">Sleep mode (keep Sonin connected)</string>
     <string name="setting_hw_sleep_timer">Sleep mode ends after</string>
     <string name="setting_hw_sleep_mute">Mute calls in sleep mode</string>
     <string name="setting_hw_sleep_state">Sleep mode</string>
@@ -3475,7 +3480,7 @@
     <string name="setting_op_wm_key">Enter the key</string>
     <string name="setting_op_wm_key_hint">The official app\'s HMAC key</string>
     <string name="setting_op_wm_key_needed">The earbuds need the official app\'s HMAC key</string>
-    <string name="setting_op_wm_key_note">These earbuds need the official app\'s HMAC key before they answer. PairFree does not ship it: type it in once. It is kept on this device only, used for every earbud of this family, and never put in a report.</string>
+    <string name="setting_op_wm_key_note">These earbuds need the official app\'s HMAC key before they answer. Sonin does not ship it: type it in once. It is kept on this device only, used for every earbud of this family, and never put in a report.</string>
     <string name="setting_op_wm_key_remove">Remove the stored key</string>
     <string name="setting_op_wm_key_save">Save the key</string>
     <string name="setting_op_wm_key_state">Key</string>
@@ -3652,7 +3657,7 @@
     <!-- Brand rows: end of the generated section. -->
     <string name="app_update_check">Check for updates (version %1$s)</string>
     <string name="app_update_checking">Checking for updates…</string>
-    <string name="app_update_up_to_date">PairFree is up to date (version %1$s).</string>
+    <string name="app_update_up_to_date">Sonin is up to date (version %1$s).</string>
     <string name="app_update_available">Version %1$s is available.</string>
     <string name="app_update_download_install">Download and install</string>
     <string name="app_update_downloading">Downloading update…</string>
@@ -3660,7 +3665,35 @@
     <string name="app_update_check_failed">Could not check for updates. Check your connection and try again.</string>
     <string name="app_update_download_failed">Could not download the update. Check your connection and try again.</string>
     <string name="app_update_no_apk">This release has no Android download.</string>
-    <string name="app_update_install_permission">Allow PairFree to install updates, then tap Download and install again.</string>
+    <string name="app_update_install_permission">Allow Sonin to install updates, then tap Download and install again.</string>
     <string name="app_update_allow_installs">Allow installs</string>
     <string name="app_update_install_failed">Could not open the installer.</string>
+    <string name="look_sonin">Sonin</string>
+    <string name="look_sonin_oled">Sonin OLED</string>
+    <string name="tab_earbuds">Earbuds</string>
+    <string name="tab_profiles">Profiles</string>
+    <string name="tab_automation">Automation</string>
+    <string name="tab_settings">Settings</string>
+    <string name="kofi_title">Support Sonin</string>
+    <string name="kofi_body">Sonin is free and private. If it helps you, you can support the project on Ko-fi. The browser opens only when you tap; nothing is sent before that.</string>
+    <string name="kofi_open">Open Ko-fi</string>
+    <string name="kofi_failed">Could not open Ko-fi on this device.</string>
+    <string name="shortcut_earbuds_short">Earbuds</string>
+    <string name="shortcut_earbuds_long">Earbuds and Bluetooth</string>
+    <string name="shortcut_profiles_short">Profiles</string>
+    <string name="shortcut_profiles_long">Earbud profiles</string>
+    <string name="shortcut_automation_short">Automation</string>
+    <string name="shortcut_automation_long">Earbud automation</string>
+    <string name="shortcut_settings_short">Settings</string>
+    <string name="shortcut_settings_long">Sonin settings</string>
+    <string name="anc_ai_controlled">AI is controlling noise cancelling. A manual change shows what the earbuds report back.</string>
+    <string name="anc_ai_now">Now: %1$s, %2$s, %3$s</string>
+    <string name="anc_ai_detecting">Detecting activity</string>
+    <string name="anc_adaptive_spatial_conflict">Adaptive noise cancelling and the Spatial sound effects EQ preset cannot stay on together. Turn one of them off first.</string>
+    <string name="other_earbuds">Other earbuds</string>
+    <string name="setting_qcy_ai_activity_now">Activity now</string>
+    <string name="setting_qcy_ai_noise_now">Noise now</string>
+    <string name="setting_qcy_ai_scene_now">Scene now</string>
+    <string name="setting_qcy_ai_controlled">Manual noise control</string>
+    <string name="setting_qcy_adaptive_spatial_conflict">Adaptive and spatial EQ</string>
 </resources>
