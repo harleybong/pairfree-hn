@@ -3686,4 +3686,7 @@
     <string name="setting_teufel_touch_volume_down">Abaixar volume</string>
     <string name="setting_teufel_touch_volume_up">Aumentar volume</string>
     <string name="setting_teufel_voice_assistant">Assistente de voz</string>
+    <string name="search_hint">Buscar no Sonin</string>
+    <string name="search_settings_description">Fones Bluetooth e PairFree</string>
+    <string name="search_suggestion_description">Fones Bluetooth</string>
 </resources>

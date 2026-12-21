@@ -2,4 +2,5 @@
 <resources>
     <!-- The dev build's name, so testers can tell it from the released app beside it. -->
     <string name="app_name">PairFree Dev</string>
+    <string name="search_authority" translatable="false">io.github.omegadestroyer.pairfree.dev.search</string>
 </resources>

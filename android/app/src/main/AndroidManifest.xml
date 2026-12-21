@@ -62,9 +62,16 @@
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
+            <meta-data
+                android:name="android.app.searchable"
+                android:resource="@xml/searchable" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- A bug report for the EQ capture (docs/DESIGN.md). Android shares one with its
                  screenshot, as several files. -->
@@ -78,47 +85,16 @@
             </intent-filter>
         </activity>
 
-        <!-- Search names for Samsung Finder and other launcher searches. Finder indexes
-             launcher component labels, not dynamic shortcut labels (Sonin 2.0.2 test on a
-             Galaxy: only Sonin appeared), so the function and legacy names are launcher
-             aliases for the same MainActivity, as other multi-name apps do. Each alias is
-             a launcher entry; some launchers may also show it in the drawer. -->
-        <activity-alias
-            android:name=".SearchFonesBluetooth"
-            android:enabled="true"
+
+        <!-- Global search suggestions: Finder and other system searches ask this provider
+             for the function and legacy names and show the one Sonin result, instead of
+             extra launcher entries with those names in the drawer. It only answers the
+             static names below; no device or user data leaves through it. -->
+        <provider
+            android:name=".SearchSuggestionProvider"
+            android:authorities="${applicationId}.search"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/shortcut_earbuds_short"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".SearchPairFree"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/search_alias_pairfree"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".SearchEarbudsAuriculares"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/search_alias_earbuds_auriculares"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
+            android:readPermission="android.permission.GLOBAL_SEARCH" />
 
         <!-- Shares only the downloaded update APK with Android's installer. -->
         <provider

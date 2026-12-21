@@ -3696,4 +3696,7 @@
     <string name="setting_qcy_ai_controlled">Control manual de ruido</string>
     <string name="setting_qcy_adaptive_spatial_conflict">Adaptativo y EQ espacial</string>
     <!-- Nombres de idiomas y afinaciones PersoniFi, iguales en todos los idiomas. -->
+    <string name="search_hint">Buscar en Sonin</string>
+    <string name="search_settings_description">Auriculares Bluetooth y PairFree</string>
+    <string name="search_suggestion_description">Auriculares Bluetooth</string>
 </resources>

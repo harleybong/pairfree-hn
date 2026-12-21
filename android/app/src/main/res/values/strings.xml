@@ -3692,8 +3692,6 @@
     <string name="kofi_open">Open Ko-fi</string>
     <string name="kofi_failed">Could not open Ko-fi on this device.</string>
     <string name="shortcut_earbuds_short">Bluetooth Earbuds</string>
-    <string name="search_alias_pairfree" translatable="false">PairFree</string>
-    <string name="search_alias_earbuds_auriculares" translatable="false">Earbuds Auriculares</string>
     <string name="shortcut_earbuds_long">Bluetooth Earbuds in Sonin (PairFree), Fones Bluetooth, Auriculares</string>
     <string name="shortcut_profiles_short">Profiles</string>
     <string name="shortcut_profiles_long">Bluetooth earbud profiles in Sonin</string>
@@ -3711,4 +3709,8 @@
     <string name="setting_qcy_ai_scene_now">Scene now</string>
     <string name="setting_qcy_ai_controlled">Manual noise control</string>
     <string name="setting_qcy_adaptive_spatial_conflict">Adaptive and spatial EQ</string>
+    <string name="search_hint">Search Sonin</string>
+    <string name="search_settings_description">Earbuds, Bluetooth and PairFree</string>
+    <string name="search_suggestion_description">Bluetooth earbuds</string>
+    <string name="search_authority" translatable="false">io.github.omegadestroyer.pairfree.search</string>
 </resources>

@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
      * a bug report together with its screenshot, as several files; the reader skips the image.
      */
     private fun shared(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEARCH) requestedTab = Tab.EARBUDS
         requestedTab = when (intent?.getStringExtra(EXTRA_TAB)) {
             "earbuds" -> Tab.EARBUDS
             "profiles" -> Tab.PROFILES
