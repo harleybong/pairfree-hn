@@ -9,6 +9,7 @@
       and at the end the EQ preset names, which are generated.
     -->
     <string name="app_name" translatable="false">Sonin</string>
+    <string name="sonin_wordmark" translatable="false">Sonin.</string>
 
     <!-- The app's language. %1$s is the language's own name, or app_language_system. -->
     <string name="app_language">Language: %1$s</string>

@@ -197,6 +197,8 @@ class PairFreeWidget : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget)
             val look = WidgetLook(context)
             look.text(views, R.id.widget_setup) { it.text }
+            look.text(views, R.id.widget_header) { it.accent }
+            look.text(views, R.id.widget_battery) { it.text }
             views.setViewVisibility(R.id.widget_row_1, View.GONE)
             views.setViewVisibility(R.id.widget_row_2, View.GONE)
             views.setViewVisibility(R.id.widget_setup, View.VISIBLE)
@@ -230,6 +232,8 @@ class PairFreeWidget : AppWidgetProvider() {
             ).mapNotNull { (command, label) -> state.battery(command)?.takeIf { it.isPercent }?.let { context.getString(label, "${it.level}%") } }
             views.setViewVisibility(R.id.widget_battery, if (rows >= 2) View.VISIBLE else View.GONE)
             views.setTextViewText(R.id.widget_battery, battery.joinToString("  ").ifEmpty { context.getString(if (live) R.string.status_connected else R.string.status_reconnecting) })
+            look.text(views, R.id.widget_header) { it.accent }
+            look.text(views, R.id.widget_battery) { it.text }
             views.setViewVisibility(R.id.widget_row_2, if (rows >= 2) View.VISIBLE else View.GONE)
             val visible = WidgetGrid.visibleSlots(cols, rows)
             for (i in 0 until WidgetGrid.SLOTS) {

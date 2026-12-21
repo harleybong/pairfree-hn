@@ -878,6 +878,15 @@ internal object StatusNotification {
         }
 
         fun RemoteViews.fill() {
+            // The layouts hold no colours: the look tints every text, graphite and orange on the Sonin look.
+            val palette = look.palette(Looks.night(context))
+            setTextColor(R.id.status_header, palette.accent.resolve(context))
+            setTextColor(R.id.status_title, palette.text.resolve(context))
+            setTextColor(R.id.status_battery, palette.secondaryText.resolve(context))
+            setTextColor(R.id.status_battery_left, palette.text.resolve(context))
+            setTextColor(R.id.status_battery_case, palette.text.resolve(context))
+            setTextColor(R.id.status_battery_right, palette.text.resolve(context))
+            setTextColor(R.id.status_modes, palette.destructive.resolve(context))
             setTextViewText(R.id.status_title, title)
             setTextViewText(R.id.status_battery, line)
             fun part(row: Int, label: Int, bar: Int, command: Command, text: Int) {
