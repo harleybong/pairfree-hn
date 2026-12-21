@@ -1,7 +1,7 @@
 name: Windows EXE
 
-# A Windows build of the fork: the raw PairFree.exe and the Inno Setup installer (pairfreehn-v<version>-setup.exe), for testing on a real PC.
-# Triggered by a push to main or on demand. On a v* tag push, PairFree.exe is uploaded to the release only when the release has neither PairFree.exe nor PairFree.exe.sig yet, and without --clobber, so a rerun can never overwrite the signed exe (with its PairFree.exe.sig) that desktop/build-windows.ps1 produces for the release. The installer may be refreshed with --clobber.
+# A Windows build of the fork: the raw Sonin.exe (plus the same program as PairFree.exe, so a copy from before the rename still updates) and the Inno Setup installer (sonin-v<version>-setup.exe), for testing on a real PC.
+# Triggered by a push to main or on demand. On a v* tag push, the exes are uploaded to the release only when the release has neither Sonin.exe nor Sonin.exe.sig yet, and without --clobber, so a rerun can never overwrite the signed exes (with their .sig files) produced for the release. The installer may be refreshed with --clobber.
 on:
   push:
     branches: [main]
@@ -54,17 +54,18 @@ jobs:
         run: |
           $version = (Select-String -Path android\app\build.gradle.kts -Pattern 'versionName = "([\d.]+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory -Force desktop\dist | Out-Null
-          Copy-Item desktop\app\build\bin\mingwX64\releaseExecutable\PairFree.exe desktop\dist\PairFree.exe
+          Copy-Item desktop\app\build\bin\mingwX64\releaseExecutable\Sonin.exe desktop\dist\Sonin.exe
+          Copy-Item desktop\dist\Sonin.exe desktop\dist\PairFree.exe
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DMyAppVersion=$version desktop\installer\pairfree.iss
           if ($LASTEXITCODE -ne 0) { throw "the installer build failed" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pairfreehn-windows-exe
-          path: desktop/app/build/bin/mingwX64/releaseExecutable/PairFree.exe
+          name: sonin-windows-exe
+          path: desktop/app/build/bin/mingwX64/releaseExecutable/Sonin.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pairfreehn-windows-installer
-          path: desktop/dist/pairfreehn-v*-setup.exe
+          name: sonin-windows-installer
+          path: desktop/dist/sonin-v*-setup.exe
       - name: Upload the Windows files to the release
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
         env:
@@ -73,11 +74,11 @@ jobs:
         run: |
           $assets = @(gh release view "$env:TAG_NAME" --repo harleybong/pairfree-hn --json assets --jq '.assets[].name')
           if ($LASTEXITCODE -ne 0) { throw "could not list the release assets" }
-          if (($assets -contains 'PairFree.exe') -or ($assets -contains 'PairFree.exe.sig')) {
-            Write-Host "PairFree.exe already on the release; keeping it so a rerun never overwrites the signed exe."
+          if (($assets -contains 'Sonin.exe') -or ($assets -contains 'Sonin.exe.sig')) {
+            Write-Host "Sonin.exe already on the release; keeping it so a rerun never overwrites the signed exe."
           } else {
-            gh release upload "$env:TAG_NAME" desktop/dist/PairFree.exe --repo harleybong/pairfree-hn
-            if ($LASTEXITCODE -ne 0) { throw "the PairFree.exe upload failed" }
+            gh release upload "$env:TAG_NAME" desktop/dist/Sonin.exe desktop/dist/PairFree.exe --repo harleybong/pairfree-hn
+            if ($LASTEXITCODE -ne 0) { throw "the exe upload failed" }
           }
-          gh release upload "$env:TAG_NAME" desktop/dist/pairfreehn-v*-setup.exe --clobber --repo harleybong/pairfree-hn
+          gh release upload "$env:TAG_NAME" desktop/dist/sonin-v*-setup.exe --clobber --repo harleybong/pairfree-hn
           if ($LASTEXITCODE -ne 0) { throw "the installer upload failed" }
