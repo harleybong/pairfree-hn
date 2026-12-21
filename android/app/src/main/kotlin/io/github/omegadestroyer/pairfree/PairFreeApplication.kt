@@ -74,6 +74,13 @@ import java.util.TimeZone
 class PairFreeApplication : Application() {
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Languages.wrap(base))
 
+    override fun onCreate() {
+        super.onCreate()
+        // Publish the search names as soon as any part of the app runs, not only
+        // when the screens open; MainActivity republishes in the app language.
+        SearchShortcuts.publish(this)
+    }
+
     val hub: Hub by lazy { Hub(this) }
 
     /** Dark mode or the wallpaper changed: a look that follows the phone's colours gets its widgets drawn again (widget/WidgetLook.kt). */

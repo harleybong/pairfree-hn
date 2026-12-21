@@ -1,19 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Searchable function shortcuts (Fones/Bluetooth, Perfis, Automação, Ajustes), labels localized pt/en/es; each opens its tab. -->
+<!-- Static tab shortcuts (Perfis, Automação, Ajustes), labels localized pt/en/es. The earbuds tab and the search names are dynamic (SearchShortcuts), so static plus dynamic stays within the per-activity cap. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut
-        android:shortcutId="earbuds"
-        android:enabled="true"
-        android:icon="@drawable/ic_shortcut_earbuds"
-        android:shortcutShortLabel="@string/shortcut_earbuds_short"
-        android:shortcutLongLabel="@string/shortcut_earbuds_long">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="io.github.omegadestroyer.pairfree"
-            android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
-            <extra android:name="sonin_tab" android:value="earbuds" />
-        </intent>
-    </shortcut>
     <shortcut
         android:shortcutId="profiles"
         android:enabled="true"
