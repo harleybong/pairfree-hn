@@ -45,7 +45,7 @@
     <!-- Nothing leaves the phone except files the user exports and the update check/download the
          user starts: no cloud backup or device transfer. -->
     <application
-        android:name=".SoninApplication"
+        android:name=".PairFreeApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -114,7 +114,7 @@
         <!-- The home screen widget (docs/DESIGN.md, Widget): its provider, the setup screen Android opens when it is added, and the
              service that applies a tap while Sonin is closed. -->
         <receiver
-            android:name=".widget.SoninWidget"
+            android:name=".widget.PairFreeWidget"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
