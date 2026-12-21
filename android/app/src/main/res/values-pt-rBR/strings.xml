@@ -49,6 +49,7 @@
     <string name="desktop_settings">Configurações</string>
     <string name="desktop_home_subtitle">Seus fones, som e controle num lugar só.</string>
     <string name="desktop_profiles_subtitle">Um toque aplica vários ajustes de uma vez.</string>
+    <string name="desktop_devices_subtitle">Os aparelhos que estes fones lembram, como eles relatam.</string>
     <string name="desktop_automation_subtitle">Regras por horário ou lugar, no celular.</string>
     <string name="desktop_settings_subtitle">Idioma, visual e comportamento da janela.</string>
     <string name="desktop_status_control">Aparelho em controle</string>
@@ -3225,6 +3226,7 @@
     <string name="look_sonin">Sonin</string>
     <string name="look_sonin_oled">Sonin OLED</string>
     <string name="tab_earbuds">Fones</string>
+    <string name="tab_devices">Dispositivos</string>
     <string name="tab_profiles">Perfis</string>
     <string name="tab_automation">Automação</string>
     <string name="tab_settings">Ajustes</string>

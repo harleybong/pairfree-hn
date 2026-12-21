@@ -1,17 +1,18 @@
 """Draws Sonin's program icon (the file keeps its old name for the updater) (desktop/app/PairFree.ico) from the same shapes as the Android launcher icon (res/drawable/ic_launcher_foreground.xml):
-an orange dot with sound arcs on graphite. Needs Pillow.
+an orange earbud dot, an orange sound arc and a cream outer arc on graphite. Needs Pillow.
 
     python tools/gen_app_icon.py
 """
 import math
 import pathlib
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = ROOT / "desktop" / "app" / "PairFree.ico"
 BACK = (0x20, 0x21, 0x24, 255)
-AMBER = (0xFF, 0x7A, 0x1A, 255)
+ORANGE = (0xFF, 0x7A, 0x1A, 255)
+CREAM = (0xF5, 0xF2, 0xEC, 255)
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 SCALE = 8  # supersampling, for edges that are smooth at every size
 
@@ -19,31 +20,24 @@ SCALE = 8  # supersampling, for edges that are smooth at every size
 def draw(size: int) -> Image.Image:
     n = size * SCALE
     img = Image.new("RGBA", (n, n), BACK)
-    px = img.load()
+    d = ImageDraw.Draw(img)
     # The launcher icon's canvas is 108 units and its middle 66 show: x and y from 21 to 87.
     unit = n / 66.0
-    cx, cy = 46.0, 54.0
 
-    def inside(x: float, y: float) -> bool:
-        if (x - cx) ** 2 + (y - cy) ** 2 <= 6 ** 2:
-            return True
-        for radius in (13.0, 23.0):
-            d = math.hypot(x - cx, y - cy)
-            angle = math.degrees(math.atan2(y - cy, x - cx))
-            if abs(d - radius) <= 1.75 and abs(angle) <= 60:
-                return True
-            # round caps at the ends of the arc
-            for sign in (-1, 1):
-                ex = cx + radius * math.cos(math.radians(60 * sign))
-                ey = cy + radius * math.sin(math.radians(60 * sign))
-                if (x - ex) ** 2 + (y - ey) ** 2 <= 1.75 ** 2:
-                    return True
-        return False
+    def box(cx, cy, r):
+        return [(cx - r - 21) * unit, (cy - r - 21) * unit, (cx + r - 21) * unit, (cy + r - 21) * unit]
 
-    for j in range(n):
-        for i in range(n):
-            if inside(21 + i / unit, 21 + j / unit):
-                px[i, j] = AMBER
+    # The launcher paths exactly: dot M34,54 r10; arcs M56,38 A22 to M56,70 in
+    # orange and M66,28 A36 to M66,80 in cream, stroke 6, round caps. Each
+    # arc's centre sits left of its chord by sqrt(radius^2 - half-chord^2).
+    d.ellipse(box(44.0, 54.0, 10.0), fill=ORANGE)
+    for ex, ey, radius, colour in ((56.0, 38.0, 22.0, ORANGE), (66.0, 28.0, 36.0, CREAM)):
+        half = 54.0 - ey
+        cx = ex - math.sqrt(radius ** 2 - half ** 2)
+        limit = abs(math.degrees(math.atan2(ey - 54.0, ex - cx)))
+        d.arc(box(cx, 54.0, radius), start=-limit, end=limit, fill=colour, width=round(6 * unit))
+        for sign in (-1, 1):
+            d.ellipse(box(ex, 54.0 + sign * half, 3.0), fill=colour)
     return img.resize((size, size), Image.LANCZOS)
 
 

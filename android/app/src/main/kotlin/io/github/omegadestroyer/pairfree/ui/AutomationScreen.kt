@@ -74,6 +74,7 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        SoninHeader()
         Text(stringResource(R.string.automation_title), style = Look.type.title)
         Text(stringResource(R.string.automation_note), color = Look.colors.secondaryText)
         if (batteryRestricted(context)) {

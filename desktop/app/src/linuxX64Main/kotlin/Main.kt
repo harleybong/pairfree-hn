@@ -26,22 +26,41 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.io.buffered
 import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.readByteArray
+import kotlinx.io.write
 import platform.posix.getenv
 
-/** The folder settings live in: XDG_CONFIG_HOME/pairfree or ~/.config/pairfree. */
-private fun settingsFolder(): String {
+/** The folder settings live in: XDG_CONFIG_HOME/sonin or ~/.config/sonin (pairfree before the rename). */
+private fun settingsFolder(name: String = "sonin"): String {
     val home = getenv("XDG_CONFIG_HOME")?.toKString()?.takeIf(String::isNotBlank)
         ?: getenv("HOME")?.toKString()?.takeIf(String::isNotBlank)?.let { "$it/.config" }
         ?: "."
-    return "$home/pairfree"
+    return "$home/$name"
+}
+
+/** The settings file, migrating a pre-rename copy (pairfree/PairFree.toml) to sonin/Sonin.toml on first start. */
+private fun settingsFilePath(): Path {
+    val folder = settingsFolder()
+    platform.posix.mkdir(folder, 0x1C0u /* 0700 */)
+    val target = Path(folder, DesktopSettings.FILE_NAME)
+    if (SystemFileSystem.exists(target)) return target
+    val legacy = Path(settingsFolder("pairfree"), DesktopSettings.LEGACY_FILE_NAME)
+    if (SystemFileSystem.exists(legacy)) {
+        val moved = try { SystemFileSystem.atomicMove(legacy, target); true } catch (_: Exception) { false }
+        if (!moved) try {
+            val bytes = SystemFileSystem.source(legacy).buffered().use { it.readByteArray() }
+            SystemFileSystem.sink(target).buffered().use { it.write(bytes) }
+        } catch (_: Exception) { return legacy }
+    }
+    return target
 }
 
 fun main(args: Array<String>) {
     io.github.omegadestroyer.pairfree.linux.afterUpdateCleanUp("--restarted" in args)
-    val folder = settingsFolder()
-    platform.posix.mkdir(folder, 0x1C0u /* 0700 */)
-    val settingsPath = Path(folder, DesktopSettings.FILE_NAME)
+    val settingsPath = settingsFilePath()
     val settings = DesktopSettings(settingsPath)
     runAppWindow(settings, settingsPath.toString()) { host, invalidate ->
         // One thread for the connection, as on Android where it is the main thread's: EarbudsConnection and Equalizer are not thread safe.
@@ -66,7 +85,7 @@ fun main(args: Array<String>) {
         scope.launch { connection.status.collect { if (it is LinkStatus.Connected) equalizer.channelOpened(it.device.address) } }
         scope.launch { connection.batteryAlerts.collect { app.batteryAlert(it) } }
         scope.launch { equalizer.state.collect { invalidate() } }
-        // Refresh Bluetooth pairings while PairFree runs.
+        // Refresh Bluetooth pairings while Sonin runs.
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             while (true) {
                 app.setDevices(transport.devices(), transport.soundConnectedAddresses)

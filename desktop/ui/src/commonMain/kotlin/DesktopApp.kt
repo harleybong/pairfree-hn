@@ -59,6 +59,7 @@ enum class Tab(val titleKey: String) { HOME("tab_home"), SOUND("tab_sound"), CON
 enum class Section(val titleKey: String, val subtitleKey: String) {
     HOME("tab_earbuds", "desktop_home_subtitle"),
     PROFILES("tab_profiles", "desktop_profiles_subtitle"),
+    DEVICES("tab_devices", "desktop_devices_subtitle"),
     AUTOMATION("tab_automation", "desktop_automation_subtitle"),
     SETTINGS("tab_settings", "desktop_settings_subtitle"),
 }
@@ -368,9 +369,12 @@ class DesktopApp(
     private var rowsKey: RowsKey? = null
 
     /** The brand's own settings for [tab], as panels, rebuilt only when what they show changes. */
-    private fun rows(tab: SettingTab, theme: Theme): List<Widget> {
-        val groups = connection.settings.value
-        val key = RowsKey(tab, groups, theme, strings, rowState.expanded, rowState.pending.toMap(), rowState.openGroups.toSet())
+    /** The multipoint peer list, only where the protocol exposes it; no list, no Devices section. */
+    private fun peerGroups() = connection.settings.value.filter { it.key.contains("peers") && it.settings.isNotEmpty() }
+
+    private fun rows(tab: SettingTab, theme: Theme, peers: Boolean = false): List<Widget> {
+        val groups = if (peers) peerGroups() else connection.settings.value.filterNot { it.key.contains("peers") }
+        val key = RowsKey(if (peers) SettingTab.HOME else tab, groups, theme, strings, rowState.expanded, rowState.pending.toMap(), rowState.openGroups.toSet())
         val cached = rowsCache
         if (cached != null && key == rowsKey) return cached
         return SettingRows(groups, tab, SettingWords(strings), strings, theme, rowState, rowCallbacks).panels().also {
@@ -627,6 +631,7 @@ class DesktopApp(
         val update: UpdateState,
         val soundConnected: Set<String>,
         val released: String?,
+        val peers: Int,
     )
 
     private var sidebarCache: Widget? = null
@@ -637,14 +642,14 @@ class DesktopApp(
         val state = connection.state.value
         val status = connection.status.value
         val current = device
-        val key = SidebarKey(theme, s, devices, current, state, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address)
+        val key = SidebarKey(theme, s, devices, current, state, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address, peerGroups().size)
         val cached = sidebarCache
         if (cached != null && key == sidebarKey) return cached
         if (settings.layoutClassic) return classicSidebar(theme, current, state, status).also {
             sidebarCache = it
             sidebarKey = key
         }
-        val menu = Section.entries.filter { it != Section.PROFILES || status is LinkStatus.Connected || status is LinkStatus.Reconnecting || status is LinkStatus.Connecting }.map { sec ->
+        val menu = Section.entries.filter { (it != Section.PROFILES || status is LinkStatus.Connected || status is LinkStatus.Reconnecting || status is LinkStatus.Connecting) && (it != Section.DEVICES || peerGroups().isNotEmpty()) }.map { sec ->
             Button(s.text(sec.titleKey), "section_${sec.name}", primary = sec == section) {
                 section = sec; scroll = 0f; profileNotice = null; invalidate()
             } as Widget
@@ -757,6 +762,7 @@ class DesktopApp(
         val body = when (section) {
             Section.HOME -> Column(listOf(statusCards(theme), deviceGrid(theme), detailTabs(theme), contentBody(theme, wide)), 16f)
             Section.PROFILES -> profilesSection(theme)
+            Section.DEVICES -> Column(rows(SettingTab.DEVICE, theme, peers = true), 16f)
             Section.AUTOMATION -> Panel(Column(listOf(Label(s.text("automation_note"), theme.body), Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText)), 10f))
             Section.SETTINGS -> settingsScreen(theme)
         }

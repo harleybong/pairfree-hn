@@ -48,7 +48,7 @@ class WidgetService : Service() {
     private val taps = Channel<Tap>(Channel.UNLIMITED)
     private var worker = false
 
-    private data class Tap(val widgetId: Int, val slot: Int, val address: String)
+    private data class Tap(val widgetId: Int, val slot: Int, val address: String, val key: String? = null)
 
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Languages.wrap(newBase))
 
@@ -63,6 +63,7 @@ class WidgetService : Service() {
             ACTION_TAP -> taps.trySend(Tap(intent.getIntExtra(EXTRA_WIDGET, -1), intent.getIntExtra(EXTRA_SLOT, -1), intent.getStringExtra(EXTRA_ADDRESS).orEmpty()))
             ACTION_SYNC -> taps.trySend(Tap(-1, SYNC, intent.getStringExtra(EXTRA_ADDRESS).orEmpty()))
             ACTION_CYCLE_NOISE -> taps.trySend(Tap(-1, CYCLE_NOISE, intent.getStringExtra(EXTRA_ADDRESS).orEmpty()))
+            ACTION_FLIP -> taps.trySend(Tap(-1, FLIP, intent.getStringExtra(EXTRA_ADDRESS).orEmpty(), intent.getStringExtra(EXTRA_KEY)))
         }
         if (!worker) {
             worker = true
@@ -96,6 +97,11 @@ class WidgetService : Service() {
         if (tap.slot == SYNC) return sync(device)
         if (tap.slot == CYCLE_NOISE) {
             bareNoiseChoices(device)?.let { change(device, WidgetSlot.NoiseCycle(it)) }
+            return PairFreeWidget.requestRefresh(this)
+        }
+        if (tap.slot == FLIP) {
+            // A notification button: same short channel as a widget tap, never the app.
+            tap.key?.let { change(device, WidgetSlot.Toggle(it)) }
             return PairFreeWidget.requestRefresh(this)
         }
         val slot = WidgetStore.load(hub.prefs, tap.widgetId)?.devices?.get(tap.address)?.let(WidgetStore::padded)?.getOrNull(tap.slot) ?: return
@@ -299,6 +305,8 @@ class WidgetService : Service() {
         private const val ACTION_TAP = "io.github.omegadestroyer.pairfree.widget.TAP"
         private const val ACTION_SYNC = "io.github.omegadestroyer.pairfree.widget.SYNC"
         private const val ACTION_CYCLE_NOISE = "io.github.omegadestroyer.pairfree.widget.CYCLE_NOISE"
+        private const val ACTION_FLIP = "io.github.omegadestroyer.pairfree.widget.FLIP"
+        private const val EXTRA_KEY = "key"
         private const val EXTRA_WIDGET = "widget"
         private const val EXTRA_SLOT = "slot"
         private const val EXTRA_ADDRESS = "address"
@@ -315,6 +323,7 @@ class WidgetService : Service() {
         private const val AUDIO_MAX_STEP_MS = 2_000L
         private const val SYNC = -2
         private const val CYCLE_NOISE = -3
+        private const val FLIP = -4
         private const val AUDIO_STEP_MS = 250L
         private const val EQ_MS = 10_000L
         private const val EQ_STEP_MS = 500L
@@ -355,6 +364,18 @@ class WidgetService : Service() {
          */
         fun cycleNoise(context: Context, address: String): Boolean {
             val intent = Intent(context, WidgetService::class.java).setAction(ACTION_CYCLE_NOISE).putExtra(EXTRA_ADDRESS, address)
+            return try {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (_: IllegalStateException) {
+                false
+            }
+        }
+
+        /** Flips switch [key] on the earbuds at [address] through the short channel, for a notification button. */
+        fun flipToggle(context: Context, address: String, key: String): Boolean {
+            val intent = Intent(context, WidgetService::class.java).setAction(ACTION_FLIP)
+                .putExtra(EXTRA_ADDRESS, address).putExtra(EXTRA_KEY, key)
             return try {
                 androidx.core.content.ContextCompat.startForegroundService(context, intent)
                 true

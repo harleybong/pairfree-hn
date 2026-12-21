@@ -49,6 +49,7 @@
     <string name="desktop_settings">Ajustes</string>
     <string name="desktop_home_subtitle">Tus auriculares, sonido y control en un solo lugar.</string>
     <string name="desktop_profiles_subtitle">Un toque aplica varios ajustes a la vez.</string>
+    <string name="desktop_devices_subtitle">Los dispositivos que estos auriculares recuerdan, como los informan.</string>
     <string name="desktop_automation_subtitle">Reglas por hora o lugar, en el teléfono.</string>
     <string name="desktop_settings_subtitle">Idioma, aspecto y comportamiento de la ventana.</string>
     <string name="desktop_status_control">Dispositivo en control</string>
@@ -3668,6 +3669,7 @@
     <string name="look_sonin">Sonin</string>
     <string name="look_sonin_oled">Sonin OLED</string>
     <string name="tab_earbuds">Auriculares</string>
+    <string name="tab_devices">Dispositivos</string>
     <string name="tab_profiles">Perfiles</string>
     <string name="tab_automation">Automatización</string>
     <string name="tab_settings">Ajustes</string>

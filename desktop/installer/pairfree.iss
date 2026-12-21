@@ -1,16 +1,16 @@
-; Sonin's Windows installer (was PairFree-HN; exe, AppId, mutex, Run entry and settings folder keep their old names so an upgrade keeps everything) (Inno Setup 6, free). Built by desktop/build-windows.ps1 and by .github/workflows/windows.yml,
+; Sonin's Windows installer (was PairFree-HN; the AppId and the single-instance mutex keep their old values so an upgrade over an old install keeps everything, while the exe, folder, shortcuts, Run entry and settings migrate to the Sonin name) (Inno Setup 6, free). Built by desktop/build-windows.ps1 and by .github/workflows/windows.yml,
 ; which pass the version from android/app/build.gradle.kts as /DMyAppVersion; the fallback below is only for a local run of
 ; ISCC on this file by hand.
 ;
 ; A per-user install (PrivilegesRequired=lowest): no administrator, the program goes to the user's own Programs folder, and
 ; the optional "start with Windows" entry is the current user's Run key, the same entry the program's own Settings toggle
-; reads and writes (desktop/windows/.../AutoStart.kt). The settings file lives in %APPDATA%\PairFree, never beside the
+; reads and writes (desktop/windows/.../AutoStart.kt). The settings file lives in %APPDATA%\Sonin, never beside the
 ; program, so an installed copy keeps its settings (desktop/app/.../Main.kt).
 
 #define MyAppName "Sonin"
-#define MyAppExeName "PairFree.exe"
+#define MyAppExeName "Sonin.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.0"
+  #define MyAppVersion "2.0.1"
 #endif
 #define MyAppPublisher "Sonin"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"
@@ -23,12 +23,12 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={autopf}\PairFree-HN
+DefaultDirName={autopf}\Sonin
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=pairfreehn-v{#MyAppVersion}-setup
+OutputBaseFilename=sonin-v{#MyAppVersion}-setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
@@ -57,7 +57,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "startup"; Description: "{cm:StartWithWindows}"; Flags: unchecked
 
 [Files]
-Source: "..\dist\PairFree.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\Sonin.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -77,7 +77,39 @@ Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 ; The Run entry, in quotes so a path with spaces still starts; removed again on uninstall.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PairFree"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Sonin"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: startup
+
+[InstallDelete]
+; The pre-rename program and shortcuts, so an upgrade leaves only Sonin visible.
+Type: files; Name: "{app}\PairFree.exe"
+Type: files; Name: "{group}\PairFree.lnk"
+Type: files; Name: "{userdesktop}\PairFree.lnk"
+
+[Code]
+{ A pre-rename start-with-Windows entry keeps working under the new name: when the legacy Run value exists,
+  the Sonin value takes over pointing at the installed Sonin.exe and the legacy value goes, whether or not the
+  startup task was ticked this time. Uninstall removes both values. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Legacy: String;
+begin
+  if CurStep = ssPostInstall then
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree', Legacy) then
+    begin
+      RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin',
+        '"' + ExpandConstant('{app}') + '\{#MyAppExeName}"');
+      RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree');
+    end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree');
+  end;
+end;
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

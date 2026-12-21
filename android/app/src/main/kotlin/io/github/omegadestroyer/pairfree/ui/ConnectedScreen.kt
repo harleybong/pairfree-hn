@@ -110,6 +110,7 @@ import io.github.omegadestroyer.pairfree.ui.theme.Look
 internal enum class Tab(@StringRes val title: Int) {
     EARBUDS(R.string.tab_earbuds),
     PROFILES(R.string.tab_profiles),
+    DEVICES(R.string.tab_devices),
     AUTOMATION(R.string.tab_automation),
     SETTINGS(R.string.tab_settings),
 }
@@ -195,6 +196,10 @@ internal fun ConnectedScreen(
     onRequestedTabDone: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
+    // The multipoint peer list, only where the protocol exposes it (Baseus, Soundcore,
+    // Huawei, OnePlus, Yandex): its own tab, and nowhere else. No list, no tab.
+    val peerGroups = settings.filter { it.key.contains("peers") && it.settings.isNotEmpty() }
+    val devicesVisible = peerGroups.isNotEmpty()
     var sub by rememberSaveable { mutableStateOf(startSub) }
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -380,6 +385,7 @@ internal fun ConnectedScreen(
     // because the width decides, not the device.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tablet = maxWidth >= 600.dp
+        LaunchedEffect(devicesVisible) { if (!devicesVisible && tab == Tab.DEVICES) tab = Tab.EARBUDS }
         val content: @Composable () -> Unit = {
             val reduceMotion = androidx.compose.ui.platform.LocalContext.current.contentResolver.let {
                 android.provider.Settings.Global.getFloat(it, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -423,10 +429,15 @@ internal fun ConnectedScreen(
                         device, state, profileGroups, connection, live, applyingProfile,
                         { applyingProfile = it }, { editProfiles = true }, showNotice,
                     )
+                    currentTab == Tab.DEVICES && devicesVisible -> TabContent {
+                        SoninHeader()
+                        Text(stringResource(R.string.tab_devices), style = Look.type.title)
+                        SettingGroups(peerGroups, SettingTab.DEVICE, actions::changeSetting)
+                    }
                     currentTab == Tab.AUTOMATION -> AutomationScreen(
                         pairedDevices.ifEmpty { listOf(device) }, device.address,
                     ) { tab = Tab.EARBUDS }
-                    else -> DeviceScreen(device, state, model, actions, settings, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
+                    else -> DeviceScreen(device, state, model, actions, settings.filterNot { it.key.contains("peers") }, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
                 }
                 notice?.let { (_, text) ->
                     Box(
@@ -475,7 +486,7 @@ internal fun ConnectedScreen(
                     tab == Tab.AUTOMATION -> AutomationScreen(
                         pairedDevices.ifEmpty { listOf(device) }, device.address,
                     ) { tab = Tab.EARBUDS }
-                    else -> DeviceScreen(device, state, model, actions, settings, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
+                    else -> DeviceScreen(device, state, model, actions, settings.filterNot { it.key.contains("peers") }, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
                 }
                 notice?.let { (_, text) ->
                     Box(
@@ -492,13 +503,13 @@ internal fun ConnectedScreen(
         }
         if (tablet) {
             Row(Modifier.fillMaxSize()) {
-                TabRail(tab) { tab = it; sub = null }
+                TabRail(tab, devicesVisible) { tab = it; sub = null }
                 Box(Modifier.weight(1f)) { content() }
             }
         } else {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) { content() }
-                FloatingTabBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it; sub = null }
+                FloatingTabBar(tab, Modifier.align(Alignment.BottomCenter), devicesVisible = devicesVisible) { tab = it; sub = null }
             }
         }
     }
@@ -577,6 +588,7 @@ internal fun BlocksContent(blocks: List<@Composable () -> Unit>) {
 @Composable
 private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
+        SoninHeader(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -603,11 +615,12 @@ private fun ProfilesTab(
     onNotice: (String) -> Unit,
 ) {
     if (connection == null) {
-        TabContent { Text(stringResource(R.string.profiles_title), style = Look.type.title) }
+        TabContent { SoninHeader(); Text(stringResource(R.string.profiles_title), style = Look.type.title) }
         return
     }
     BlocksContent(
         listOf(
+            { SoninHeader() },
             { Text(stringResource(R.string.tab_profiles), style = Look.type.title) },
             {
                 ProfilesSection(
@@ -679,7 +692,7 @@ private fun HomeScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(device.shownName, style = Look.type.title.copy(fontSize = 26.sp, lineHeight = 32.sp))
                             val firmware = state.firmware?.let { stringResource(R.string.firmware, it.version) }
-                            val link = stringResource(if (live) R.string.qcy_sound_only else R.string.reconnecting)
+                            val link = stringResource(if (live) R.string.connected else R.string.reconnecting)
                             Label(listOfNotNull(link, firmware).joinToString("  ·  "), color = if (live) Look.colors.secondaryText else Look.colors.accent)
                         }
                         AppButton(stringResource(R.string.other_earbuds), actions::switchEarbuds)
@@ -1041,7 +1054,7 @@ private fun SwitchTile(
  * a readable secondary tone on every look, OLED included, never colour alone.
  */
 @Composable
-internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profilesVisible: Boolean = true, onSelect: (Tab) -> Unit) {
+internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profilesVisible: Boolean = true, devicesVisible: Boolean = false, onSelect: (Tab) -> Unit) {
     val c = Look.colors
     Row(
         modifier
@@ -1053,9 +1066,10 @@ internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profil
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (tab in Tab.entries) {
-            if (tab == Tab.PROFILES) {
+            if (tab == Tab.PROFILES || tab == Tab.DEVICES) {
+                val visible = if (tab == Tab.PROFILES) profilesVisible else devicesVisible
                 var shown by remember { mutableStateOf(false) }
-                LaunchedEffect(profilesVisible) { shown = profilesVisible }
+                LaunchedEffect(visible) { shown = visible }
                 AnimatedVisibility(shown, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
                     TabItem(tab, tab == selected, Modifier.weight(1f)) { onSelect(tab) }
                 }
@@ -1068,7 +1082,7 @@ internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profil
 
 /** The tablet side rail: the same four tabs, the same marks and names, down the side. */
 @Composable
-private fun TabRail(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSelect: (Tab) -> Unit) {
     val c = Look.colors
     Column(
         Modifier
@@ -1081,9 +1095,10 @@ private fun TabRail(selected: Tab, onSelect: (Tab) -> Unit) {
         Text(stringResource(R.string.app_name), style = Look.type.heading, color = c.accent)
         Spacer(Modifier.height(8.dp))
         for (tab in Tab.entries) {
-            if (tab == Tab.PROFILES) {
+            if (tab == Tab.PROFILES || tab == Tab.DEVICES) {
+                val visible = tab == Tab.PROFILES || devicesVisible
                 var shown by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { shown = true }
+                LaunchedEffect(visible) { shown = visible }
                 AnimatedVisibility(shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     TabItem(tab, tab == selected, Modifier.fillMaxWidth()) { onSelect(tab) }
                 }
@@ -1107,9 +1122,17 @@ private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSele
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         TabMark(tab, if (on) c.accent else c.secondaryText)
+        // Five tabs in three languages: the long names shrink instead of wrapping or cutting.
+        val label = stringResource(tab.title)
+        val labelSize = when {
+            label.length >= 13 -> 8.sp
+            label.length >= 11 -> 9.sp
+            label.length >= 9 -> 10.sp
+            else -> 12.sp
+        }
         Text(
-            stringResource(tab.title),
-            style = Look.type.small,
+            label,
+            style = Look.type.small.copy(fontSize = labelSize, lineHeight = labelSize * 1.2f),
             color = if (on) c.text else c.secondaryText,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
@@ -1134,6 +1157,17 @@ private fun TabMark(tab: Tab, color: Color) {
                     drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * y), androidx.compose.ui.geometry.Offset(size.width * 0.86f, size.height * y), w, StrokeCap.Round)
                     drawCircle(color, w * 1.6f, androidx.compose.ui.geometry.Offset(size.width * (0.32f + i * 0.18f), size.height * y))
                 }
+            }
+            Tab.DEVICES -> {
+                // Monitor and phone, as approved: the multipoint pair.
+                drawRect(color, androidx.compose.ui.geometry.Offset(size.width * 0.08f, size.height * 0.18f),
+                    androidx.compose.ui.geometry.Size(size.width * 0.52f, size.height * 0.40f), style = stroke)
+                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.34f, size.height * 0.58f),
+                    androidx.compose.ui.geometry.Offset(size.width * 0.34f, size.height * 0.72f), w, StrokeCap.Round)
+                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.20f, size.height * 0.72f),
+                    androidx.compose.ui.geometry.Offset(size.width * 0.48f, size.height * 0.72f), w, StrokeCap.Round)
+                drawRect(color, androidx.compose.ui.geometry.Offset(size.width * 0.66f, size.height * 0.34f),
+                    androidx.compose.ui.geometry.Size(size.width * 0.24f, size.height * 0.48f), style = stroke)
             }
             Tab.AUTOMATION -> {
                 drawCircle(color, size.width * 0.34f, center, style = stroke)

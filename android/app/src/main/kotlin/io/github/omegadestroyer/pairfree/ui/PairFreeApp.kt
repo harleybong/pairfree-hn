@@ -104,9 +104,29 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
         val shown = (current as? LinkStatus.Connected)?.device
             ?: (current as? LinkStatus.Reconnecting)?.device?.takeIf { !reconnectGraceOver }
             ?: (current as? LinkStatus.Connecting)?.device
+        // Without earbuds connected the floating bar stays on every tab, Settings and
+        // Automation included, so navigation is the bar alone and never a top button.
+        fun disconnectedBar(selected: Tab): @Composable () -> Unit = {
+            FloatingTabBar(selected, Modifier.align(Alignment.BottomCenter), profilesVisible = false) { tab ->
+                when (tab) {
+                    Tab.EARBUDS -> { settingsOpen = false; automationOpen = false }
+                    Tab.AUTOMATION -> { settingsOpen = false; automationFor = null; automationOpen = true }
+                    Tab.SETTINGS -> { automationOpen = false; settingsOpen = true }
+                    else -> Unit
+                }
+            }
+        }
         when {
-            settingsOpen -> SettingsScreen(vm) { settingsOpen = false }
-            automationOpen -> AutomationScreen(pairedForAutomation, automationFor) { automationOpen = false }
+            settingsOpen && shown == null -> Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) { SettingsScreen(vm) }
+                disconnectedBar(Tab.SETTINGS)()
+            }
+            automationOpen && shown == null -> Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
+                    AutomationScreen(pairedForAutomation, automationFor) { automationOpen = false }
+                }
+                disconnectedBar(Tab.AUTOMATION)()
+            }
             capture != Capture.Closed -> {
                 // Read here, not above: battery updates must not recompose the rest of the app.
                 val earbuds by vm.connection.state.collectAsStateWithLifecycle()
@@ -122,13 +142,7 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
                 Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
                     NotConnectedScreen(vm, current) { automationFor = null; automationOpen = true }
                 }
-                FloatingTabBar(Tab.EARBUDS, Modifier.align(Alignment.BottomCenter), profilesVisible = false) { tab ->
-                    when (tab) {
-                        Tab.AUTOMATION -> { automationFor = null; automationOpen = true }
-                        Tab.SETTINGS -> settingsOpen = true
-                        else -> Unit
-                    }
-                }
+                disconnectedBar(Tab.EARBUDS)()
             }
         }
     }
@@ -148,6 +162,7 @@ private fun PermissionScreen(onResult: (Boolean) -> Unit) {
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
+        SoninHeader()
         Text(stringResource(R.string.permission_title), style = Look.type.title)
         Text(stringResource(R.string.permission_body), color = Look.colors.secondaryText)
         AppButton(
@@ -448,15 +463,13 @@ private fun NotificationSettingsSection(vm: AppViewModel) {
 
 /** Settings with nothing connected: language, look, update, Ko-fi and the privacy line. */
 @Composable
-private fun SettingsScreen(vm: AppViewModel, onClose: () -> Unit) {
+private fun SettingsScreen(vm: AppViewModel) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppButton("‹ " + stringResource(R.string.tab_earbuds), onClose)
-            Text(stringResource(R.string.tab_settings), style = Look.type.title)
-        }
+        SoninHeader()
+        Text(stringResource(R.string.tab_settings), style = Look.type.title)
         NotificationSettingsSection(vm)
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())

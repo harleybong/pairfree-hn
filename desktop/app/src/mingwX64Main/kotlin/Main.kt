@@ -50,40 +50,44 @@ private fun ensureDirectory(dir: String): Boolean = try {
 }
 
 /**
- * Where the settings file lives: `%APPDATA%\PairFree`, never beside the program. An installed copy sits in Program Files, which a
- * normal user cannot write, so settings beside the program would silently fail to persist — including the remembered settings the
- * shared code keeps through the TextStore. A `PairFree.toml` from a portable copy beside the program moves (or is copied, when the
- * move cannot, as across volumes) to AppData on the first run, so no settings are lost.
+ * Where the settings file lives: `%APPDATA%\Sonin\Sonin.toml`, never beside the program. An installed copy sits in
+ * Program Files, which a normal user cannot write, so settings beside the program would silently fail to persist,
+ * including the remembered settings the shared code keeps through the TextStore. Settings from before the rename
+ * (`%APPDATA%\PairFree\PairFree.toml`, or a portable copy's file beside the program under either name) move, or
+ * are copied when the move cannot, as across volumes, to the new place on the first run, so nothing is lost.
  */
 private fun settingsFilePath(): Path {
-    val legacy = Path(programFolder(), DesktopSettings.FILE_NAME)
+    val beside = listOf(DesktopSettings.FILE_NAME, DesktopSettings.LEGACY_FILE_NAME).map { Path(programFolder(), it) }
     val appData = memScoped {
         val buffer = allocArray<WCHARVar>(1024)
         val n = GetEnvironmentVariableW("APPDATA", buffer, 1024u)
         if (n == 0u) null else buffer.toKString()
-    } ?: return legacy
-    val dir = "$appData\\PairFree"
+    } ?: return beside.firstOrNull { SystemFileSystem.exists(it) } ?: beside.first()
+    val dir = "$appData\\Sonin"
     val target = Path(dir, DesktopSettings.FILE_NAME)
-    if (!SystemFileSystem.exists(target) && SystemFileSystem.exists(legacy)) {
-        if (!ensureDirectory(dir)) return legacy
-        val moved = try {
-            SystemFileSystem.atomicMove(legacy, target)
-            true
-        } catch (_: Exception) {
-            false
-        }
-        if (!moved) {
-            // Another volume, or the old folder cannot be changed: copy the settings over and leave the old file where it is.
-            try {
-                val bytes = SystemFileSystem.source(legacy).buffered().use { it.readByteArray() }
-                SystemFileSystem.sink(target).buffered().use { it.write(bytes) }
-            } catch (_: Exception) {
-                return legacy
-            }
-        }
+    if (SystemFileSystem.exists(target)) return target
+    val sources = listOf(Path("$appData\\PairFree", DesktopSettings.LEGACY_FILE_NAME)) + beside
+    val source = sources.firstOrNull { SystemFileSystem.exists(it) }
+    if (source == null) {
+        ensureDirectory(dir)
         return target
     }
-    ensureDirectory(dir)
+    if (!ensureDirectory(dir)) return source
+    val moved = try {
+        SystemFileSystem.atomicMove(source, target)
+        true
+    } catch (_: Exception) {
+        false
+    }
+    if (!moved) {
+        // Another volume, or the old folder cannot be changed: copy the settings over and leave the old file where it is.
+        try {
+            val bytes = SystemFileSystem.source(source).buffered().use { it.readByteArray() }
+            SystemFileSystem.sink(target).buffered().use { it.write(bytes) }
+        } catch (_: Exception) {
+            return source
+        }
+    }
     return target
 }
 
@@ -101,7 +105,9 @@ fun main(args: Array<String>) {
         SystemFileSystem.sink(Path(programFolder(), "le-probe.txt")).buffered().use { it.writeString(text) }
         return
     }
+    if (io.github.omegadestroyer.pairfree.windows.migrateProgramName()) return
     io.github.omegadestroyer.pairfree.windows.afterUpdateCleanUp("--restarted" in args)
+    io.github.omegadestroyer.pairfree.windows.migrateAutoStart()
     val settingsPath = settingsFilePath()
     val settings = DesktopSettings(settingsPath)
     runAppWindow(settings, settingsPath.toString()) { host, invalidate ->
@@ -127,7 +133,7 @@ fun main(args: Array<String>) {
         scope.launch { connection.status.collect { if (it is LinkStatus.Connected) equalizer.channelOpened(it.device.address) } }
         scope.launch { connection.batteryAlerts.collect { app.batteryAlert(it) } }
         scope.launch { equalizer.state.collect { invalidate() } }
-        // Refresh Bluetooth pairings and connected USB headsets while PairFree runs.
+        // Refresh Bluetooth pairings and connected USB headsets while Sonin runs.
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             while (true) {
                 app.setDevices(transport.devices(), transport.soundConnectedAddresses)

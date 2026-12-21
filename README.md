@@ -1,6 +1,6 @@
 # Sonin: open-source app for earbuds and headphones, on Android, Windows and Linux
 
-**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream v0.30.0.** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the update files keep their old names so an installed copy keeps updating.
+**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream v0.30.0.** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
 
 ## What this fork adds
 
@@ -8,7 +8,7 @@
 - **Soundcore P31i game mode, with multipoint and LDAC at the same time.** The official Soundcore app turns multipoint and LDAC off when game mode is on; here all three stay on together. Tried on real earbuds.
 - **QCY MeloBuds A30 game mode.** The A30's game mode (item 4A) is wired up and tried on real earbuds: it stays on together with two devices while LDAC is off, and the earbuds restart when it opens or closes.
 - **Edifier, the Edifier Connect catalogue.** 269 products are catalogued: 266 Bluetooth models with a unique search UUID (237 also resolve by a guessed Bluetooth name) and 3 USB-C products catalogued only, with battery, noise control, EQ presets, game mode and scene, LDAC and LHDC, multipoint, renaming and button modes where each model offers them. The Windows program was tried with a real W820NB Plus; the other 265 Bluetooth models await a hardware test. The fork also remembers the name and button modes you set and re-applies them when the headphones connect: the official app lets them fall back to the defaults when the headphones are switched off.
-- **A Windows installer.** The original's Windows program has no installer; this fork ships `pairfreehn-v<version>-setup.exe`, an option to start with Windows, and keeps its settings in `%APPDATA%\PairFree\PairFree.toml` instead of next to the program, so they survive in Program Files.
+- **A Windows installer.** The original's Windows program has no installer; this fork ships `sonin-v<version>-setup.exe`, an option to start with Windows, and keeps its settings in `%APPDATA%\Sonin\Sonin.toml` instead of next to the program (settings from before the rename migrate there), so they survive in Program Files.
 - **Android battery and RAM.** The status notification and the device screen poll less often when nothing is changing.
 - **Updates from this fork.** Android and Windows check this fork's releases for updates, not the original's. On Android the check runs only when you tap it, and the new APK is handed to the system installer. On Windows a download is installed only after its signature checks against this fork's own release key.
 
@@ -42,10 +42,10 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | | |
 |---|---|
 | **Android** 12 or later | The release APK (`pairfreehn-v<version>.apk`) from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest), or the debug APK (its id ends in `.dev`, so it installs next to the release app) for testers |
-| **Windows** 10 or 11, 64-bit | `pairfreehn-v<version>-setup.exe` (installer) or portable `PairFree.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
+| **Windows** 10 or 11, 64-bit | `sonin-v<version>-setup.exe` (installer) or portable `Sonin.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v2.0.0. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v2.0.1. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 
@@ -98,9 +98,9 @@ Outside the app, a **home screen widget** and a **status notification** switch n
 </p>
 
 The same screens and the same earbuds' settings, laid out for a window: a sidebar for the tabs, a draggable equalizer graph, and a tray icon with the
-battery and a menu for noise control and equalizer profiles. Settings live in one readable file, `%APPDATA%\PairFree\PairFree.toml` (a `PairFree.toml` left beside the program by a portable copy moves there on the first run). It needs Windows 10
+battery and a menu for noise control and equalizer profiles. Settings live in one readable file, `%APPDATA%\Sonin\Sonin.toml` (a settings file left beside the program by a portable copy, or from before the rename, moves there on the first run). It needs Windows 10
 (version 1809) or 11 and the earbuds paired in Windows' Bluetooth settings; every brand is there except AirPods and the Beats on Apple's chips, which
-Windows gives programs no way to reach. See [PairFree for Windows](docs/WINDOWS.md). The installer adds a Start menu entry and an option to start PairFree with Windows, also in Settings.
+Windows gives programs no way to reach. See [PairFree for Windows](docs/WINDOWS.md). The installer adds a Start menu entry and an option to start Sonin with Windows, also in Settings.
 On Windows, the Bose QuietComfort Ultra Headphones (2nd Gen) can also be set over their USB-C cable.
 
 ## On Linux

@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.Json
 
-/** A release of PairFree on GitHub as the update check reads it. */
+/** A release of Sonin on GitHub as the update check reads it. */
 data class ReleaseInfo(
     /** The version, `x.y.z`. */
     val version: String,
@@ -18,7 +18,7 @@ data class ReleaseInfo(
 )
 
 /**
- * The desktop apps' update check (docs/DESKTOP.md, section 6): the only thing PairFree contacts is GitHub's release API
+ * The desktop apps' update check (docs/DESKTOP.md, section 6): the only thing Sonin contacts is GitHub's release API
  * (`https://api.github.com/repos/harleybong/pairfree-hn/releases/latest`) and the files of the release it names, asked for
  * only when the user allowed it. Nothing about the user or the earbuds is sent.
  */
@@ -27,8 +27,15 @@ object Updates {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** The desktop program's file name in a Windows release: `PairFree.exe` in every release (the version is in the program and in the release's tag). */
-    fun programName(extension: String = "exe") = "PairFree.$extension"
+    /**
+     * The desktop program's file name in a Windows release: `Sonin.exe` since 2.0.1. Releases also carry the same
+     * program as `PairFree.exe` so a copy from before the rename, which only looks for that name, still updates;
+     * on its first start the renamed program moves itself to `Sonin.exe`.
+     */
+    fun programName(extension: String = "exe") = "Sonin.$extension"
+
+    /** The pre-rename Windows program name, still published beside [programName] for older copies updating. */
+    fun legacyProgramName(extension: String = "exe") = "PairFree.$extension"
 
     /** The Linux release's tarball, whose name carries the version. */
     fun linuxProgramName(version: String) = "PairFree-$version-linux-x86_64.tar.gz"
@@ -51,7 +58,9 @@ object Updates {
         val assets = (root["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         fun urlOf(name: String) = assets.firstOrNull { (it["name"] as? JsonPrimitive)?.content == name }?.let { (it["browser_download_url"] as? JsonPrimitive)?.content }
         val name = assetName(version)
-        return ReleaseInfo(version, page, urlOf(name), urlOf("$name.sig"))
+        val legacy = legacyProgramName(name.substringAfterLast('.', "exe"))
+        val found = if (urlOf(name) != null) name else legacy
+        return ReleaseInfo(version, page, urlOf(found), urlOf("$found.sig"))
     }
 
     /** True when version [latest] is newer than [current], both `x.y.z`. */

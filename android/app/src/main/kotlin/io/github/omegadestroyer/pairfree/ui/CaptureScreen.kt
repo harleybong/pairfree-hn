@@ -78,6 +78,7 @@ internal fun CaptureScreen(capture: Capture, actions: CaptureActions, connectedC
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        SoninHeader()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.capture_title), Modifier.weight(1f), style = Look.type.title)
             AppButton(stringResource(R.string.capture_close), actions::closeCapture)

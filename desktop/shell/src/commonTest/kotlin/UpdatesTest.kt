@@ -24,6 +24,19 @@ class UpdatesTest {
     }
 
     @Test
+    fun theRenamedWindowsProgramIsPreferredOverTheLegacyName() {
+        val r = Updates.parseLatest(
+            """{"tag_name":"v2.0.1","assets":[
+              {"name":"PairFree.exe","browser_download_url":"https://example/legacy"},
+              {"name":"PairFree.exe.sig","browser_download_url":"https://example/legacy-sig"},
+              {"name":"Sonin.exe","browser_download_url":"https://example/sonin"},
+              {"name":"Sonin.exe.sig","browser_download_url":"https://example/sonin-sig"}]}"""
+        )!!
+        assertEquals("https://example/sonin", r.programUrl)
+        assertEquals("https://example/sonin-sig", r.signatureUrl)
+    }
+
+    @Test
     fun linuxReleaseFindsTheTarballAndItsSignature() {
         val release = Updates.parseLatest(
             """{"tag_name":"v0.24.0","assets":[

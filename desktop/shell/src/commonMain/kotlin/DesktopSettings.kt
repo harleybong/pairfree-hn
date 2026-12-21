@@ -11,7 +11,7 @@ import kotlinx.io.writeString
 enum class CloseAction { TRAY, EXIT }
 
 /**
- * The desktop apps' settings: one readable file (`PairFree.toml`, beside the program). `[app]` holds the choices the settings
+ * The desktop apps' settings: one readable file (`Sonin.toml`; `PairFree.toml` before the rename, migrated on first start). `[app]` holds the choices the settings
  * screen offers, `[window]` where the window was, and `[store]` the texts the shared code keeps (the equalizer's saved profiles
  * and last settings, as the TextStore says), so a setting can be read and changed with a text editor. The file is rewritten as a
  * whole, beside itself and then renamed over the old one, so a crash cannot leave half of it. A file that cannot be read starts
@@ -139,7 +139,8 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
     }
 
     companion object {
-        const val FILE_NAME = "PairFree.toml"
+        const val FILE_NAME = "Sonin.toml"
+        const val LEGACY_FILE_NAME = "PairFree.toml"
 
         const val DEFAULT_HEADER = "Sonin's settings. You may edit this file while Sonin is closed; Sonin writes it whole, so comments are not kept.\n" +
             "[app]: language (a tag such as en or pt-BR, or system), look (sonin, sonin-oled, studio, studio-light, material-you, sketchbook), layout (new, classic),\n" +

@@ -1,4 +1,4 @@
-// PairFree's desktop program: one executable per system, holding the shared code of every brand, the toolkit and that system's Bluetooth.
+// Sonin's desktop program: one executable per system, holding the shared code of every brand, the toolkit and that system's Bluetooth.
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -7,7 +7,7 @@ plugins {
 val isLinuxHost = System.getProperty("os.name").startsWith("Linux", ignoreCase = true)
 
 // The program's icon (PairFree.ico, made by tools/gen_app_icon.py) goes into the Windows EXE as a resource, compiled with the windres of the
-// toolchain Kotlin/Native downloads, so Explorer and the taskbar show PairFree's icon instead of the default one.
+// toolchain Kotlin/Native downloads, so Explorer and the taskbar show Sonin's icon instead of the default one.
 val iconObject = layout.buildDirectory.file("icon/PairFree_res.o")
 val compileIcon = tasks.register<Exec>("compileIcon") {
     // windres lives in the msys2-mingw-w64 dependency, which Kotlin/Native only downloads when it compiles for mingwX64 — so run after
@@ -24,7 +24,14 @@ val compileIcon = tasks.register<Exec>("compileIcon") {
             .map { File(it, "bin/windres.exe") }
             .firstOrNull { it.exists() }
             ?: error("windres not found under ~/.konan/dependencies (msys2-mingw-w64)")
-        commandLine(windres.absolutePath, "-i", "PairFree.rc", "-O", "coff", "-o", iconObject.get().asFile.absolutePath)
+        // windres preprocesses the .rc with a cpp it looks up on PATH; the cpp in the Kotlin/Native toolchain
+        // cannot run on its own (its cc1 is not shipped), so that fails on a machine without a system cpp.
+        // The .rc has no preprocessor directives, so on Windows `cmd /c type` is a preprocessor that works.
+        val args = mutableListOf(windres.absolutePath, "-i", "PairFree.rc", "-O", "coff", "-o", iconObject.get().asFile.absolutePath)
+        if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+            args.addAll(1, listOf("--preprocessor=cmd", "--preprocessor-arg=/c", "--preprocessor-arg=type"))
+        }
+        commandLine(args)
     }
 }
 
@@ -33,7 +40,7 @@ kotlin {
         binaries {
             executable {
                 entryPoint = "io.github.omegadestroyer.pairfree.app.main"
-                baseName = "PairFree"
+                baseName = "Sonin"
                 // A window program: no console opens with it.
                 linkerOpts("-Wl,--subsystem,windows", "-lwinmm", "-lole32", iconObject.get().asFile.absolutePath)
                 linkTaskProvider.configure { dependsOn(compileIcon) }

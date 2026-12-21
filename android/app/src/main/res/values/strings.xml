@@ -9,7 +9,6 @@
       and at the end the EQ preset names, which are generated.
     -->
     <string name="app_name" translatable="false">Sonin</string>
-    <string name="sonin_wordmark" translatable="false">Sonin.</string>
 
     <!-- The app's language. %1$s is the language's own name, or app_language_system. -->
     <string name="app_language">Language: %1$s</string>
@@ -51,6 +50,7 @@
     <string name="desktop_settings">Settings</string>
     <string name="desktop_home_subtitle">Your earbuds, sound and control in one place.</string>
     <string name="desktop_profiles_subtitle">One tap applies several settings at once.</string>
+    <string name="desktop_devices_subtitle">The devices these earbuds remember, as they report them.</string>
     <string name="desktop_automation_subtitle">Rules by time or place, on the phone.</string>
     <string name="desktop_settings_subtitle">Language, look and window behavior.</string>
     <string name="desktop_status_control">Device in control</string>
@@ -3682,6 +3682,7 @@
     <string name="look_sonin">Sonin</string>
     <string name="look_sonin_oled">Sonin OLED</string>
     <string name="tab_earbuds">Earbuds</string>
+    <string name="tab_devices">Devices</string>
     <string name="tab_profiles">Profiles</string>
     <string name="tab_automation">Automation</string>
     <string name="tab_settings">Settings</string>

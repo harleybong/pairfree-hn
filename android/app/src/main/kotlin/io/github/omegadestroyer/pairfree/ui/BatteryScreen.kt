@@ -156,6 +156,7 @@ internal fun BatteryScreen(
     }
 
     TabContent {
+        SoninHeader()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.battery), style = Look.type.title)

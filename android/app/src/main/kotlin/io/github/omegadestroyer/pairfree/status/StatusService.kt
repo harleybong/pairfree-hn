@@ -43,6 +43,7 @@ import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.widget.WidgetOptions
+import io.github.omegadestroyer.pairfree.widget.WidgetService
 import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.Setting
 import io.github.omegadestroyer.pairfree.protocol.SettingGroup
@@ -430,19 +431,64 @@ class StatusService : Service() {
     /** Off, cancelling, transparency, and round again, in the order the Home tab shows them; only the modes the model has (issue 66: the Dime Evo has no noise cancelling). */
     private fun nextNoise(earbuds: Paired) {
         val connection = hub.connection
-        if (connection.status.value !is LinkStatus.Connected) return
         // The same choices the widget and the tile cycle: the brand's table or the last connected state; null is unknown.
         val offered = WidgetOptions.noiseChoicesOrNull(this, earbuds)?.map { it.mode }?.distinct()
         val order = (offered ?: listOf("off", "anc", "transparency")).map { numberOf(Command.ANC_MODE, it) }
         if (order.size < 2) return
-        val now = order.indexOf(connection.state.value.number(Command.ANC_MODE))
-        connection.set(Command.ANC_MODE, order[(now + 1) % order.size])
+        if (connection.status.value is LinkStatus.Connected) {
+            val now = order.indexOf(connection.state.value.number(Command.ANC_MODE))
+            connection.set(Command.ANC_MODE, order[(now + 1) % order.size])
+            return
+        }
+        // Channel let go in the background (QCY): act at once through the widget's short
+        // channel, never by opening the app, and show the next mode optimistically.
+        val now = order.indexOf(lastState.number(Command.ANC_MODE))
+        val next = order[(now + 1) % order.size]
+        optimistic(earbuds, lastState.expect(Command.ANC_MODE, next))
+        WidgetService.cycleNoise(this, earbuds.address)
+    }
+
+    /** Shows [state] on the notification at once; the earbuds' answer replaces it, and a tap that never lands reverts. */
+    @SuppressLint("MissingPermission") // canNotify checks the notification permission
+    private fun optimistic(earbuds: Paired, state: EarbudState) {
+        val before = lastState
+        lastState = state
+        if (canNotify(this)) {
+            val notification = StatusNotification.build(
+                this, earbuds, state, hub.connection.status.value, lastGroups,
+                channelReleased = true, lastReadingAt = lastReadingAt,
+            )
+            shown = key(notification)
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+        }
+        scope.launch {
+            delay(OPTIMISTIC_MS)
+            if (device == earbuds && hub.connection.status.value !is LinkStatus.Connected && lastState == state) {
+                lastState = before
+                shown = null
+                if (canNotify(this@StatusService)) {
+                    val notification = StatusNotification.build(
+                        this@StatusService, earbuds, before, hub.connection.status.value, lastGroups,
+                        channelReleased = true, lastReadingAt = lastReadingAt,
+                    )
+                    shown = key(notification)
+                    NotificationManagerCompat.from(this@StatusService).notify(NOTIFICATION_ID, notification)
+                }
+            }
+        }
     }
 
     /** Turns the switch [key] ([ToggleKeys]) the other way: a shared one by its command, a brand's by its row. */
     private fun flip(key: String, earbuds: Paired) {
         val connection = hub.connection
-        if (connection.status.value !is LinkStatus.Connected) return
+        if (connection.status.value !is LinkStatus.Connected) {
+            // Same short channel as a widget tap, with the switch shown flipped at once.
+            val command = ToggleKeys.commandOf(key)
+            val on = command?.let { lastState.switch(it) }
+            if (command != null && on != null) optimistic(earbuds, lastState.expect(command, if (on) 0 else 1))
+            WidgetService.flipToggle(this, earbuds.address, key)
+            return
+        }
         val state = connection.state.value
         val command = ToggleKeys.commandOf(key)
         if (command != null) {
@@ -512,6 +558,7 @@ class StatusService : Service() {
 
         /** Long enough for the swipe to finish before the notification comes back. */
         private const val PUT_BACK_MS = 600L
+        private const val OPTIMISTIC_MS = 20_000L
         private const val EXTRA_ADDRESS = "address"
         private const val EXTRA_FROM_DISCONNECT = "fromDisconnect"
         private const val KEY_LAST_ADDRESS = "status_last_address"
@@ -809,15 +856,15 @@ internal object StatusNotification {
                 UseProfile.STREET -> R.string.profile_street
             })
         }
-        val noiseName = noiseName(state)?.takeIf { connected && state.supports(Command.ANC_MODE) }
+        val noiseName = noiseName(state)?.takeIf { state.supports(Command.ANC_MODE) }
         val noise = when (first) {
-            StatusSettings.NOISE -> if (connected && state.supports(Command.ANC_MODE)) getString(R.string.status_button_noise) else null
+            StatusSettings.NOISE -> if (state.supports(Command.ANC_MODE)) getString(R.string.status_button_noise) else null
             StatusSettings.NONE -> null
             else -> profileLabel(first) ?: switchLabel(first)
         }
         // The second button is game mode by default, as it was: some models offer game mode only with LDAC off (ldac_excludes); turning it off stays possible.
         val game = when (second) {
-            StatusSettings.NOISE -> if (connected && state.supports(Command.ANC_MODE)) getString(R.string.status_button_noise) else null
+            StatusSettings.NOISE -> if (state.supports(Command.ANC_MODE)) getString(R.string.status_button_noise) else null
             StatusSettings.NONE -> null
             else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) if (connected && (state.supports(Command.GAME_MODE) || channelReleased || switches.keys.any { it.contains("game", ignoreCase = true) })) getString(R.string.game_mode) else null else switchLabel(second)
         }
@@ -868,16 +915,14 @@ internal object StatusNotification {
         val openApp = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val nextNoise = when {
             shows.firstOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(shows.first)!!, 1)
-            shows.firstOpensApp -> openApp
             else -> action(context, StatusService.ACTION_NEXT_NOISE)
         }
         val toggleGame = when {
             shows.secondOpensProfile && device != null -> profileActivity(context, device, StatusSettings.profileOf(shows.second)!!, 2)
-            shows.secondOpensApp -> openApp
             else -> action(context, StatusService.ACTION_GAME_MODE)
         }
 
-        fun RemoteViews.fill() {
+        fun RemoteViews.fill(bars: Boolean) {
             // The layouts hold no colours: the look tints every text, graphite and orange on the Sonin look.
             val palette = look.palette(Looks.night(context))
             setTextColor(R.id.status_header, palette.accent.resolve(context))
@@ -898,13 +943,16 @@ internal object StatusNotification {
                     setProgressBar(bar, 100, percent.coerceIn(0, 100), false)
                 }
             }
-            part(R.id.status_row_left, R.id.status_battery_left, R.id.status_bar_left, Command.BATTERY_LEFT, R.string.status_battery_left)
-            part(R.id.status_row_case, R.id.status_battery_case, R.id.status_bar_case, Command.BATTERY_CASE, R.string.status_battery_case)
-            part(R.id.status_row_right, R.id.status_battery_right, R.id.status_bar_right, Command.BATTERY_RIGHT, R.string.status_battery_right)
+            // The compact layout has no bars: the collapsed shade cut the earbuds name with them.
+            if (bars) {
+                part(R.id.status_row_left, R.id.status_battery_left, R.id.status_bar_left, Command.BATTERY_LEFT, R.string.status_battery_left)
+                part(R.id.status_row_case, R.id.status_battery_case, R.id.status_bar_case, Command.BATTERY_CASE, R.string.status_battery_case)
+                part(R.id.status_row_right, R.id.status_battery_right, R.id.status_bar_right, Command.BATTERY_RIGHT, R.string.status_battery_right)
+            }
         }
-        val small = RemoteViews(packageName, R.layout.status_notification).apply { fill() }
+        val small = RemoteViews(packageName, R.layout.status_notification).apply { fill(bars = false) }
         val big = RemoteViews(packageName, R.layout.status_notification_big).apply {
-            fill()
+            fill(bars = true)
             setTextViewText(R.id.status_modes, details)
             setViewVisibility(R.id.status_modes, if (details.isEmpty()) View.GONE else View.VISIBLE)
         }
@@ -936,7 +984,7 @@ internal object StatusNotification {
                 // blocked by LDAC opens PairFree, where LDAC is, instead of
                 // pretending the tap would turn it on.
                 if (noise != null) addAction(0, noise, nextNoise)
-                if (game != null) addAction(0, game, if (gameBlocked) openApp else toggleGame)
+                if (game != null) addAction(0, game, toggleGame)
             }
             .build()
     }

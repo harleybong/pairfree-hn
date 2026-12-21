@@ -201,7 +201,7 @@ internal class LinuxTray(
     internal fun handleItemGetProperty(name: String): CPointer<GVariant>? = when (name) {
         "Category" -> g_variant_new_string("ApplicationStatus")
         "Id" -> g_variant_new_string("PairFree")
-        "Title" -> g_variant_new_string("PairFree")
+        "Title" -> g_variant_new_string("Sonin")
         "Status" -> g_variant_new_string("Active")
         "IconName" -> g_variant_new_string("audio-headphones")
         "ItemIsMenu" -> g_variant_new_boolean(0)
@@ -217,7 +217,7 @@ internal class LinuxTray(
         val items = allocArray<CPointerVar<GVariant>>(4)
         items[0] = g_variant_new_string("audio-headphones")
         items[1] = pixmaps!!
-        items[2] = g_variant_new_string("PairFree")
+        items[2] = g_variant_new_string("Sonin")
         items[3] = g_variant_new_string(tip)
         g_variant_new_tuple(items, 4u)
     }

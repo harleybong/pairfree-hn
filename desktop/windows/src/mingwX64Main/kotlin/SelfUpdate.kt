@@ -68,7 +68,7 @@ internal object SelfUpdate {
         val close = http<(COpaquePointer?) -> Int>("WinHttpCloseHandle")
         return memScoped {
             // The program's name and version only: the release API asks for an agent, and nothing else about the user goes with it.
-            val session = open("PairFree".wcstr.ptr, 4u /* automatic proxy */, null, null, 0u) ?: return@memScoped null
+            val session = open("Sonin".wcstr.ptr, 4u /* automatic proxy */, null, null, 0u) ?: return@memScoped null
             val connection = connect(session, host.wcstr.ptr, 443u, 0u)
             val request = connection?.let { openRequest(it, "GET".wcstr.ptr, path.wcstr.ptr, null, null, null, 0x00800000u /* secure */) }
             try {
@@ -158,6 +158,32 @@ internal object SelfUpdate {
     }
 
     /**
+     * The rename, finished on disk: a copy still called `PairFree.exe` (an older install updated in place, or the
+     * legacy-named release file) renames itself to `Sonin.exe` beside it and starts that, returning true so this
+     * copy ends. Windows lets a running program's file be renamed. When `Sonin.exe` is already there it is the
+     * newer name of the same program, so it starts instead and the old file goes. Any failure leaves the program
+     * running under its old name rather than not running at all. The single-instance mutex keeps its old name on
+     * purpose, so the new copy and a still-running old one still find each other.
+     */
+    fun migrateProgramName(): Boolean {
+        val exe = programPath()
+        if (!exe.substringAfterLast('\\').equals("PairFree.exe", ignoreCase = true)) return false
+        val folder = exe.substringBeforeLast('\\', ".")
+        val target = "$folder\\Sonin.exe"
+        if (!SystemFileSystem.exists(Path(target)) && MoveFileExW(exe, target, 0u) == 0) return false
+        val started = memScoped {
+            val startup = alloc<STARTUPINFOW>()
+            startup.cb = sizeOf<STARTUPINFOW>().convert()
+            val info = alloc<PROCESS_INFORMATION>()
+            val ok = CreateProcessW(target, "\"$target\" --restarted".wcstr.ptr, null, null, 0, 0u, null, null, startup.ptr, info.ptr) != 0
+            if (ok) { CloseHandle(info.hProcess); CloseHandle(info.hThread) }
+            ok
+        }
+        if (started && SystemFileSystem.exists(Path(exe))) DeleteFileW(exe)
+        return started
+    }
+
+    /**
      * Downloads [programUrl] and its signature, checks the signature, replaces the running program and starts the new one. Returns why it did not
      * (a text for the screen), or does not return. The settings file beside the program is never touched.
      */
@@ -192,6 +218,12 @@ internal object SelfUpdate {
 }
 
 /** Removes what an update left beside the program (its old copy). Called when the program starts; after an update the old copy needs a moment to end. */
+/** True when this copy renamed itself from the pre-rename file name and started the renamed program; this copy then ends. */
+fun migrateProgramName(): Boolean = SelfUpdate.migrateProgramName()
+
+/** Moves a pre-rename start-with-Windows entry to the Sonin name and file, when it starts this program. */
+fun migrateAutoStart() = AutoStart.migrate(SelfUpdate.programPath())
+
 fun afterUpdateCleanUp(restarted: Boolean) {
     if (restarted) platform.windows.Sleep(1500u)
     SelfUpdate.cleanUp()

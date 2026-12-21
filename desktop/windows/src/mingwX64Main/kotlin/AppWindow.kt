@@ -174,7 +174,7 @@ private fun trayCall(action: UInt, tip: String? = null) = memScoped {
     data.uFlags = (NIF_MESSAGE or NIF_ICON or NIF_TIP).convert()
     data.uCallbackMessage = WM_TRAY
     data.hIcon = State.smallIcon
-    val text = (tip ?: "PairFree").take(127)
+    val text = (tip ?: "Sonin").take(127)
     for ((i, c) in text.withIndex()) data.szTip[i] = c.code.toUShort()
     data.szTip[text.length] = 0u
     Shell_NotifyIconW(action, data.ptr)
@@ -272,7 +272,7 @@ private fun onClose(window: HWND?) {
     val settings = State.settings
     var action = settings?.closeAction ?: CloseAction.EXIT
     if (settings != null && settings.closeAction == null) {
-        val answer = MessageBoxW(window, State.app?.closeQuestion ?: "", "PairFree", (MB_YESNOCANCEL or MB_ICONQUESTION).convert())
+        val answer = MessageBoxW(window, State.app?.closeQuestion ?: "", "Sonin", (MB_YESNOCANCEL or MB_ICONQUESTION).convert())
         when (answer) {
             IDYES -> { action = CloseAction.TRAY; settings?.closeAction = CloseAction.TRAY }
             IDNO -> { action = CloseAction.EXIT; settings?.closeAction = CloseAction.EXIT }
@@ -428,7 +428,7 @@ private fun restartIfProgramReplaced(window: HWND?): Boolean {
 }
 
 /**
- * Opens PairFree's window and runs it until the program ends. A second start brings the first one to the front instead. [create] makes
+ * Opens Sonin's window and runs it until the program ends. A second start brings the first one to the front instead. [create] makes
  * the app once the window exists, given what only Windows can do for it and the function that asks the window for a new frame (safe to
  * call from any thread).
  */
@@ -471,7 +471,7 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     val ww = (840 * State.scale).toInt()
     val wh = (720 * State.scale).toInt()
     val style = (WS_OVERLAPPED or WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX).toUInt()
-    val window = CreateWindowExW(0u, name, "PairFree".wcstr.ptr, style, wx, wy, ww, wh, null, null, instance, null)
+    val window = CreateWindowExW(0u, name, "Sonin".wcstr.ptr, style, wx, wy, ww, wh, null, null, instance, null)
     State.window = window
     State.settings = settings
     SetTimer(window, 1u, 50u, null)

@@ -24,29 +24,53 @@ import platform.windows.RegSetValueExW
 import platform.windows.WCHARVar
 
 /**
- * Starting PairFree with Windows: the Run key of the current user (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
- * value `PairFree`), the same entry the installer offers (`desktop/installer/pairfree.iss`). A per-user install needs no
+ * Starting Sonin with Windows: the Run key of the current user (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
+ * value `Sonin`; `PairFree` before the rename, migrated on first start), the same entry the installer offers (`desktop/installer/pairfree.iss`). A per-user install needs no
  * administrator, so the entry lives under HKCU, never HKLM. The value is the program's path in quotes, so a path with spaces
  * still starts.
  */
 internal object AutoStart {
     private const val RUN_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-    private const val VALUE_NAME = "PairFree"
+    private const val VALUE_NAME = "Sonin"
+    private const val LEGACY_VALUE_NAME = "PairFree"
 
-    /** The value now in the Run key, or null when there is none (or it could not be read). */
-    private fun readValue(): String? = memScoped {
+    /** The value now in the Run key under [name], or null when there is none (or it could not be read). */
+    private fun readValue(name: String = VALUE_NAME): String? = memScoped {
         val buffer = allocArray<WCHARVar>(4096)
         val size = alloc<UIntVar>()
         size.value = (4096u * 2u)
-        val r = RegGetValueW(HKEY_CURRENT_USER, RUN_KEY.wcstr.ptr, VALUE_NAME.wcstr.ptr, RRF_RT_REG_SZ.convert(), null, buffer, size.ptr)
+        val r = RegGetValueW(HKEY_CURRENT_USER, RUN_KEY.wcstr.ptr, name.wcstr.ptr, RRF_RT_REG_SZ.convert(), null, buffer, size.ptr)
         if (r == 0) buffer.toKString() else null
     }
 
-    /** True when the Run key starts this program: the value names [programPath]. An entry left by an older install elsewhere does not count. */
-    fun isEnabled(programPath: String): Boolean {
-        val current = readValue() ?: return false
-        return current.trim().removeSurrounding("\"").equals(programPath, ignoreCase = true)
+    /** True when [value] starts this program, under its current or pre-rename file name, from [programPath]'s folder. */
+    private fun startsThis(value: String?, programPath: String): Boolean {
+        val path = value?.trim()?.removeSurrounding("\"") ?: return false
+        if (path.equals(programPath, ignoreCase = true)) return true
+        val folder = programPath.substringBeforeLast('\\', "")
+        return folder.isNotEmpty() && path.equals("$folder\\PairFree.exe", ignoreCase = true)
     }
+
+    /**
+     * Moves a pre-rename Run entry to the Sonin name and file: when the legacy value starts this program, the
+     * Sonin value takes over pointing at [programPath] and the legacy value goes. Called on every start; a
+     * legacy entry pointing elsewhere (another install) is left alone.
+     */
+    fun migrate(programPath: String) {
+        if (!startsThis(readValue(LEGACY_VALUE_NAME), programPath)) return
+        if (setEnabled(true, programPath)) deleteValue(LEGACY_VALUE_NAME)
+    }
+
+    private fun deleteValue(name: String) = memScoped {
+        val key = alloc<platform.windows.HKEYVar>()
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY.wcstr.ptr, 0u, KEY_SET_VALUE.convert(), key.ptr) == 0) {
+            try { RegDeleteValueW(key.value, name.wcstr.ptr) } finally { RegCloseKey(key.value) }
+        }
+    }
+
+    /** True when the Run key starts this program: the value names [programPath]. An entry left by an older install elsewhere does not count. */
+    fun isEnabled(programPath: String): Boolean =
+        startsThis(readValue(), programPath) || startsThis(readValue(LEGACY_VALUE_NAME), programPath)
 
     /**
      * Writes the Run entry for [programPath], or removes it. Removing an entry that is not there is not an error. Returns false
@@ -58,10 +82,13 @@ internal object AutoStart {
         try {
             if (!enabled) {
                 RegDeleteValueW(key.value, VALUE_NAME.wcstr.ptr)
+                RegDeleteValueW(key.value, LEGACY_VALUE_NAME.wcstr.ptr)
                 return@memScoped true
             }
             val text = "\"$programPath\""
-            RegSetValueExW(key.value, VALUE_NAME.wcstr.ptr, 0u, REG_SZ.convert(), text.wcstr.ptr.reinterpret(), ((text.length + 1) * 2).convert()) == 0
+            val ok = RegSetValueExW(key.value, VALUE_NAME.wcstr.ptr, 0u, REG_SZ.convert(), text.wcstr.ptr.reinterpret(), ((text.length + 1) * 2).convert()) == 0
+            if (ok) RegDeleteValueW(key.value, LEGACY_VALUE_NAME.wcstr.ptr)
+            ok
         } finally {
             RegCloseKey(key.value)
         }
