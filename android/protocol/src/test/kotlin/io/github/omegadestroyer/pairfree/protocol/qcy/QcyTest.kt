@@ -42,6 +42,13 @@ private fun packet(messages: List<ByteArray>?): String {
     return hex(out.value)
 }
 
+/** The items a list of request packets asks the earbuds to report: item FE carries the asked item as its one value byte. */
+private fun requestedItems(packets: List<ByteArray>): Set<Int> = packets.map {
+    val entry = QcyPacket.parse(it).single()
+    assertEquals(QcyItem.REQUEST, entry.item)
+    entry.u8(0)
+}.toSet()
+
 /** QCY's packets, adverts, model table and a session, against OpenQCY's MeloBuds N70 transcript and PeatsAudio's Capsule3 Pro examples. */
 class QcyTest {
     private val vectors = load("test_vectors.json")
@@ -305,14 +312,14 @@ class QcyTest {
         assertTrue(poll.any { it.operation == GattEnvelope.READ })
         assertEquals(
             setOf(QcyItem.ANC_SETTING, QcyItem.AI_ANC),
-            poll.filter { it.operation == GattEnvelope.WRITE }.map { QcyPacket.parse(it.value).single().item }.toSet(),
+            requestedItems(poll.filter { it.operation == GattEnvelope.WRITE }.map { it.value }),
         )
         // A manual scene change writes 17, re-reads 17 and 54, and the shown scene stays the
         // reported indoor one until the earbuds answer.
         assertEquals("ff051703010302", packet(s.change(SettingChange.Choice("anc_scene", "outdoor"))))
         assertEquals(
             setOf(QcyItem.ANC_SETTING, QcyItem.AI_ANC),
-            s.takeReadBacks().map { QcyPacket.parse(GattEnvelope.out(it)!!.value).single().item }.toSet(),
+            requestedItems(s.takeReadBacks().map { GattEnvelope.out(it)!!.value }),
         )
         assertEquals("indoor", (setting(s, "anc_scene") as Setting.Choice).value)
         // The AI switch re-reads 54 and 17; a matrix cell re-reads 56, 54 and 17.
@@ -321,12 +328,12 @@ class QcyTest {
         packet(s.change(SettingChange.Choice("qcy_ai_2_1", "anc_outdoor_2")))
         assertEquals(
             setOf(QcyItem.AI_ANC_CONFIG, QcyItem.AI_ANC, QcyItem.ANC_SETTING),
-            s.takeReadBacks().map { QcyPacket.parse(GattEnvelope.out(it)!!.value).single().item }.toSet(),
+            requestedItems(s.takeReadBacks().map { GattEnvelope.out(it)!!.value }),
         )
         packet(s.change(SettingChange.Toggle("qcy_ai_anc", false)))
         assertEquals(
             setOf(QcyItem.AI_ANC, QcyItem.ANC_SETTING),
-            s.takeReadBacks().map { QcyPacket.parse(GattEnvelope.out(it)!!.value).single().item }.toSet(),
+            requestedItems(s.takeReadBacks().map { GattEnvelope.out(it)!!.value }),
         )
         assertEquals(Setting.Toggle("qcy_ai_anc", true), setting(s, "qcy_ai_anc"), "no optimism: the switch waits for item 54")
     }
