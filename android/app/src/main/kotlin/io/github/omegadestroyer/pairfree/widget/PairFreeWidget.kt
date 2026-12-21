@@ -196,7 +196,6 @@ class PairFreeWidget : AppWidgetProvider() {
         private fun setupViews(context: Context, id: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget)
             val look = WidgetLook(context)
-            look.fill(views, R.id.widget_root) { it.panel }
             look.text(views, R.id.widget_setup) { it.text }
             views.setViewVisibility(R.id.widget_row_1, View.GONE)
             views.setViewVisibility(R.id.widget_row_2, View.GONE)
@@ -224,7 +223,13 @@ class PairFreeWidget : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget)
             val look = WidgetLook(context)
-            look.fill(views, R.id.widget_root) { it.panel }
+            val battery = listOf(
+                io.github.omegadestroyer.pairfree.protocol.Command.BATTERY_LEFT to R.string.status_battery_left,
+                io.github.omegadestroyer.pairfree.protocol.Command.BATTERY_CASE to R.string.status_battery_case,
+                io.github.omegadestroyer.pairfree.protocol.Command.BATTERY_RIGHT to R.string.status_battery_right,
+            ).mapNotNull { (command, label) -> state.battery(command)?.takeIf { it.isPercent }?.let { context.getString(label, "${it.level}%") } }
+            views.setViewVisibility(R.id.widget_battery, if (rows >= 2) View.VISIBLE else View.GONE)
+            views.setTextViewText(R.id.widget_battery, battery.joinToString("  ").ifEmpty { context.getString(if (live) R.string.status_connected else R.string.status_reconnecting) })
             views.setViewVisibility(R.id.widget_row_2, if (rows >= 2) View.VISIBLE else View.GONE)
             val visible = WidgetGrid.visibleSlots(cols, rows)
             for (i in 0 until WidgetGrid.SLOTS) {

@@ -644,7 +644,7 @@ class DesktopApp(
             sidebarCache = it
             sidebarKey = key
         }
-        val menu = Section.entries.map { sec ->
+        val menu = Section.entries.filter { it != Section.PROFILES || status is LinkStatus.Connected || status is LinkStatus.Reconnecting || status is LinkStatus.Connecting }.map { sec ->
             Button(s.text(sec.titleKey), "section_${sec.name}", primary = sec == section) {
                 section = sec; scroll = 0f; profileNotice = null; invalidate()
             } as Widget

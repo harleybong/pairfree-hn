@@ -178,6 +178,7 @@ class WidgetConfigActivity : ComponentActivity() {
         return buildList {
             add(if (noise.size >= 2) WidgetSlot.NoiseCycle(noise) else WidgetSlot.Empty)
             add(if (options.eq.size >= 2) WidgetSlot.EqCycle(options.eq.take(3).map { it.first }) else WidgetSlot.Empty)
+            options.toggles.firstOrNull { it.contains("game", ignoreCase = true) }?.let { add(WidgetSlot.Toggle(it)) }
         }
     }
 

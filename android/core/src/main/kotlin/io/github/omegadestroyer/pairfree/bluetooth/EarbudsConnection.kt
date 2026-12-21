@@ -655,7 +655,7 @@ class EarbudsConnection(
         const val READ_BACK_MS = 3_000L
 
         /** Waits before each try to reopen a channel that closed. The H3 took about 2 s to take one again. */
-        val RECONNECT_DELAYS_MS = longArrayOf(1_000, 2_000, 3_000, 5_000, 8_000)
+        val RECONNECT_DELAYS_MS = longArrayOf(1_000, 2_000, 3_000)
 
         /** A channel open this long counts as working, so the retries start over when it closes. */
         const val STABLE_MS = 10_000L

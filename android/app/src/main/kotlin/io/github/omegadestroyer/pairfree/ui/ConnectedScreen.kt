@@ -10,6 +10,19 @@ import io.github.omegadestroyer.pairfree.eq.BandEqTarget
 import io.github.omegadestroyer.pairfree.protocol.SoundpeatsBandEq
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -368,7 +381,67 @@ internal fun ConnectedScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tablet = maxWidth >= 600.dp
         val content: @Composable () -> Unit = {
+            val reduceMotion = androidx.compose.ui.platform.LocalContext.current.contentResolver.let {
+                android.provider.Settings.Global.getFloat(it, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            }
+            AnimatedContent(
+                targetState = sub to tab,
+                transitionSpec = {
+                    if (reduceMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    else (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 24 }) togetherWith
+                        (fadeOut(tween(120)) + slideOutHorizontally(tween(120)) { -it / 24 })
+                },
+                label = "tabTransition",
+            ) { (currentSub, currentTab) ->
             Box(Modifier.fillMaxSize()) {
+                when {
+                    currentSub == EarbudsSub.SOUND -> SubScreen(stringResource(R.string.tab_sound), { sub = null }) {
+                        SoundScreen(
+                            eq, eqActions, if (Brands[device.brand].offersRecording) actions::openCapture else null, settings, actions::changeSetting,
+                            unavailableNote = Brands[device.brand].eqNote(device).text,
+                            onHearingTest = if (samsungHearing || qcyHearing != null || jblPersonifi != null || soundcoreHearing != null || soundcoreHearId5 != null || oneplusTest != null || hearing != null) ({ hearingTest = true }) else null,
+                            onFinder = if (eq != null && eq.target.hasCustom) ({ finder = true }) else null,
+                        )
+                    }
+                    currentSub == EarbudsSub.CONTROLS -> SubScreen(stringResource(R.string.tab_controls), { sub = null }) {
+                        ControlsScreen(device, state, actions, touch, settings)
+                    }
+                    currentSub == EarbudsSub.ANC -> SubScreen(stringResource(R.string.noise_control), { sub = null }) {
+                        TabContent {
+                            if (state.supports(Command.ANC_MODE) && model?.code != "A3954") NoiseControl(state, actions)
+                            SettingGroups(settings.filter { group -> group.settings.any { it.key.contains("anc") || it.key.contains("qcy_ai") } }, SettingTab.HOME, actions::changeSetting)
+                        }
+                    }
+                    currentTab == Tab.EARBUDS -> HomeScreen(
+                        device, state, model, actions, live, eq,
+                        connection = connection,
+                        onOpenBattery = { batteryScreen = true },
+                        onOpenControls = { sub = EarbudsSub.CONTROLS },
+                        onOpenAnc = { sub = EarbudsSub.ANC },
+                    ) { sub = EarbudsSub.SOUND }
+                    currentTab == Tab.PROFILES -> ProfilesTab(
+                        device, state, profileGroups, connection, live, applyingProfile,
+                        { applyingProfile = it }, { editProfiles = true }, showNotice,
+                    )
+                    currentTab == Tab.AUTOMATION -> AutomationScreen(
+                        pairedDevices.ifEmpty { listOf(device) }, device.address,
+                    ) { tab = Tab.EARBUDS }
+                    else -> DeviceScreen(device, state, model, actions, settings, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
+                }
+                notice?.let { (_, text) ->
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 16.dp, end = 16.dp, bottom = if (tablet) 16.dp else 104.dp)
+                            .surface(Look.shape.control, Look.colors.raised, Look.colors.outline)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(text, style = Look.type.small)
+                    }
+                }
+            }
+            }
+            if (false) Box(Modifier.fillMaxSize()) {
                 when {
                     sub == EarbudsSub.SOUND -> SubScreen(stringResource(R.string.tab_sound), { sub = null }) {
                         // With no equalizer to offer yet, a recording from the official app adds it.
@@ -968,18 +1041,27 @@ private fun SwitchTile(
  * a readable secondary tone on every look, OLED included, never colour alone.
  */
 @Composable
-internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, onSelect: (Tab) -> Unit) {
+internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profilesVisible: Boolean = true, onSelect: (Tab) -> Unit) {
     val c = Look.colors
     Row(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .surface(Look.shape.panel, c.panel, c.outline)
+            .animateContentSize()
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (tab in Tab.entries) {
-            TabItem(tab, tab == selected, Modifier.weight(1f)) { onSelect(tab) }
+            if (tab == Tab.PROFILES) {
+                var shown by remember { mutableStateOf(false) }
+                LaunchedEffect(profilesVisible) { shown = profilesVisible }
+                AnimatedVisibility(shown, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                    TabItem(tab, tab == selected, Modifier.weight(1f)) { onSelect(tab) }
+                }
+            } else {
+                TabItem(tab, tab == selected, Modifier.weight(1f)) { onSelect(tab) }
+            }
         }
     }
 }
@@ -999,7 +1081,15 @@ private fun TabRail(selected: Tab, onSelect: (Tab) -> Unit) {
         Text(stringResource(R.string.app_name), style = Look.type.heading, color = c.accent)
         Spacer(Modifier.height(8.dp))
         for (tab in Tab.entries) {
-            TabItem(tab, tab == selected, Modifier.fillMaxWidth()) { onSelect(tab) }
+            if (tab == Tab.PROFILES) {
+                var shown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { shown = true }
+                AnimatedVisibility(shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    TabItem(tab, tab == selected, Modifier.fillMaxWidth()) { onSelect(tab) }
+                }
+            } else {
+                TabItem(tab, tab == selected, Modifier.fillMaxWidth()) { onSelect(tab) }
+            }
         }
     }
 }

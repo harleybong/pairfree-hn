@@ -265,6 +265,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
             is LinkStatus.Connected -> status.device.address
             else -> null
         }
+        // ACL or audio arriving while the list is in front resumes the last
+        // earbuds by itself. Manual disconnect removed KEY_LAST, so it wins.
+        val last = prefs.getString(KEY_LAST, null)
+        if (last != null && (connection.status.value is LinkStatus.Idle || connection.status.value is LinkStatus.Failed)) {
+            _paired.value.firstOrNull { it.address == last && hub.audio.connected(it.address) == true }?.let { connect(it) }
+        }
         _soundOnly.value = _paired.value.mapNotNull { device ->
             val here = device.address == controlHere
             if (!SoundOnlyPolicy.isSoundOnly(device.brand, hub.audio.connected(device.address), here)) {
@@ -301,9 +307,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         _hasPermission.value = checkPermission()
         if (!_hasPermission.value) return
         refreshPaired()
-        val last = prefs.getString(KEY_LAST, null) ?: return
-        if (connection.status.value is LinkStatus.Idle) {
-            val device = _paired.value.firstOrNull { it.address == last } ?: return
+        val last = prefs.getString(KEY_LAST, null)
+        if (connection.status.value is LinkStatus.Idle || connection.status.value is LinkStatus.Failed) {
+            // The earbuds already here for sound win over the last choice; a failed
+            // earlier attempt must not block reopening from resuming on its own.
+            val device = _paired.value.firstOrNull { hub.audio.connected(it.address) == true && it.address == last }
+                ?: _paired.value.firstOrNull { it.address == last }
+                ?: return
             // Foreground opening resumes control automatically, including QCY
             // released in the background. Manual disconnect removes KEY_LAST above,
             // so it is respected; background work never reaches this path.

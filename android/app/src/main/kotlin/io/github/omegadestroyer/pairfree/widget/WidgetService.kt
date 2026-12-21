@@ -73,11 +73,9 @@ class WidgetService : Service() {
 
     private suspend fun work() {
         while (true) {
-            val tap = taps.tryReceive().getOrNull() ?: run {
-                // Nothing waiting: give the last write time to reach the earbuds, then let go unless another tap came.
-                delay(LET_GO_MS)
-                taps.tryReceive().getOrNull()
-            } ?: break
+            // A tap arriving during the idle wait is handled at once, not after it:
+            // the wait only holds the channel open for the read-back.
+            val tap = taps.tryReceive().getOrNull() ?: withTimeoutOrNull(LET_GO_MS) { taps.receive() } ?: break
             try {
                 apply(tap)
             } catch (_: RuntimeException) {
@@ -108,6 +106,9 @@ class WidgetService : Service() {
             hub.audio.useForSound(tap.address)
             return PairFreeWidget.requestRefresh(this)
         }
+        // Optimistic redraw first, then the write; the refresh after it carries
+        // the earbuds' answer, and a failure redraws the real state again.
+        PairFreeWidget.requestRefresh(this)
         change(device, slot)
         PairFreeWidget.requestRefresh(this)
     }

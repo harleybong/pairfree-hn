@@ -819,7 +819,7 @@ internal object StatusNotification {
         val game = when (second) {
             StatusSettings.NOISE -> if (connected && state.supports(Command.ANC_MODE)) getString(R.string.status_button_noise) else null
             StatusSettings.NONE -> null
-            else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) if (connected && state.supports(Command.GAME_MODE)) getString(R.string.game_mode) else null else switchLabel(second)
+            else -> profileLabel(second) ?: if (second == ToggleKeys.keyOf(Command.GAME_MODE)) if (connected && (state.supports(Command.GAME_MODE) || channelReleased || switches.keys.any { it.contains("game", ignoreCase = true) })) getString(R.string.game_mode) else null else switchLabel(second)
         }
         val gameBlocked = second == ToggleKeys.keyOf(Command.GAME_MODE) && state.switch(Command.GAME_MODE) == false && connected && device != null && state.blockedByLdac(Command.GAME_MODE, modelOf(device, state))
         // A profile button opens the app when applying it would restart the
@@ -877,13 +877,25 @@ internal object StatusNotification {
             else -> action(context, StatusService.ACTION_GAME_MODE)
         }
 
-        val small = RemoteViews(packageName, R.layout.status_notification).apply {
+        fun RemoteViews.fill() {
             setTextViewText(R.id.status_title, title)
             setTextViewText(R.id.status_battery, line)
+            fun part(row: Int, label: Int, bar: Int, command: Command, text: Int) {
+                val level = state.battery(command)
+                val percent = level?.takeIf { it.isPercent }?.level
+                setViewVisibility(row, if (percent == null) View.GONE else View.VISIBLE)
+                if (percent != null) {
+                    setTextViewText(label, getString(text, "$percent%"))
+                    setProgressBar(bar, 100, percent.coerceIn(0, 100), false)
+                }
+            }
+            part(R.id.status_row_left, R.id.status_battery_left, R.id.status_bar_left, Command.BATTERY_LEFT, R.string.status_battery_left)
+            part(R.id.status_row_case, R.id.status_battery_case, R.id.status_bar_case, Command.BATTERY_CASE, R.string.status_battery_case)
+            part(R.id.status_row_right, R.id.status_battery_right, R.id.status_bar_right, Command.BATTERY_RIGHT, R.string.status_battery_right)
         }
+        val small = RemoteViews(packageName, R.layout.status_notification).apply { fill() }
         val big = RemoteViews(packageName, R.layout.status_notification_big).apply {
-            setTextViewText(R.id.status_title, title)
-            setTextViewText(R.id.status_battery, line)
+            fill()
             setTextViewText(R.id.status_modes, details)
             setViewVisibility(R.id.status_modes, if (details.isEmpty()) View.GONE else View.VISIBLE)
         }

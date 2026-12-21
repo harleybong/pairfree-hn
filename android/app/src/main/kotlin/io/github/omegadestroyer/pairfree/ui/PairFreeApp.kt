@@ -90,9 +90,22 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
     ) {
         val current = status
         // One call site for both, so the open tab survives a reconnect.
-        val shown = (current as? LinkStatus.Connected)?.device ?: (current as? LinkStatus.Reconnecting)?.device ?: (current as? LinkStatus.Connecting)?.device
+        // A drop gets a short grace on the connected screen; past it the list returns
+        // while the last retries finish behind it, so earbuds that left Bluetooth do
+        // not hold a reconnecting screen, and a legit restart still lands back here.
+        var reconnectGraceOver by remember { mutableStateOf(false) }
+        LaunchedEffect(current is LinkStatus.Reconnecting) {
+            reconnectGraceOver = false
+            if (current is LinkStatus.Reconnecting) {
+                delay(6_000)
+                reconnectGraceOver = true
+            }
+        }
+        val shown = (current as? LinkStatus.Connected)?.device
+            ?: (current as? LinkStatus.Reconnecting)?.device?.takeIf { !reconnectGraceOver }
+            ?: (current as? LinkStatus.Connecting)?.device
         when {
-            settingsOpen -> SettingsScreen { settingsOpen = false }
+            settingsOpen -> SettingsScreen(vm) { settingsOpen = false }
             automationOpen -> AutomationScreen(pairedForAutomation, automationFor) { automationOpen = false }
             capture != Capture.Closed -> {
                 // Read here, not above: battery updates must not recompose the rest of the app.
@@ -109,7 +122,7 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
                 Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
                     NotConnectedScreen(vm, current) { automationFor = null; automationOpen = true }
                 }
-                FloatingTabBar(Tab.EARBUDS, Modifier.align(Alignment.BottomCenter)) { tab ->
+                FloatingTabBar(Tab.EARBUDS, Modifier.align(Alignment.BottomCenter), profilesVisible = false) { tab ->
                     when (tab) {
                         Tab.AUTOMATION -> { automationFor = null; automationOpen = true }
                         Tab.SETTINGS -> settingsOpen = true
@@ -143,8 +156,6 @@ private fun PermissionScreen(onResult: (Boolean) -> Unit) {
             Modifier.fillMaxWidth(),
             primary = true,
         )
-        LanguageButton(Modifier.fillMaxWidth())
-        LookButton(Modifier.fillMaxWidth())
         if (denied) {
             Text(stringResource(R.string.permission_denied), color = Look.colors.secondaryText)
             AppButton(
@@ -242,64 +253,8 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomatio
             }
         }
         if (bluetoothOn) MissingDevice(vm)
-        // The battery notification choice for each paired pair, reachable without connecting:
-        // it used to live only on the connected Device tab, so a pair that would not connect
-        // could not have its notification turned off (MeloBuds A30, 2026-12-15).
-        if (paired.isNotEmpty()) {
-            var settingsOpen by remember { mutableStateOf(false) }
-            var settingsTick by remember { mutableStateOf(0) }
-            // One pair open at a time: every pair's section stacked at once buried the
-            // rest of this screen under the first pair's panel (2026-12-16).
-            var openAddress by remember { mutableStateOf<String?>(null) }
-            // Back folds the open pair first, then the notification settings, before closing.
-            BackHandler(enabled = settingsOpen) { if (openAddress != null) openAddress = null else settingsOpen = false }
-            AppButton(
-                stringResource(R.string.notification_settings),
-                { settingsOpen = !settingsOpen },
-                Modifier.fillMaxWidth(),
-            )
-            if (settingsOpen) {
-                for (device in paired) {
-                    val open = openAddress == device.address
-                    AppButton(
-                        device.shownName + if (open) " ▾" else " ▸",
-                        { openAddress = if (open) null else device.address },
-                        Modifier.fillMaxWidth(),
-                    )
-                    // Reading the tick makes the section redraw with the choice just made.
-                    if (open && settingsTick >= 0) StatusSection(
-                        vm.statusUiFor(device),
-                        object : EarbudsActions by vm {
-                            override fun chooseStatus(choice: StatusChoice) {
-                                vm.chooseStatusFor(device, choice)
-                                settingsTick++
-                            }
-                            override fun chooseStatusButton(n: Int, action: String) {
-                                vm.chooseStatusButtonFor(device, n, action)
-                                settingsTick++
-                            }
-                            override fun statusChanged() {
-                                vm.statusChangedFor(device)
-                                settingsTick++
-                            }
-                        },
-                    )
-                }
-            }
-        }
-        AppButton(
-            stringResource(R.string.automation_title),
-            onAutomation,
-            Modifier.fillMaxWidth(),
-        )
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())
-        AppButton(
-            stringResource(R.string.bluetooth_settings),
-            { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-            Modifier.fillMaxWidth(),
-        )
-        UpdateButton(Modifier.fillMaxWidth())
         Text(
             stringResource(R.string.privacy_line),
             Modifier.fillMaxWidth(),
@@ -441,9 +396,59 @@ private fun failure(status: LinkStatus): String? {
     }
 }
 
+@Composable
+private fun NotificationSettingsSection(vm: AppViewModel) {
+    val paired by vm.paired.collectAsStateWithLifecycle()
+    // The battery notification choice for each paired pair, reachable without connecting:
+    // it used to live only on the connected Device tab, so a pair that would not connect
+    // could not have its notification turned off (MeloBuds A30, 2026-12-15).
+    if (paired.isNotEmpty()) {
+        var settingsOpen by remember { mutableStateOf(false) }
+        var settingsTick by remember { mutableStateOf(0) }
+        // One pair open at a time: every pair's section stacked at once buried the
+        // rest of this screen under the first pair's panel (2026-12-16).
+        var openAddress by remember { mutableStateOf<String?>(null) }
+        // Back folds the open pair first, then the notification settings, before closing.
+        BackHandler(enabled = settingsOpen) { if (openAddress != null) openAddress = null else settingsOpen = false }
+        AppButton(
+            stringResource(R.string.notification_settings),
+            { settingsOpen = !settingsOpen },
+            Modifier.fillMaxWidth(),
+        )
+        if (settingsOpen) {
+            for (device in paired) {
+                val open = openAddress == device.address
+                AppButton(
+                    device.shownName + if (open) " ▾" else " ▸",
+                    { openAddress = if (open) null else device.address },
+                    Modifier.fillMaxWidth(),
+                )
+                // Reading the tick makes the section redraw with the choice just made.
+                if (open && settingsTick >= 0) StatusSection(
+                    vm.statusUiFor(device),
+                    object : EarbudsActions by vm {
+                        override fun chooseStatus(choice: StatusChoice) {
+                            vm.chooseStatusFor(device, choice)
+                            settingsTick++
+                        }
+                        override fun chooseStatusButton(n: Int, action: String) {
+                            vm.chooseStatusButtonFor(device, n, action)
+                            settingsTick++
+                        }
+                        override fun statusChanged() {
+                            vm.statusChangedFor(device)
+                            settingsTick++
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
 /** Settings with nothing connected: language, look, update, Ko-fi and the privacy line. */
 @Composable
-private fun SettingsScreen(onClose: () -> Unit) {
+private fun SettingsScreen(vm: AppViewModel, onClose: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -452,8 +457,15 @@ private fun SettingsScreen(onClose: () -> Unit) {
             AppButton("‹ " + stringResource(R.string.tab_earbuds), onClose)
             Text(stringResource(R.string.tab_settings), style = Look.type.title)
         }
+        NotificationSettingsSection(vm)
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())
+        val context = LocalContext.current
+        AppButton(
+            stringResource(R.string.bluetooth_settings),
+            { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+            Modifier.fillMaxWidth(),
+        )
         UpdateButton(Modifier.fillMaxWidth())
         KofiPanel()
         Text(
