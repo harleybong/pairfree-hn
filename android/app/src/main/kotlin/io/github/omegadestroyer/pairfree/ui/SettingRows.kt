@@ -232,7 +232,7 @@ private fun FitTone(active: Boolean) {
 private fun FindTone(active: Boolean, group: SettingGroup) {
     val context = LocalContext.current
     val player = remember { io.github.omegadestroyer.pairfree.hearing.TonePlayer(context) }
-    fun muted(key: String) = group.settings.filter { it is Setting.Toggle || it is Setting.Information }.any { it.key == key && it.on }
+    fun muted(key: String) = group.settings.filterIsInstance<Setting.Toggle>().any { it.key == key && it.on }
     val left = !muted("find_mute_left")
     val right = !muted("find_mute_right")
     DisposableEffect(active) {
