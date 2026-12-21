@@ -55,7 +55,7 @@ import io.github.omegadestroyer.pairfree.status.StatusChoice
 import io.github.omegadestroyer.pairfree.ui.theme.Look
 
 @Composable
-fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = null, onRequestedTabDone: () -> Unit = {}) {
+internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = null, onRequestedTabDone: () -> Unit = {}) {
     LifecycleStartEffect(vm) {
         vm.onStart()
         onStopOrDispose { vm.onStop() }
