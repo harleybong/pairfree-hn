@@ -127,6 +127,7 @@ internal fun ProfilesSection(
     onApplyingChange: (UseProfile?) -> Unit,
     onEdit: () -> Unit,
     onNotice: (String) -> Unit,
+    compact: Boolean = false,
 ) {
     val resources = LocalResources.current
     val store = remember(device.address) { connection.profileStore(device.address) }
@@ -164,9 +165,26 @@ internal fun ProfilesSection(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Label(stringResource(R.string.profiles_title))
-                Text(stringResource(R.string.profiles_note), style = Look.type.small, color = Look.colors.secondaryText)
+                if (!compact) Text(stringResource(R.string.profiles_note), style = Look.type.small, color = Look.colors.secondaryText)
             }
             PencilButton(onEdit)
+        }
+        if (compact) {
+            Segmented(
+                UseProfile.entries,
+                active,
+                { stringResource(profileName(it)) },
+                { profile ->
+                    if (live && applying == null) {
+                        val settings = store?.load(profile) ?: Profiles.defaults(profile)
+                        if (Profiles.needsRestart(settings, state, groups)) confirming = profile else start(profile)
+                    }
+                },
+            )
+            if (applying != null) {
+                Text(stringResource(R.string.profile_applying), style = Look.type.small, color = Look.colors.accent)
+            }
+            return@Panel
         }
         Row(
             Modifier.fillMaxWidth().height(IntrinsicSize.Min),

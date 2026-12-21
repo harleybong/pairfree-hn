@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SearchShortcuts.publish(this)
         if (savedInstanceState == null) shared(intent)
         enableEdgeToEdge()
         setContent {

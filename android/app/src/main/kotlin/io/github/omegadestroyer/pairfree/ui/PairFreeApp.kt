@@ -190,6 +190,7 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomatio
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        SoninHeader()
         Image(
             deviceArtPainter(R.drawable.device_h3_case),
             contentDescription = null,

@@ -42,7 +42,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,12 +59,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.omegadestroyer.pairfree.AppViewModel
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.SoundOnly
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
@@ -119,6 +128,8 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
     val pendingProfile by vm.pendingProfile.collectAsStateWithLifecycle()
     val openBatteryFor by vm.openBatteryFor.collectAsStateWithLifecycle()
     val pairedDevices by vm.paired.collectAsStateWithLifecycle()
+    val soundOnly by vm.soundOnly.collectAsStateWithLifecycle()
+    LaunchedEffect(device.address) { vm.refreshSoundOnly() }
     StatusPrompts(prompt, device.address, vm::statusPromptDone)
     ConnectedScreen(
         device, state, vm, eq, vm.equalizer, live = live, touch = soundcore?.let(SoundcoreTouch::of), settings = settings,
@@ -129,6 +140,8 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
         openBattery = openBatteryFor == device.address,
         onAutomation = onAutomation,
         pairedDevices = pairedDevices,
+        soundOnly = soundOnly,
+        onConnectDevice = vm::connect,
         requestedTab = requestedTab,
         onRequestedTabDone = onRequestedTabDone,
         onOpenBatteryDone = vm::clearOpenBattery,
@@ -170,6 +183,8 @@ internal fun ConnectedScreen(
     onAutomation: () -> Unit = {},
     /** Every paired pair, for the automation tab; empty in previews. */
     pairedDevices: List<Paired> = emptyList(),
+    soundOnly: Map<String, SoundOnly> = emptyMap(),
+    onConnectDevice: (Paired) -> Unit = {},
     /** A tab a shortcut asked for, applied once. */
     requestedTab: Tab? = null,
     onRequestedTabDone: () -> Unit = {},
@@ -381,6 +396,7 @@ internal fun ConnectedScreen(
                         applyingProfile = applyingProfile, onApplyingChange = { applyingProfile = it },
                         onEditProfiles = { editProfiles = true }, onNotice = showNotice,
                         onOpenBattery = { batteryScreen = true }, onAutomation = { tab = Tab.AUTOMATION },
+                        pairedDevices = pairedDevices, soundOnly = soundOnly, onConnectDevice = onConnectDevice,
                         onOpenControls = { sub = EarbudsSub.CONTROLS },
                     ) { sub = EarbudsSub.SOUND }
                     tab == Tab.PROFILES -> ProfilesTab(
@@ -553,6 +569,9 @@ private fun HomeScreen(
     onOpenBattery: () -> Unit = {},
     onAutomation: () -> Unit = {},
     onOpenControls: () -> Unit = {},
+    pairedDevices: List<Paired> = emptyList(),
+    soundOnly: Map<String, SoundOnly> = emptyMap(),
+    onConnectDevice: (Paired) -> Unit = {},
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
@@ -592,24 +611,29 @@ private fun HomeScreen(
     // the segmented profile, then the detailed controls. Two columns on a tablet, one on the phone.
     BlocksContent(
         listOf(
+            { SoninHeader() },
             {
-                Panel {
+                HeroPanel {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(device.shownName, style = Look.type.title)
+                            Text(device.shownName, style = Look.type.title.copy(fontSize = 26.sp, lineHeight = 32.sp))
                             val firmware = state.firmware?.let { stringResource(R.string.firmware, it.version) }
-                            val link = stringResource(if (live) R.string.connected else R.string.reconnecting)
+                            val link = stringResource(if (live) R.string.qcy_sound_only else R.string.reconnecting)
                             Label(listOfNotNull(link, firmware).joinToString("  ·  "), color = if (live) Look.colors.secondaryText else Look.colors.accent)
                         }
                         AppButton(stringResource(R.string.other_earbuds), actions::switchEarbuds)
                     }
-                    val hero = art.case ?: art.bud
-                    if (hero != null) {
-                        Image(
-                            deviceArtPainter(hero),
-                            contentDescription = null,
-                            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth().height(150.dp),
-                        )
+                    if (form == Form.EARBUDS) {
+                        EarbudsHeroDrawing(Modifier.align(Alignment.CenterHorizontally).fillMaxWidth().height(150.dp))
+                    } else {
+                        val hero = art.case ?: art.bud
+                        if (hero != null) {
+                            Image(
+                                deviceArtPainter(hero),
+                                contentDescription = null,
+                                modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth().height(150.dp),
+                            )
+                        }
                     }
                     if (batteries.isEmpty()) {
                         if (AppleModels.bcd(device.name) != null) Label(stringResource(R.string.beats_bcd_home))
@@ -625,7 +649,7 @@ private fun HomeScreen(
                             Label(stringResource(R.string.battery))
                             Physical {
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    for (b in batteries) BatteryItem(b, Modifier.weight(1f))
+                                    for (b in batteries) BatteryItem(b, Modifier.weight(1f), history, now)
                                 }
                             }
                             if (BatteryPart.CASE in parts) {
@@ -645,13 +669,14 @@ private fun HomeScreen(
                             Text(stringResource(R.string.report_only_note), style = Look.type.small, color = Look.colors.secondaryText)
                         }
                     }
-                    ActionTiles(state, model, actions, onOpenSound, onOpenControls)
+                    ActionTiles(state, model, actions, eq, onOpenSound, onOpenControls)
                 }
             },
             {
                 if (connection != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ProfilesSection(device, state, profileGroups, connection, live, applyingProfile, onApplyingChange, onEditProfiles, onNotice)
+                        ProfilesSection(device, state, profileGroups, connection, live, applyingProfile, onApplyingChange, onEditProfiles, onNotice, compact = true)
+                        OtherDevices(device, pairedDevices, soundOnly, onConnectDevice)
                         AppButton(stringResource(R.string.automation_for_device), onAutomation, Modifier.fillMaxWidth())
                     }
                 }
@@ -677,6 +702,7 @@ private fun ActionTiles(
     state: EarbudState,
     model: Model?,
     actions: EarbudsActions,
+    eq: EqState? = null,
     onOpenSound: () -> Unit,
     onOpenControls: () -> Unit,
 ) {
@@ -685,12 +711,12 @@ private fun ActionTiles(
             SwitchTile(Command.GAME_MODE, stringResource(R.string.game_mode), state, model, actions, m)
         }
         if (state.supports(Command.MULTIPOINT)) add { m ->
-            SwitchTile(Command.MULTIPOINT, stringResource(R.string.two_devices), state, model, actions, m)
+            SwitchTile(Command.MULTIPOINT, stringResource(R.string.profile_multipoint), state, model, actions, m)
         }
         if (state.supports(Command.ANC_MODE)) add { m ->
-            ActionTile(stringResource(R.string.noise_control), ancModeName(state), m, onOpenControls)
+            ActionTile(stringResource(R.string.profile_anc), ancModeName(state), m, onOpenControls)
         }
-        add { m -> ActionTile(stringResource(R.string.profile_eq), stringResource(R.string.tab_sound), m, onOpenSound) }
+        add { m -> ActionTile(stringResource(R.string.profile_eq), eq?.let { currentProfileName(it) } ?: stringResource(R.string.tab_sound), m, onOpenSound) }
     }
     if (tiles.isEmpty()) return
     Panel {
@@ -740,7 +766,7 @@ private data class Battery(@StringRes val label: Int, val reading: BatteryLevel?
  * steps (fifths on the Space A40) one bar per step and no number, as their own app shows it.
  */
 @Composable
-private fun BatteryItem(battery: Battery, modifier: Modifier = Modifier) = Reading {
+private fun BatteryItem(battery: Battery, modifier: Modifier = Modifier, history: io.github.omegadestroyer.pairfree.bluetooth.BatteryHistoryStore? = null, now: Long = 0) = Reading {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (battery.drawing != null) {
             Image(
@@ -765,6 +791,21 @@ private fun BatteryItem(battery: Battery, modifier: Modifier = Modifier) = Readi
                 style = Look.type.bigNumber,
             )
             LevelBar(percent)
+            val forecast = remember(history, battery.part, now, percent, reading?.charging) {
+                history?.let { BatteryEstimates.forecast(it.samples(now), battery.part, now) }
+            }
+            val minutes = if (reading?.charging == true) forecast?.minutesToFull else forecast?.minutesToEmpty
+            if (minutes != null) {
+                Text(
+                    stringResource(
+                        if (reading?.charging == true) R.string.battery_forecast_full else R.string.battery_forecast_empty,
+                        forecastDurationText(minutes),
+                    ),
+                    style = Look.type.small,
+                    color = Look.colors.secondaryText,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
         } else {
             // The bars take the place of the number, as tall as it, so a row that mixes them lines up.
             val bars = pluralStringResource(R.plurals.battery_bars, reading.levels, level, reading.levels)
@@ -778,6 +819,84 @@ private fun BatteryItem(battery: Battery, modifier: Modifier = Modifier) = Readi
                 StepBar(level, reading.levels)
             }
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun forecastDurationText(minutes: Int): String = when {
+    minutes < 60 -> stringResource(R.string.battery_forecast_minutes, minutes)
+    minutes % 60 == 0 -> stringResource(R.string.battery_forecast_hours, minutes / 60)
+    else -> stringResource(R.string.battery_forecast_hours_minutes, minutes / 60, minutes % 60)
+}
+
+/** Translucent graphite hero with the orange glow of direction F. */
+@Composable
+private fun HeroPanel(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val c = Look.colors
+    Box(
+        Modifier.fillMaxWidth().clip(Look.shape.panel)
+            .background(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.20f), c.panel.copy(alpha = 0.92f)), center = Offset(0.78f, 0.08f), radius = 520f))
+            .background(c.panel.copy(alpha = 0.72f)),
+    ) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+/** Two earbuds drawn as earbuds, with stems and orange accents, never the oval case. */
+@Composable
+private fun EarbudsHeroDrawing(modifier: Modifier = Modifier) {
+    val c = Look.colors
+    Canvas(modifier) {
+        val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+        fun bud(cx: Float, mirror: Float) {
+            val cy = size.height * 0.38f
+            val r = size.minDimension * 0.20f
+            drawCircle(c.text, r, Offset(cx, cy), style = stroke)
+            drawCircle(c.accent, r * 0.52f, Offset(cx + mirror * r * 0.18f, cy), style = stroke)
+            drawLine(c.text, Offset(cx + mirror * r * 0.72f, cy + r * 0.55f), Offset(cx + mirror * r * 0.95f, size.height * 0.86f), stroke.width, StrokeCap.Round)
+            drawCircle(c.accent, 3.dp.toPx(), Offset(cx + mirror * r * 0.95f, size.height * 0.88f))
+        }
+        bud(size.width * 0.36f, -1f)
+        bud(size.width * 0.64f, 1f)
+        drawRoundRect(c.outline, Offset(size.width * 0.43f, size.height * 0.68f), Size(size.width * 0.14f, size.height * 0.16f), androidx.compose.ui.geometry.CornerRadius(18f, 18f), style = stroke)
+        drawCircle(c.accent, 3.dp.toPx(), Offset(size.width * 0.50f, size.height * 0.76f))
+    }
+}
+
+/** The other paired devices below the profile segment, as in the approved preview. */
+@Composable
+private fun OtherDevices(current: Paired, paired: List<Paired>, soundOnly: Map<String, SoundOnly>, onConnect: (Paired) -> Unit) {
+    val others = paired.filter { it.address != current.address }
+    if (others.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (other in others) {
+            val released = soundOnly[other.address]
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(other.shownName, style = Look.type.heading)
+                        Text(
+                            stringResource(if (released != null) R.string.qcy_sound_only else R.string.disconnected),
+                            style = Look.type.small,
+                            color = Look.colors.secondaryText,
+                        )
+                        released?.battery?.let { battery ->
+                            val parts = listOfNotNull(
+                                battery.left?.let { stringResource(R.string.status_battery_left, "$it%") },
+                                battery.case?.let { stringResource(R.string.status_battery_case, "$it%") },
+                                battery.right?.let { stringResource(R.string.status_battery_right, "$it%") },
+                            )
+                            if (parts.isNotEmpty()) Text(parts.joinToString("  "), style = Look.type.small, color = Look.colors.secondaryText)
+                        }
+                    }
+                    AppButton(stringResource(if (released != null) R.string.qcy_resume_control else R.string.connect), { onConnect(other) })
+                }
+            }
         }
     }
 }

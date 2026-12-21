@@ -3223,7 +3223,7 @@
     <string name="kofi_open">Abrir Ko-fi</string>
     <string name="kofi_failed">Não consegui abrir o Ko-fi neste aparelho.</string>
     <string name="shortcut_earbuds_short">Fones</string>
-    <string name="shortcut_earbuds_long">Fones e Bluetooth</string>
+    <string name="shortcut_earbuds_long">Fones e Bluetooth no Sonin (PairFree)</string>
     <string name="shortcut_profiles_short">Perfis</string>
     <string name="shortcut_profiles_long">Perfis dos fones</string>
     <string name="shortcut_automation_short">Automação</string>

@@ -648,7 +648,7 @@ class DesktopApp(
         }
         return Column(
             listOf(
-                Label("Sonin", theme.title),
+                Label("Sonin.", theme.title),
                 Label("v$APP_VERSION", theme.labelFont, theme.label, caps = true),
                 Spacer(12f),
                 Column(menu, 6f),
@@ -717,7 +717,7 @@ class DesktopApp(
             Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = current != null || t == Tab.SETTINGS) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
         }
         return Column(
-            listOf(Label("Sonin", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), layoutSelector(theme), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
+            listOf(Label("Sonin.", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), layoutSelector(theme), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
                 (if (update is UpdateState.Available) listOf<Widget>(Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { tab = Tab.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
             6f,
         )

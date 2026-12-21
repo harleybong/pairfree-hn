@@ -3666,7 +3666,7 @@
     <string name="kofi_open">Abrir Ko-fi</string>
     <string name="kofi_failed">No pude abrir Ko-fi en este dispositivo.</string>
     <string name="shortcut_earbuds_short">Auriculares</string>
-    <string name="shortcut_earbuds_long">Auriculares y Bluetooth</string>
+    <string name="shortcut_earbuds_long">Auriculares y Bluetooth en Sonin (PairFree)</string>
     <string name="shortcut_profiles_short">Perfiles</string>
     <string name="shortcut_profiles_long">Perfiles de auriculares</string>
     <string name="shortcut_automation_short">Automatización</string>

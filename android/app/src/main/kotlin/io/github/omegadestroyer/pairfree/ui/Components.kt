@@ -780,6 +780,42 @@ fun LookButton(modifier: Modifier = Modifier) {
     }
 }
 
+/** Direction F header: Sonin with its orange point and the look picker as a compact theme button. */
+@Composable
+fun SoninHeader(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var picking by remember { mutableStateOf(false) }
+    val chosen by Looks.flow(context).collectAsStateWithLifecycle()
+    val description = stringResource(R.string.app_look_title)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.app_name), style = Look.type.title.copy(fontWeight = FontWeight.SemiBold))
+        Box(Modifier.padding(start = 3.dp, top = 10.dp).size(7.dp).clip(CircleShape).background(Look.colors.accent))
+        Box(Modifier.weight(1f))
+        Box(
+            Modifier.size(44.dp).surface(CircleShape, Look.colors.panel, Look.colors.outline)
+                .clickable(role = Role.Button, onClick = { picking = true })
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(22.dp)) {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(Look.colors.accent, size.width * 0.34f, center, style = stroke)
+                drawArc(Look.colors.accent, -90f, 180f, true, topLeft = Offset(size.width * 0.16f, size.height * 0.16f), size = Size(size.width * 0.68f, size.height * 0.68f))
+            }
+        }
+    }
+    if (picking) {
+        PickerDialog(
+            title = stringResource(R.string.app_look_title),
+            options = Looks.ALL,
+            selected = chosen,
+            label = { stringResource(it.name) },
+            onPick = { Looks.choose(context, it) },
+            onDismiss = { picking = false },
+        )
+    }
+}
+
 /** The project's Ko-fi page, the same one the owner's other apps open. */
 const val KOFI_URL = "https://ko-fi.com/harleynascimento"
 

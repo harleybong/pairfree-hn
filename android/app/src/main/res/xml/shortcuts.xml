@@ -13,7 +13,6 @@
             android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
             <extra android:name="sonin_tab" android:value="earbuds" />
         </intent>
-        <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <shortcut
         android:shortcutId="profiles"
@@ -27,7 +26,6 @@
             android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
             <extra android:name="sonin_tab" android:value="profiles" />
         </intent>
-        <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <shortcut
         android:shortcutId="automation"
@@ -41,7 +39,6 @@
             android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
             <extra android:name="sonin_tab" android:value="automation" />
         </intent>
-        <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <shortcut
         android:shortcutId="settings"
@@ -55,6 +52,5 @@
             android:targetClass="io.github.omegadestroyer.pairfree.MainActivity">
             <extra android:name="sonin_tab" android:value="settings" />
         </intent>
-        <categories android:name="android.shortcut.conversation" />
     </shortcut>
 </shortcuts>
