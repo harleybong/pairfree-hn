@@ -154,7 +154,7 @@ class SkullcandyDriver(host: DriverHost, private val device: Paired) : TalkDrive
                 override fun reads(): Flow<ByteArray> = link.reads()
                 override fun close() = link.close()
             }
-            val running = Conversation(race, wire, host.log, changed = { publish(at) }, fed = { publish(at) })
+            val running = Conversation(race, wire, host.log, changed = { publish(at) }, fed = { publish(at) }, pollCapMs = host::pollCapMs)
             raceConversation = running
             host.launch { running.run() }
         }

@@ -167,7 +167,12 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
      * Records [state] at [nowSeconds] when it carries a battery reading worth keeping.
      * Returns the case percent to announce when the low alert fires, else null.
      */
-    fun record(state: EarbudState, nowSeconds: Long, month: Int? = null): Int? {
+    fun record(
+        state: EarbudState,
+        nowSeconds: Long,
+        month: Int? = null,
+        repeatSeconds: Long = REPEAT_SECONDS,
+    ): Int? {
         val sample = BatterySample(
             epochSeconds = nowSeconds,
             left = state.batteryLeft,
@@ -181,7 +186,7 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
         val kept = samples(nowSeconds).toMutableList()
         val last = kept.lastOrNull()
         val changed = last == null || last.copy(epochSeconds = nowSeconds) != sample
-        val due = last == null || nowSeconds - last.epochSeconds >= REPEAT_SECONDS
+        val due = last == null || nowSeconds - last.epochSeconds >= repeatSeconds.coerceAtLeast(MIN_SECONDS)
         val tooSoon = last != null && nowSeconds - last.epochSeconds < MIN_SECONDS
         if ((changed && !tooSoon) || due) {
             val replacing = last != null && nowSeconds <= last.epochSeconds

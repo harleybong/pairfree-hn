@@ -34,6 +34,14 @@ public class Conversation<M>(
     private val log: ((String) -> Unit)? = null,
     private val changed: () -> Unit = {},
     private val fed: () -> Unit = {},
+    /**
+     * The longest the battery poll may wait right now. The screens pass a short cap
+     * while they are on view, so an open screen reads the battery every few seconds;
+     * hidden, the cap returns to the brand's own pacing and nothing polls faster in
+     * the background. It can only shorten [Pacing.pollMs], never lengthen it, and a
+     * brand that pushes its state unasked (pollMs 0) still never polls.
+     */
+    private val pollCapMs: () -> Long = { Long.MAX_VALUE },
 ) {
     private class Item<M>(val message: M, val opening: Boolean, val kind: Any? = null) {
         var dropped = false
@@ -123,7 +131,16 @@ public class Conversation<M>(
         }
         val poll = if (pacing.pollMs <= 0) null else launch {
             while (true) {
-                delay(pacing.pollMs)
+                // Wait in short slices so bringing the screens forward shortens
+                // the wait already under way instead of only the next one.
+                var waited = 0L
+                while (true) {
+                    val interval = minOf(pacing.pollMs, pollCapMs().coerceAtLeast(1_000L))
+                    if (waited >= interval) break
+                    val step = minOf(1_000L, interval - waited)
+                    delay(step)
+                    waited += step
+                }
                 send(talk.poll())
             }
         }

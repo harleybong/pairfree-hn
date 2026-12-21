@@ -42,7 +42,8 @@ import kotlinx.coroutines.flow.Flow
 
 /** Soundcore (docs/soundcore/PROTOCOL.md). */
 object SoundcoreSpec : BrandSpec(Brand.SOUNDCORE) {
-    override val officialApp = "Soundcore"
+    override val officialApp = "Soundcore"
+
 
     override val rows get() = io.github.omegadestroyer.pairfree.rows.SoundcoreRows.data
     override val controls: Controls get() = Controls.SOUNDCORE
@@ -153,7 +154,7 @@ class SoundcoreDriver(host: DriverHost, private val device: Paired) : TalkDriver
                     override fun close() = made.close()
                 }
                 caseTalk = case
-                val running = Conversation(case, wire, host.log, changed = { caseShown() }, fed = {})
+                val running = Conversation(case, wire, host.log, changed = { caseShown() }, fed = {}, pollCapMs = host::pollCapMs)
                 caseConversation = running
                 running.run()
             } catch (e: CancellationException) {

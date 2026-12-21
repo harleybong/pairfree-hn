@@ -71,6 +71,13 @@ interface DriverHost {
 
     /** The app's settings, for a brand that remembers something of a device (Edifier's name and button modes); null where the app keeps none. */
     val textStore: TextStore? get() = null
+
+    /**
+     * The longest the battery poll may wait right now: short while the screens or
+     * the window are on view, the brand's own pacing otherwise. See
+     * [io.github.omegadestroyer.pairfree.protocol.Conversation].
+     */
+    fun pollCapMs(): Long = 30_000L
 }
 
 /**
@@ -245,7 +252,7 @@ abstract class TalkDriver<M, T : Talk<M>>(host: DriverHost) : BrandDriver(host) 
             override fun reads(): Flow<ByteArray> = opened.reads()
             override fun close() = opened.close()
         }
-        val running = Conversation(talk, wire, host.log, changed = { publish(talk) }, fed = { fed(talk) })
+        val running = Conversation(talk, wire, host.log, changed = { publish(talk) }, fed = { fed(talk) }, pollCapMs = host::pollCapMs)
         conversation = running
         try {
             running.run()

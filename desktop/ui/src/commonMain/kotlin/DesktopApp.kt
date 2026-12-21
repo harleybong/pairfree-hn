@@ -213,6 +213,10 @@ class DesktopApp(
     @kotlin.concurrent.Volatile
     private var windowShown = !host.startsHidden
 
+    init {
+        connection.setForeground(windowShown)
+    }
+
     /**
      * The QCY earbuds whose control channel was let go when the window hid to the tray, kept so showing the window
      * reconnects them and the tray menu can offer to connect the control without opening the window. QCY earbuds
@@ -1281,6 +1285,7 @@ class DesktopApp(
      */
     fun windowHidden() {
         windowShown = false
+        connection.setForeground(false)
         if (!host.qcyControlSupported) {
             invalidate()
             return
@@ -1315,6 +1320,7 @@ class DesktopApp(
      */
     fun windowShown() {
         windowShown = true
+        connection.setForeground(true)
         // Showing the window resumes control automatically, including a QCY pair
         // connected for sound after a restart. A manual disconnect wins, and the
         // tray never opens the channel on its own.

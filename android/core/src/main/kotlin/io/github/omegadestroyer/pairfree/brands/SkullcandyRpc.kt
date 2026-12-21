@@ -42,7 +42,7 @@ class SkullcandyRpcDriver(host: DriverHost, private val device: Paired) : TalkDr
                 override fun reads(): Flow<ByteArray> = link.reads()
                 override fun close() = link.close()
             }
-            val running = Conversation(race, wire, host.log, changed = { publish(rpc) }, fed = { publish(rpc) })
+            val running = Conversation(race, wire, host.log, changed = { publish(rpc) }, fed = { publish(rpc) }, pollCapMs = host::pollCapMs)
             raceConversation = running
             host.launch { running.run() }
         }

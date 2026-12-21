@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
@@ -155,6 +156,21 @@ class EarbudsConnection(
     var driver: BrandDriver? = null
         private set
 
+    /**
+     * Whether the screens (Android) or the window (desktop) are on view. On view,
+     * the battery is polled every few seconds and a steady reading is recorded
+     * every minute, so the last reading on screen keeps up with the earbuds.
+     * Hidden, the poll returns to each brand's pacing and a steady reading is
+     * recorded every quarter hour: no fast polling in the background, and this
+     * never opens or holds a channel by itself, so the QCY advert stays free.
+     */
+    @kotlin.concurrent.Volatile
+    private var foreground = false
+
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+    }
+
     /** The profile application under way, by token; a second [applyProfile] meanwhile does not start. */
     private var applyingProfile: Any? = null
 
@@ -211,6 +227,7 @@ class EarbudsConnection(
         override fun localTime(): LocalTime? = transport.localTime()
         override val platform: PlatformInfo get() = this@EarbudsConnection.platform
         override val textStore: TextStore? get() = this@EarbudsConnection.textStore
+        override fun pollCapMs(): Long = if (foreground) FOREGROUND_POLL_MS else BACKGROUND_POLL_MS
     }
 
     /** What opening a channel may use of this connection. */
@@ -414,11 +431,22 @@ class EarbudsConnection(
      */
     private suspend fun recordBattery(device: Paired, token: Any) {
         val history = batteryHistory(device.address) ?: return
-        combine(_state, _status) { state, status -> state to status }.collect { (state, status) ->
+        // A poll answer with the same percent leaves the state flow unchanged, so
+        // without this tick a steady reading was never recorded again and the last
+        // reading froze at the connect, however often the earbuds answered. The
+        // tick only follows a connection already open; it opens nothing.
+        val tick = flow {
+            while (true) {
+                emit(Unit)
+                delay(RECORD_TICK_MS)
+            }
+        }
+        combine(_state, _status, tick) { state, status, _ -> state to status }.collect { (state, status) ->
             if (attempt !== token) return@collect
             if (status !is LinkStatus.Connected) return@collect
             val now = Clock.System.now().epochSeconds
-            history.record(state, now, localTime()?.let { BatteryMonths.key(it.year, it.month) })?.let { percent ->
+            val repeat = if (foreground) FOREGROUND_REPEAT_SECONDS else BACKGROUND_REPEAT_SECONDS
+            history.record(state, now, localTime()?.let { BatteryMonths.key(it.year, it.month) }, repeat)?.let { percent ->
                 _batteryAlerts.tryEmit(BatteryAlert(device, percent, history.settings().threshold))
             }
         }
@@ -692,5 +720,16 @@ class EarbudsConnection(
         const val REAPPLY_SETTLE_STEP_MS = 100L
         /** How many lines of the connection log a device report shows. */
         const val MAX_REPORT_LINES = 150
+
+        /** Battery poll cap with the screens or window on view, and hidden. */
+        const val FOREGROUND_POLL_MS = 10_000L
+        const val BACKGROUND_POLL_MS = 30_000L
+
+        /** How often [recordBattery] re-checks a steady reading. */
+        const val RECORD_TICK_MS = 30_000L
+
+        /** A steady reading recorded again this often, on view and hidden. */
+        const val FOREGROUND_REPEAT_SECONDS = 60L
+        const val BACKGROUND_REPEAT_SECONDS = 15L * 60
     }
 }

@@ -45,6 +45,19 @@ class BatteryHistoryTest {
         assertTrue(store.samples(t0 + 8L * 24 * 60 * 60).isEmpty())
     }
 
+    @Test fun steadyReadingRepeatsOnTheForegroundCadence() {
+        val store = BatteryHistoryStore(MapStore(), "AA")
+        val t0 = 4_000_000L
+        store.record(state(70, 30, 65), t0, repeatSeconds = 60)
+        // Hidden cadence: a steady reading a minute later is not kept again.
+        store.record(state(70, 30, 65), t0 + 60)
+        assertEquals(1, store.samples(t0 + 60).size)
+        // On view, the same steady reading a minute on is the new last reading.
+        store.record(state(70, 30, 65), t0 + 60, repeatSeconds = 60)
+        assertEquals(2, store.samples(t0 + 60).size)
+        assertEquals(t0 + 60, store.lastReading(BatteryPart.CASE, t0 + 60)?.epochSeconds)
+    }
+
     @Test fun lowAlertFiresOnceAndRearmsAboveTheLimit() {
         val store = BatteryHistoryStore(MapStore(), "AA")
         assertEquals(BatteryAlertSettings(enabled = false, threshold = 20), store.settings())

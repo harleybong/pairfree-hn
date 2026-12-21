@@ -179,6 +179,7 @@ class Hub(private val app: Application) {
     /** The screens are on view, or not: they need the channel only while they are. */
     fun screens(visible: Boolean) {
         screensVisible = visible
+        connection.setForeground(visible)
         if (visible) {
             qcyRelease?.cancel()
             qcyRelease = null

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import java.time.format.FormatStyle
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 /**
  * The battery screen behind the battery card (the approved preview, section 3): the
@@ -72,9 +74,17 @@ internal fun BatteryScreen(
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
-    val now = remember(state) { System.currentTimeMillis() / 1000 }
+    // The last reading must keep up while this screen is open, even when the
+    // percent does not change and the state flow stays quiet.
+    var now by remember(device.address) { mutableStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(device.address) {
+        while (true) {
+            delay(30_000L)
+            now = System.currentTimeMillis() / 1000
+        }
+    }
     val store = remember(device.address) { connection.batteryHistory(device.address) }
-    val samples = remember(device.address, state) { store?.samples(now).orEmpty() }
+    val samples = remember(device.address, state, now) { store?.samples(now).orEmpty() }
     var rangeDays by remember(device.address) { mutableStateOf(1) }
     var picked by remember(device.address) { mutableStateOf<Pair<BatteryPart, BatterySample>?>(null) }
     var alert by remember(device.address) { mutableStateOf(connection.batteryAlertSettings(device.address)) }

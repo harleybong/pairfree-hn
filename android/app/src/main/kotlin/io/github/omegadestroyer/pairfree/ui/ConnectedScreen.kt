@@ -713,7 +713,15 @@ private fun HomeScreen(
                         if (AppleModels.bcd(device.name) != null) Label(stringResource(R.string.beats_bcd_home))
                         else if (!reportOnly) Label(stringResource(R.string.reading))
                     } else {
-                        val now = remember(state) { System.currentTimeMillis() / 1000 }
+                        // Tick while on view so the last reading keeps up even
+                        // when the percent, and so the state, does not change.
+                        var now by remember(device.address) { mutableStateOf(System.currentTimeMillis() / 1000) }
+                        LaunchedEffect(device.address) {
+                            while (true) {
+                                delay(30_000L)
+                                now = System.currentTimeMillis() / 1000
+                            }
+                        }
                         val history = remember(device.address) { connection?.batteryHistory(device.address) }
                         val lastCase = if (BatteryPart.CASE in parts) history?.lastReading(BatteryPart.CASE, now) else null
                         Column(
