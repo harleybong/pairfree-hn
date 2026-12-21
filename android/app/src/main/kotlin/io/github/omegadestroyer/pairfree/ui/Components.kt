@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -401,7 +402,7 @@ fun ValueRow(title: String, value: String, onClick: () -> Unit, modifier: Modifi
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FlowRow(Modifier.weight(1f).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(Modifier.align(Alignment.CenterVertically).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.CenterVertically).widthIn(min = 140.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f, fill = false))
                     if (note != null) InfoButton(open) { open = !open }
                 }
@@ -797,10 +798,11 @@ fun SoninHeader(modifier: Modifier = Modifier) {
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
+            val accent = Look.colors.accent
             Canvas(Modifier.size(22.dp)) {
                 val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(Look.colors.accent, size.width * 0.34f, center, style = stroke)
-                drawArc(Look.colors.accent, -90f, 180f, true, topLeft = Offset(size.width * 0.16f, size.height * 0.16f), size = Size(size.width * 0.68f, size.height * 0.68f))
+                drawCircle(accent, size.width * 0.34f, center, style = stroke)
+                drawArc(accent, -90f, 180f, true, topLeft = Offset(size.width * 0.16f, size.height * 0.16f), size = Size(size.width * 0.68f, size.height * 0.68f))
             }
         }
     }

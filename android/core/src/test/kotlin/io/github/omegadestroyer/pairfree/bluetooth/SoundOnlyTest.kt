@@ -14,12 +14,15 @@ class SoundOnlyTest {
         assertFalse(SoundOnlyPolicy.isSoundOnly(Brand.EDIFIER, audioConnected = true, controlHere = false))
     }
 
-    @Test fun openingTheScreensDoesNotTakeReleasedQcyControlBackUnasked() {
-        assertFalse(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = true))
-        assertFalse(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = null))
-        // Gone from this phone for sound, or never released: connecting on open is as before.
-        assertTrue(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = false))
-        assertTrue(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = false, audioConnected = true))
-        assertTrue(SoundOnlyPolicy.autoConnect(Brand.EDIFIER, controlReleased = true, audioConnected = true))
+    @Test fun foregroundOpeningResumesReleasedQcyControlAutomatically() {
+        // Opening the app is enough: no tap on resume, even connected for sound here.
+        assertTrue(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = true, foreground = true))
+        assertTrue(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = null, foreground = true))
+        assertTrue(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = false, foreground = true))
+        assertTrue(SoundOnlyPolicy.autoConnect(Brand.EDIFIER, controlReleased = true, audioConnected = true, foreground = true))
+        // Background never takes or holds the channel, and manual disconnect wins.
+        assertFalse(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = true, foreground = false))
+        assertFalse(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = false, audioConnected = true, foreground = false))
+        assertFalse(SoundOnlyPolicy.autoConnect(Brand.QCY, controlReleased = true, audioConnected = true, foreground = true, manuallyDisconnected = true))
     }
 }

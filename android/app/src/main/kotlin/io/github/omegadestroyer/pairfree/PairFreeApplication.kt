@@ -244,9 +244,9 @@ class Hub(private val app: Application) {
             // earbuds leaving (MeloBuds A30, 2026-12-16, still on v1.3.1).
             qcyReleasedAddress = device.address
             qcyReleasedAt = SystemClock.elapsedRealtime()
-            // Kept across process death too: opening the screens again must not take
-            // the channel back unasked from the other device (SoundOnlyPolicy). An
-            // explicit tap on resume clears it in AppViewModel.connect.
+            // Kept across process death too, so the connected for sound state is
+            // honest until the app is opened again. Foreground opening resumes
+            // control automatically and clears it in AppViewModel.connect.
             prefs.edit { putLong(KEY_QCY_RELEASED + device.address, System.currentTimeMillis()) }
             connection.disconnect(keepFailure = true)
         }

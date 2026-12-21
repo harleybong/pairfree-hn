@@ -418,7 +418,7 @@ class EarbudsConnection(
             if (attempt !== token) return@collect
             if (status !is LinkStatus.Connected) return@collect
             val now = Clock.System.now().epochSeconds
-            history.record(state, now)?.let { percent ->
+            history.record(state, now, localTime()?.let { BatteryMonths.key(it.year, it.month) })?.let { percent ->
                 _batteryAlerts.tryEmit(BatteryAlert(device, percent, history.settings().threshold))
             }
         }

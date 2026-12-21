@@ -3,6 +3,7 @@ package io.github.omegadestroyer.pairfree.ui
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryAlertSettings
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryHistoryStore
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
 import io.github.omegadestroyer.pairfree.bluetooth.BatterySample
@@ -129,6 +130,33 @@ internal class BatteryPage(
         }
         parts += Panel(Column(history, 12f))
 
+        val currentMonth = local?.let { BatteryMonths.key(it.year, it.month) } ?: BatteryMonths.utcKey(now)
+        val monthlyRows = mutableListOf<Widget>(
+            Label(s.text("battery_monthly_title"), theme.labelFont, theme.label, caps = true),
+        )
+        var anyTrend = false
+        for (part in BatteryParts.of(form)) {
+            val trend = store?.monthlyTrend(part, currentMonth)
+            val partName = s.text(partTitleKey(form, part))
+            trend?.current?.drainPerHour?.let {
+                monthlyRows += note(s.text("battery_monthly_drain", partName, BatteryEstimates.rounded(it)))
+            }
+            trend?.current?.chargePerHour?.let {
+                monthlyRows += note(s.text("battery_monthly_charge", partName, BatteryEstimates.rounded(it)))
+            }
+            val change = trend?.drainChangePercent
+            if (change != null) {
+                anyTrend = true
+                monthlyRows += note(when {
+                    change > 2 -> s.text("battery_monthly_trend_faster", change)
+                    change < -2 -> s.text("battery_monthly_trend_slower", -change)
+                    else -> s.text("battery_monthly_trend_same")
+                })
+            }
+        }
+        if (!anyTrend) monthlyRows += note(s.text("battery_monthly_learning"))
+        parts += Panel(Column(monthlyRows, 10f))
+
         // The estimate and the low alert are about the case, so they only show for earbuds, which have one.
         if (form != Form.EARBUDS) return Column(parts, 16f)
         val estimate = BatteryEstimates.estimate(samples, now)
@@ -210,16 +238,17 @@ internal class BatteryPage(
                     120f,
                 ),
                 LevelBar(shownPercent?.let { it / 100f }, warnWhenLow = true),
-                forecastNote(part, store, now, charging),
+                forecastNote(part, store, now, charging, local),
                 note(lastReadingText(s, last?.epochSeconds, now, local)),
             ),
             6f,
         )
     }
-    private fun forecastNote(part: BatteryPart, store: BatteryHistoryStore?, now: Long, charging: Boolean?): Widget {
-        val forecast = store?.let { BatteryEstimates.forecast(it.samples(now), part, now) }
+    private fun forecastNote(part: BatteryPart, store: BatteryHistoryStore?, now: Long, charging: Boolean?, local: LocalTime?): Widget {
+        val month = local?.let { BatteryMonths.key(it.year, it.month) } ?: BatteryMonths.utcKey(now)
+        val forecast = store?.let { BatteryEstimates.forecast(it.samples(now), part, now, it.monthlySummaries(), month) }
         val minutes = if (charging == true) forecast?.minutesToFull else forecast?.minutesToEmpty
-        if (minutes == null) return Label("", theme.small, theme.secondaryText)
+        if (minutes == null) return note(s.text("battery_forecast_learning"))
         val duration = when {
             minutes < 60 -> s.text("battery_forecast_minutes", minutes)
             minutes % 60 == 0 -> s.text("battery_forecast_hours", minutes / 60)

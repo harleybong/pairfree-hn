@@ -148,11 +148,15 @@ internal class SettingRows(
         }
         is Setting.Level -> level(setting)
         is Setting.Action -> action(setting)
-        is Setting.Information -> Split(
-            Label(words.settingTitle(setting.key), theme.body),
-            Label(information(setting), theme.body, theme.secondaryText, Align.END),
-            160f,
-        )
+        is Setting.Information -> {
+            val value = information(setting)
+            // A long value goes under the title at full width, never squeezing it.
+            if (value.length > 40) {
+                Column(listOf(Label(words.settingTitle(setting.key), theme.body), Label(value, theme.small, theme.secondaryText)), 4f)
+            } else {
+                Split(Label(words.settingTitle(setting.key), theme.body), Label(value, theme.body, theme.secondaryText, Align.END), 160f)
+            }
+        }
     }
 
     private fun information(setting: Setting.Information): String = when {

@@ -1,6 +1,7 @@
 package io.github.omegadestroyer.pairfree.ui
 
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryAlert
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
@@ -220,6 +221,7 @@ class DesktopApp(
      */
     @kotlin.concurrent.Volatile
     private var releasedQcy: Paired? = null
+    private var manuallyDisconnected = false
 
     /** The last reading before the QCY channel was let go, for the tray menu and tip. */
     @kotlin.concurrent.Volatile
@@ -466,6 +468,7 @@ class DesktopApp(
         page?.stop()
         page = null
         releasedQcy = null
+        manuallyDisconnected = false
         connectingControl = false
         profileNotice = null
         reapplyChoice = null
@@ -910,6 +913,9 @@ class DesktopApp(
                     lastReadingText(s, last?.epochSeconds, now, connection.localTime())
                 },
                 onBattery = { openBattery(current, theme) },
+                batteryHistory = connection.batteryHistory(current.address),
+                nowSeconds = kotlin.time.Clock.System.now().epochSeconds,
+                currentMonth = connection.localTime()?.let { BatteryMonths.key(it.year, it.month) } ?: 0,
             ).build(
                 wide,
                 rows(SettingTab.HOME, theme),
@@ -1276,6 +1282,7 @@ class DesktopApp(
             else -> Unit
         }
         releasedQcy = d
+        manuallyDisconnected = false
         connectingControl = false
         act { connect(d) }
         invalidate()
@@ -1324,8 +1331,13 @@ class DesktopApp(
      */
     fun windowShown() {
         windowShown = true
-        val released = releasedQcy
+        // Showing the window resumes control automatically, including a QCY pair
+        // connected for sound after a restart. A manual disconnect wins, and the
+        // tray never opens the channel on its own.
+        val released = if (manuallyDisconnected) null else releasedQcy
+            ?: device?.takeIf { soundOnly(it, connection.status.value) }
         if (released != null) {
+            releasedQcy = released
             when (connection.status.value) {
                 is LinkStatus.Idle, is LinkStatus.Failed -> act { connect(released) }
                 else -> Unit
@@ -1338,6 +1350,7 @@ class DesktopApp(
     private fun connectControl() {
         val released = trayReleased() ?: return
         releasedQcy = released
+        manuallyDisconnected = false
         if (connectingControl) return
         when (connection.status.value) {
             is LinkStatus.Connecting, is LinkStatus.Reconnecting, is LinkStatus.Connected -> return
@@ -1351,6 +1364,7 @@ class DesktopApp(
     /** A disconnect the user asked for: nothing reconnects on its own afterwards. */
     private fun disconnectByHand() {
         releasedQcy = null
+        manuallyDisconnected = true
         connectingControl = false
         act { disconnect() }
         invalidate()

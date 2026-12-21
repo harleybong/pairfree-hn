@@ -25,6 +25,7 @@ dependencies {
     api(libs.coroutines.core)
     api(libs.kotlinx.io.core)
     api(libs.kotlinx.serialization.json)
+    testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

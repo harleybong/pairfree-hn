@@ -138,12 +138,13 @@ internal fun SettingGroups(groups: List<SettingGroup>, tab: SettingTab, onChange
                         destructive = Rows.words.confirmsAction(setting.key, setting.active) && !Rows.words.harmless(setting.key),
                     )
                     }
-                    is Setting.Information -> Row(
+                    // Title over value, each at full width: a long value such as the AI noise
+                    // sentence must never squeeze the title into one letter per line.
+                    is Setting.Information -> Column(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(settingTitle(setting.key), Modifier.weight(1f))
+                        Text(settingTitle(setting.key), Modifier.fillMaxWidth())
                         Text(
                             when {
                                 Rows.words.informationInWords(setting.key) -> optionName(setting.key, setting.value)

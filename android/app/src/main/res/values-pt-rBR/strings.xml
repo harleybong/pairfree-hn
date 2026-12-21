@@ -2988,6 +2988,16 @@
     <string name="battery_forecast_minutes">%1$d min</string>
     <string name="battery_forecast_hours">%1$d h</string>
     <string name="battery_forecast_hours_minutes">%1$d h %2$d min</string>
+    <string name="battery_forecast_learning">Aprendendo seu uso</string>
+    <string name="battery_forecast_empty_short">Cerca de %1$s restantes</string>
+    <string name="battery_forecast_full_short">Cerca de %1$s para encher</string>
+    <string name="battery_monthly_title">Verificação mensal do desgaste</string>
+    <string name="battery_monthly_drain">%1$s descarrega cerca de %2$s%% por hora neste mês</string>
+    <string name="battery_monthly_charge">%1$s carrega cerca de %2$s%% por hora neste mês</string>
+    <string name="battery_monthly_trend_faster">A descarga está %1$d%% mais rápida que no mês passado</string>
+    <string name="battery_monthly_trend_slower">A descarga está %1$d%% mais lenta que no mês passado</string>
+    <string name="battery_monthly_trend_same">O ritmo de descarga está parecido com o do mês passado</string>
+    <string name="battery_monthly_learning">Ainda aprendendo: a comparação mensal aparece depois de uso observado suficiente neste mês e no anterior. O histórico curto continua valendo para a previsão.</string>
     <string name="battery_alert_title">Alerta de bateria baixa</string>
     <string name="battery_alert_switch">Alertar bateria baixa da caixinha</string>
     <string name="battery_alert_note">Avisa quando uma leitura nova mostrar a caixinha no limite escolhido ou abaixo dele.</string>

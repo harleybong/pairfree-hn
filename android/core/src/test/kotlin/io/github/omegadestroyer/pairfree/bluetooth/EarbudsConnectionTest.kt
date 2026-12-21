@@ -64,7 +64,7 @@ class EarbudsConnectionTest {
         }
         override fun appleChannel(address: String, log: (String) -> Unit): ControlLink = throw IOException("no")
         override suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget? = null
-        override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int): QcyFound? {
+        override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int, includeRemembered: Boolean): QcyFound? {
             finds++
             return gate?.await() ?: found
         }

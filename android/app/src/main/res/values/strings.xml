@@ -254,6 +254,16 @@
     <string name="battery_forecast_minutes">%1$d min</string>
     <string name="battery_forecast_hours">%1$d h</string>
     <string name="battery_forecast_hours_minutes">%1$d h %2$d min</string>
+    <string name="battery_forecast_learning">Learning your pace</string>
+    <string name="battery_forecast_empty_short">About %1$s left</string>
+    <string name="battery_forecast_full_short">About %1$s to full</string>
+    <string name="battery_monthly_title">Monthly wear check</string>
+    <string name="battery_monthly_drain">%1$s drains about %2$s%% per hour this month</string>
+    <string name="battery_monthly_charge">%1$s charges about %2$s%% per hour this month</string>
+    <string name="battery_monthly_trend_faster">Drain is %1$d%% faster than last month</string>
+    <string name="battery_monthly_trend_slower">Drain is %1$d%% slower than last month</string>
+    <string name="battery_monthly_trend_same">Drain pace is about the same as last month</string>
+    <string name="battery_monthly_learning">Still learning: the monthly comparison appears after enough observed use this month and last month. The short history stays for the forecast.</string>
     <string name="battery_alert_title">Low battery alert</string>
     <string name="battery_alert_switch">Alert on low case battery</string>
     <string name="battery_alert_note">Warns when a new reading shows the case at or below the chosen limit.</string>

@@ -77,6 +77,60 @@ data class BatteryEstimate(val chargesRemaining: Double? = null, val daysToEmpty
 data class BatteryForecast(val minutesToEmpty: Int? = null, val minutesToFull: Int? = null)
 
 /**
+ * Persistent monthly pace for one part. The seven day samples stay the short history;
+ * this summary survives their pruning so wear can be checked month by month. Points are
+ * observed percentage points and seconds are only the observed intervals between kept
+ * readings, never time the app did not see.
+ */
+data class BatteryMonthlySummary(
+    val month: Int,
+    val part: BatteryPart,
+    val drainPoints: Int = 0,
+    val drainSeconds: Long = 0,
+    val chargePoints: Int = 0,
+    val chargeSeconds: Long = 0,
+) {
+    val drainPerHour: Double? get() = pace(drainPoints, drainSeconds)
+    val chargePerHour: Double? get() = pace(chargePoints, chargeSeconds)
+
+    private fun pace(points: Int, seconds: Long): Double? =
+        if (points >= 5 && seconds >= 30L * 60) points / (seconds / 3600.0) else null
+}
+
+/** Current month against the month before it, only where both paces were really observed. */
+data class BatteryMonthlyTrend(
+    val current: BatteryMonthlySummary?,
+    val previous: BatteryMonthlySummary?,
+    val drainChangePercent: Int? = null,
+    val chargeChangePercent: Int? = null,
+)
+
+/** Month keys as year times twelve plus month minus one, so December and January compare cleanly. */
+object BatteryMonths {
+    fun key(year: Int, month: Int): Int = year * 12 + (month - 1)
+
+    /** The UTC month of [epochSeconds], only as a fallback where local time is not available. */
+    fun utcKey(epochSeconds: Long): Int {
+        val days = floorDiv(epochSeconds, 86_400L)
+        val z = days + 719_468L
+        val era = floorDiv(z, 146_097L)
+        val doe = z - era * 146_097L
+        val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+        val year = yoe + era * 400
+        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        val mp = (5 * doy + 2) / 153
+        val month = if (mp < 10) mp + 3 else mp - 9
+        val adjustedYear = if (month <= 2) year + 1 else year
+        return key(adjustedYear.toInt(), month.toInt())
+    }
+
+    private fun floorDiv(value: Long, divisor: Long): Long {
+        val quotient = value / divisor
+        return if (value % divisor != 0L && (value < 0) != (divisor < 0)) quotient - 1 else quotient
+    }
+}
+
+/**
  * Battery history for one device in the app's own settings text. Android and desktop
  * each keep the readings they received; nothing is merged or sent anywhere. Samples are
  * kept for seven days, at most one a minute unless a value changes, and a steady reading
@@ -113,7 +167,7 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
      * Records [state] at [nowSeconds] when it carries a battery reading worth keeping.
      * Returns the case percent to announce when the low alert fires, else null.
      */
-    fun record(state: EarbudState, nowSeconds: Long): Int? {
+    fun record(state: EarbudState, nowSeconds: Long, month: Int? = null): Int? {
         val sample = BatterySample(
             epochSeconds = nowSeconds,
             left = state.batteryLeft,
@@ -130,11 +184,91 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
         val due = last == null || nowSeconds - last.epochSeconds >= REPEAT_SECONDS
         val tooSoon = last != null && nowSeconds - last.epochSeconds < MIN_SECONDS
         if ((changed && !tooSoon) || due) {
-            if (last != null && nowSeconds <= last.epochSeconds) kept.removeAt(kept.lastIndex)
+            val replacing = last != null && nowSeconds <= last.epochSeconds
+            if (replacing) kept.removeAt(kept.lastIndex)
             kept += sample
             store.put(historyKey, encode(kept.takeLast(MAX_SAMPLES)))
+            if (!replacing && last != null) {
+                recordMonthly(last, sample, month ?: BatteryMonths.utcKey(nowSeconds), kept)
+            } else {
+                ensureMonthlyBackfill(kept)
+            }
         }
         return alertFor(sample.case)
+    }
+
+    /** Every persistent monthly summary kept for this device, oldest first. */
+    fun monthlySummaries(): List<BatteryMonthlySummary> = decodeMonthly(store.get(monthlyKey))
+
+    fun monthlySummary(part: BatteryPart, month: Int): BatteryMonthlySummary? =
+        monthlySummaries().firstOrNull { it.part == part && it.month == month }
+
+    /** This month against last month for [part]; change is null until both paces are observed enough. */
+    fun monthlyTrend(part: BatteryPart, currentMonth: Int): BatteryMonthlyTrend {
+        val current = monthlySummary(part, currentMonth)
+        val previous = monthlySummary(part, currentMonth - 1)
+        fun change(now: Double?, before: Double?): Int? =
+            if (now != null && before != null && before > 0) ((now / before - 1.0) * 100).roundToInt() else null
+        return BatteryMonthlyTrend(
+            current = current,
+            previous = previous,
+            drainChangePercent = change(current?.drainPerHour, previous?.drainPerHour),
+            chargeChangePercent = change(current?.chargePerHour, previous?.chargePerHour),
+        )
+    }
+
+    private fun recordMonthly(before: BatterySample, after: BatterySample, month: Int, kept: List<BatterySample>) {
+        ensureMonthlyBackfill(kept.dropLast(1))
+        val summaries = monthlySummaries().toMutableList()
+        addMonthlyInterval(summaries, before, after, month)
+        saveMonthly(summaries)
+    }
+
+    /**
+     * First use after this feature arrives: seed the monthly summary from the seven day
+     * history already on the device, so the current month does not start from zero.
+     * The short history itself is left untouched.
+     */
+    private fun ensureMonthlyBackfill(samples: List<BatterySample>) {
+        if (store.get(monthlyKey) != null) return
+        val summaries = mutableListOf<BatteryMonthlySummary>()
+        for ((a, b) in samples.zipWithNext()) {
+            addMonthlyInterval(summaries, a, b, BatteryMonths.utcKey(b.epochSeconds))
+        }
+        saveMonthly(summaries)
+    }
+
+    private fun addMonthlyInterval(
+        summaries: MutableList<BatteryMonthlySummary>,
+        before: BatterySample,
+        after: BatterySample,
+        month: Int,
+    ) {
+        val gap = after.epochSeconds - before.epochSeconds
+        if (gap <= 0 || gap > 2L * 60 * 60) return
+        for (part in BatteryPart.entries) {
+            val from = before.percent(part) ?: continue
+            val to = after.percent(part) ?: continue
+            val index = summaries.indexOfFirst { it.month == month && it.part == part }
+            val old = if (index >= 0) summaries[index] else BatteryMonthlySummary(month, part)
+            val next = when {
+                after.charging(part) == true && to > from ->
+                    old.copy(chargePoints = old.chargePoints + (to - from), chargeSeconds = old.chargeSeconds + gap)
+                after.charging(part) != true && to < from ->
+                    old.copy(drainPoints = old.drainPoints + (from - to), drainSeconds = old.drainSeconds + gap)
+                else -> old
+            }
+            if (next == old && index < 0) continue
+            if (index >= 0) summaries[index] = next else summaries += next
+        }
+    }
+
+    private fun saveMonthly(summaries: List<BatteryMonthlySummary>) {
+        val newest = summaries.maxOfOrNull { it.month }
+        val kept = summaries
+            .filter { newest == null || it.month >= newest - 12 }
+            .sortedWith(compareBy({ it.month }, { it.part.ordinal }))
+        store.put(monthlyKey, encodeMonthly(kept))
     }
 
     private fun alertFor(case: Int?): Int? {
@@ -169,6 +303,7 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
 
     private val historyKey: String get() = "battery_history_$address"
     private val settingsKey: String get() = "battery_alert_$address"
+    private val monthlyKey: String get() = "battery_monthly_$address"
 
     companion object {
         val THRESHOLDS: List<Int> = listOf(10, 15, 20, 25, 30)
@@ -201,6 +336,26 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
                 leftCharging = flag(f[4]), rightCharging = flag(f[5]), caseCharging = flag(f[6]),
             )
         }.sortedBy { it.epochSeconds }
+
+        private fun encodeMonthly(summaries: List<BatteryMonthlySummary>): String =
+            summaries.joinToString(";") {
+                "${it.month},${it.part.ordinal},${it.drainPoints},${it.drainSeconds},${it.chargePoints},${it.chargeSeconds}"
+            }
+
+        private fun decodeMonthly(text: String?): List<BatteryMonthlySummary> = text.orEmpty().split(';').mapNotNull { row ->
+            val f = row.split(',')
+            if (f.size != 6) return@mapNotNull null
+            val part = BatteryPart.entries.getOrNull(f[1].toIntOrNull() ?: return@mapNotNull null)
+                ?: return@mapNotNull null
+            BatteryMonthlySummary(
+                month = f[0].toIntOrNull() ?: return@mapNotNull null,
+                part = part,
+                drainPoints = f[2].toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null,
+                drainSeconds = f[3].toLongOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null,
+                chargePoints = f[4].toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null,
+                chargeSeconds = f[5].toLongOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null,
+            )
+        }.sortedWith(compareBy({ it.month }, { it.part.ordinal }))
     }
 }
 
@@ -267,6 +422,37 @@ object BatteryEstimates {
         return BatteryForecast(
             minutesToEmpty = minutes(drainPoints, drainSeconds, level),
             minutesToFull = minutes(chargePoints, chargeSeconds, 100 - level),
+        )
+    }
+
+    /**
+     * The seven day forecast, recalibrated by the persistent monthly pace where the
+     * short history is still thin: this month first, then last month, so a new month
+     * does not blank the forecast while it learns again. The short history is not erased.
+     */
+    fun forecast(
+        samples: List<BatterySample>,
+        part: BatteryPart,
+        nowSeconds: Long,
+        monthly: List<BatteryMonthlySummary>,
+        currentMonth: Int,
+    ): BatteryForecast {
+        val short = forecast(samples, part, nowSeconds)
+        val level = samples.filter { it.percent(part) != null }.maxByOrNull { it.epochSeconds }?.percent(part)
+            ?: return short
+        fun monthlyPace(charge: Boolean): Double? {
+            for (month in listOf(currentMonth, currentMonth - 1)) {
+                val summary = monthly.firstOrNull { it.part == part && it.month == month } ?: continue
+                val pace = if (charge) summary.chargePerHour else summary.drainPerHour
+                if (pace != null && pace > 0) return pace
+            }
+            return null
+        }
+        fun minutes(pace: Double?, remaining: Int): Int? =
+            if (pace != null && pace > 0 && remaining > 0) (remaining / pace * 60).roundToInt().coerceAtLeast(1) else null
+        return BatteryForecast(
+            minutesToEmpty = short.minutesToEmpty ?: minutes(monthlyPace(false), level),
+            minutesToFull = short.minutesToFull ?: minutes(monthlyPace(true), 100 - level),
         )
     }
 

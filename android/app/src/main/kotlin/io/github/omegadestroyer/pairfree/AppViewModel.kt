@@ -251,8 +251,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
     /**
      * Known QCY earbuds connected to this phone for sound with their control channel
      * free or with the other device, by address, with the last battery reading this
-     * phone received. Shown in the list instead of a plain row; tapping resume takes
-     * control back. Nothing here opens or holds the channel to learn it.
+     * phone received. Shown in the list instead of a plain row while control is
+     * elsewhere; opening the app resumes it automatically. Nothing here opens or
+     * holds the channel in the background to learn it.
      */
     val soundOnly: StateFlow<Map<String, SoundOnly>> = _soundOnly.asStateFlow()
 
@@ -303,11 +304,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         val last = prefs.getString(KEY_LAST, null) ?: return
         if (connection.status.value is LinkStatus.Idle) {
             val device = _paired.value.firstOrNull { it.address == last } ?: return
-            // QCY control PairFree let go may be with the other device now: opening
-            // the screens shows the connected for sound state and leaves taking it
-            // back to a tap on resume (SoundOnlyPolicy.autoConnect).
+            // Foreground opening resumes control automatically, including QCY
+            // released in the background. Manual disconnect removes KEY_LAST above,
+            // so it is respected; background work never reaches this path.
             val released = hub.qcyControlReleased(device.address)
-            if (SoundOnlyPolicy.autoConnect(device.brand, released, hub.audio.connected(device.address))) {
+            if (SoundOnlyPolicy.autoConnect(device.brand, released, hub.audio.connected(device.address), foreground = true)) {
                 connect(device)
             } else {
                 refreshSoundOnly()

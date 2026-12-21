@@ -111,6 +111,35 @@ class BatteryHistoryTest {
         assertTrue((estimate.daysToEmpty ?: 0.0) > 0.0)
     }
 
+    @Test fun monthlySummaryPersistsTrendAndRecalibratesForecast() {
+        val backing = MapStore()
+        val store = BatteryHistoryStore(backing, "AA")
+        val january = BatteryMonths.key(2026, 1)
+        val february = BatteryMonths.key(2026, 2)
+        val hour = 3600L
+        // January: left drains 10 points in one hour. February: 20 points in one hour.
+        store.record(state(90, 90, 90), 0, january)
+        store.record(state(80, 90, 90), hour, january)
+        store.record(state(90, 90, 90), 2 * hour, february)
+        store.record(state(70, 90, 90), 3 * hour, february)
+        val trend = store.monthlyTrend(BatteryPart.LEFT, february)
+        assertEquals(10.0, trend.previous?.drainPerHour)
+        assertEquals(20.0, trend.current?.drainPerHour)
+        assertEquals(100, trend.drainChangePercent)
+        // The short history can be pruned without losing the monthly summary.
+        assertTrue(store.samples(30L * 24 * 3600).isEmpty())
+        assertEquals(20.0, store.monthlySummary(BatteryPart.LEFT, february)?.drainPerHour)
+        // Thin short history falls back to the monthly pace: 70 percent at 20 per hour.
+        val thin = listOf(BatterySample(3 * hour, left = 70, leftCharging = false))
+        val forecast = BatteryEstimates.forecast(thin, BatteryPart.LEFT, 3 * hour, store.monthlySummaries(), february)
+        assertEquals(210, forecast.minutesToEmpty)
+        // A new month with no summary yet recalibrates from last month instead of blanking.
+        val march = BatteryMonths.key(2026, 3)
+        val recalibrated = BatteryEstimates.forecast(thin, BatteryPart.LEFT, 3 * hour, store.monthlySummaries(), march)
+        assertEquals(210, recalibrated.minutesToEmpty)
+        assertEquals(january, BatteryMonths.utcKey(1_767_225_600L)) // 2026-01-01 UTC
+    }
+
     @Test fun forecastLearnsDrainAndChargePacePerPart() {
         val hour = 3600L
         // Left drains 20 points in 2 hours, then charges 40 points in 1 hour to 80.

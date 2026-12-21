@@ -87,7 +87,6 @@ internal fun SoundScreen(
 ) {
     if (eq == null) {
         TabContent {
-            Text(stringResource(R.string.tab_sound), style = Look.type.title)
             Text(stringResource(unavailableNote), color = Look.colors.secondaryText)
             if (onRecord != null) AppButton(stringResource(R.string.capture_open), onRecord, Modifier.fillMaxWidth(), primary = true)
             SettingGroups(settings, SettingTab.SOUND, onSetting)
@@ -124,7 +123,6 @@ internal fun SoundScreen(
     val selected = band.coerceIn(gains.indices)
 
     TabContent {
-        Text(stringResource(R.string.tab_sound), style = Look.type.title)
 
         // Profiles: Stock, presets, saved, and New. The row opens at the one on the earbuds.
         val chips = rememberLazyListState()

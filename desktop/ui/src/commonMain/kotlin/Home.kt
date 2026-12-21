@@ -1,5 +1,9 @@
 package io.github.omegadestroyer.pairfree.ui
 
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryHistoryStore
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.brands.modelOf
@@ -21,6 +25,9 @@ internal class HomeScreen(
     private val theme: Theme,
     private val lastReading: String? = null,
     private val onBattery: () -> Unit = {},
+    private val batteryHistory: BatteryHistoryStore? = null,
+    private val nowSeconds: Long = 0,
+    private val currentMonth: Int = 0,
 ) {
     private val model = modelOf(device, state)
     private val form = model?.form ?: Form.EARBUDS
@@ -58,18 +65,18 @@ internal class HomeScreen(
         )
     }
 
-    private class Battery(val label: String, val reading: BatteryLevel?, val drawing: String?, val mirrored: Boolean)
+    private class Battery(val label: String, val reading: BatteryLevel?, val drawing: String?, val mirrored: Boolean, val part: BatteryPart)
 
     private fun battery(): Widget? {
         val items = when (form) {
             Form.EARBUDS -> listOfNotNull(
-                Battery(s.text("left"), state.battery(Command.BATTERY_LEFT), art.bud, false).takeIf { state.supports(Command.BATTERY_LEFT) },
-                Battery(s.text("case_label"), state.battery(Command.BATTERY_CASE), art.case, false).takeIf { state.supports(Command.BATTERY_CASE) },
-                Battery(s.text("right"), state.battery(Command.BATTERY_RIGHT), art.bud, true).takeIf { state.supports(Command.BATTERY_RIGHT) },
+                Battery(s.text("left"), state.battery(Command.BATTERY_LEFT), art.bud, false, BatteryPart.LEFT).takeIf { state.supports(Command.BATTERY_LEFT) },
+                Battery(s.text("case_label"), state.battery(Command.BATTERY_CASE), art.case, false, BatteryPart.CASE).takeIf { state.supports(Command.BATTERY_CASE) },
+                Battery(s.text("right"), state.battery(Command.BATTERY_RIGHT), art.bud, true, BatteryPart.RIGHT).takeIf { state.supports(Command.BATTERY_RIGHT) },
             )
             // Headphones and a speaker have one battery and no case, whatever a stray reading says.
             Form.HEADPHONES, Form.SPEAKER -> listOfNotNull(
-                Battery(s.text(if (form == Form.SPEAKER) "speaker" else "headphones"), state.battery(Command.BATTERY_LEFT), art.bud, false).takeIf { state.supports(Command.BATTERY_LEFT) },
+                Battery(s.text(if (form == Form.SPEAKER) "speaker" else "headphones"), state.battery(Command.BATTERY_LEFT), art.bud, false, BatteryPart.LEFT).takeIf { state.supports(Command.BATTERY_LEFT) },
             )
         }
         if (items.isEmpty()) return null
@@ -101,6 +108,24 @@ internal class HomeScreen(
         }
         rows += number
         rows += bar
+        if (reading == null || level == null || reading.isPercent) {
+            val month = if (currentMonth != 0) currentMonth else BatteryMonths.utcKey(nowSeconds)
+            val forecast = batteryHistory?.let {
+                BatteryEstimates.forecast(it.samples(nowSeconds), b.part, nowSeconds, it.monthlySummaries(), month)
+            }
+            val minutes = if (reading?.charging == true) forecast?.minutesToFull else forecast?.minutesToEmpty
+            val text = if (minutes != null) {
+                val duration = when {
+                    minutes < 60 -> s.text("battery_forecast_minutes", minutes)
+                    minutes % 60 == 0 -> s.text("battery_forecast_hours", minutes / 60)
+                    else -> s.text("battery_forecast_hours_minutes", minutes / 60, minutes % 60)
+                }
+                s.text(if (reading?.charging == true) "battery_forecast_full_short" else "battery_forecast_empty_short", duration)
+            } else {
+                s.text("battery_forecast_learning")
+            }
+            rows += Label(text, theme.small, theme.secondaryText, Align.CENTER)
+        }
         return Column(rows, 6f)
     }
 

@@ -253,6 +253,16 @@
     <string name="battery_forecast_minutes">%1$d min</string>
     <string name="battery_forecast_hours">%1$d h</string>
     <string name="battery_forecast_hours_minutes">%1$d h %2$d min</string>
+    <string name="battery_forecast_learning">Aprendiendo tu ritmo</string>
+    <string name="battery_forecast_empty_short">Quedan unas %1$s</string>
+    <string name="battery_forecast_full_short">Unas %1$s para llenarse</string>
+    <string name="battery_monthly_title">Revisión mensual del desgaste</string>
+    <string name="battery_monthly_drain">%1$s se descarga unas %2$s%% por hora este mes</string>
+    <string name="battery_monthly_charge">%1$s se carga unas %2$s%% por hora este mes</string>
+    <string name="battery_monthly_trend_faster">La descarga es %1$d%% más rápida que el mes pasado</string>
+    <string name="battery_monthly_trend_slower">La descarga es %1$d%% más lenta que el mes pasado</string>
+    <string name="battery_monthly_trend_same">El ritmo de descarga es parecido al del mes pasado</string>
+    <string name="battery_monthly_learning">Todavía aprendiendo: la comparación mensual aparece tras suficiente uso observado este mes y el anterior. El historial corto sigue valiendo para la previsión.</string>
     <string name="battery_alert_title">Alerta de batería baja</string>
     <string name="battery_alert_switch">Alertar con la batería baja del estuche</string>
     <string name="battery_alert_note">Avisa cuando una nueva lectura muestra el estuche en el límite elegido o por debajo.</string>

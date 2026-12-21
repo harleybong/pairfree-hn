@@ -68,6 +68,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.bluetooth.SoundOnly
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
@@ -102,7 +103,7 @@ internal enum class Tab(@StringRes val title: Int) {
 }
 
 /** A screen inside the Earbuds tab, reached from its action tiles; back returns to the tab first. */
-internal enum class EarbudsSub { SOUND, CONTROLS }
+internal enum class EarbudsSub { SOUND, CONTROLS, ANC }
 
 /** The tabs for connected earbuds. [live] is false while the channel is being reopened; the last state stays. */
 @Composable
@@ -390,6 +391,12 @@ internal fun ConnectedScreen(
                     sub == EarbudsSub.CONTROLS -> SubScreen(stringResource(R.string.tab_controls), { sub = null }) {
                         ControlsScreen(device, state, actions, touch, settings)
                     }
+                    sub == EarbudsSub.ANC -> SubScreen(stringResource(R.string.noise_control), { sub = null }) {
+                        TabContent {
+                            if (state.supports(Command.ANC_MODE) && model?.code != "A3954") NoiseControl(state, actions)
+                            SettingGroups(settings.filter { group -> group.settings.any { it.key.contains("anc") || it.key.contains("qcy_ai") } }, SettingTab.HOME, actions::changeSetting)
+                        }
+                    }
                     tab == Tab.EARBUDS -> HomeScreen(
                         device, state, model, actions, live, eq, settings,
                         connection = connection, profileGroups = profileGroups,
@@ -398,6 +405,7 @@ internal fun ConnectedScreen(
                         onOpenBattery = { batteryScreen = true }, onAutomation = { tab = Tab.AUTOMATION },
                         pairedDevices = pairedDevices, soundOnly = soundOnly, onConnectDevice = onConnectDevice,
                         onOpenControls = { sub = EarbudsSub.CONTROLS },
+                        onOpenAnc = { sub = EarbudsSub.ANC },
                     ) { sub = EarbudsSub.SOUND }
                     tab == Tab.PROFILES -> ProfilesTab(
                         device, state, profileGroups, connection, live, applyingProfile,
@@ -569,6 +577,7 @@ private fun HomeScreen(
     onOpenBattery: () -> Unit = {},
     onAutomation: () -> Unit = {},
     onOpenControls: () -> Unit = {},
+    onOpenAnc: () -> Unit = {},
     pairedDevices: List<Paired> = emptyList(),
     soundOnly: Map<String, SoundOnly> = emptyMap(),
     onConnectDevice: (Paired) -> Unit = {},
@@ -669,7 +678,8 @@ private fun HomeScreen(
                             Text(stringResource(R.string.report_only_note), style = Look.type.small, color = Look.colors.secondaryText)
                         }
                     }
-                    ActionTiles(state, model, actions, eq, onOpenSound, onOpenControls)
+                    ActionTiles(state, model, actions, eq, onOpenSound, onOpenAnc)
+                    AppButton(stringResource(R.string.tab_controls), onOpenControls, Modifier.fillMaxWidth())
                 }
             },
             {
@@ -704,7 +714,7 @@ private fun ActionTiles(
     actions: EarbudsActions,
     eq: EqState? = null,
     onOpenSound: () -> Unit,
-    onOpenControls: () -> Unit,
+    onOpenAnc: () -> Unit,
 ) {
     val tiles = buildList<@Composable (Modifier) -> Unit> {
         if (state.supports(Command.GAME_MODE)) add { m ->
@@ -714,7 +724,7 @@ private fun ActionTiles(
             SwitchTile(Command.MULTIPOINT, stringResource(R.string.profile_multipoint), state, model, actions, m)
         }
         if (state.supports(Command.ANC_MODE)) add { m ->
-            ActionTile(stringResource(R.string.profile_anc), ancModeName(state), m, onOpenControls)
+            ActionTile(stringResource(R.string.profile_anc), ancModeName(state), m, onOpenAnc)
         }
         add { m -> ActionTile(stringResource(R.string.profile_eq), eq?.let { currentProfileName(it) } ?: stringResource(R.string.tab_sound), m, onOpenSound) }
     }
@@ -792,20 +802,28 @@ private fun BatteryItem(battery: Battery, modifier: Modifier = Modifier, history
             )
             LevelBar(percent)
             val forecast = remember(history, battery.part, now, percent, reading?.charging) {
-                history?.let { BatteryEstimates.forecast(it.samples(now), battery.part, now) }
+                history?.let {
+                    val today = java.time.LocalDate.now()
+                    BatteryEstimates.forecast(
+                        it.samples(now), battery.part, now, it.monthlySummaries(),
+                        BatteryMonths.key(today.year, today.monthValue),
+                    )
+                }
             }
             val minutes = if (reading?.charging == true) forecast?.minutesToFull else forecast?.minutesToEmpty
-            if (minutes != null) {
-                Text(
+            Text(
+                if (minutes != null) {
                     stringResource(
-                        if (reading?.charging == true) R.string.battery_forecast_full else R.string.battery_forecast_empty,
+                        if (reading?.charging == true) R.string.battery_forecast_full_short else R.string.battery_forecast_empty_short,
                         forecastDurationText(minutes),
-                    ),
-                    style = Look.type.small,
-                    color = Look.colors.secondaryText,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
+                    )
+                } else {
+                    stringResource(R.string.battery_forecast_learning)
+                },
+                style = Look.type.small,
+                color = Look.colors.secondaryText,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         } else {
             // The bars take the place of the number, as tall as it, so a row that mixes them lines up.
             val bars = pluralStringResource(R.plurals.battery_bars, reading.levels, level, reading.levels)

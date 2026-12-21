@@ -63,7 +63,6 @@ internal fun ControlsScreen(
     if (kind == Controls.ROWS) {
         // Every other brand's touch settings come as generic rows from its driver.
         TabContent {
-            Text(stringResource(R.string.tab_controls), style = Look.type.title)
             if (settings.none { it.tab == SettingTab.CONTROLS }) {
                 Text(stringResource(R.string.no_controls), color = Look.colors.secondaryText)
             }
@@ -81,7 +80,6 @@ internal fun ControlsScreen(
     val art = remember(state.firmware?.code, device.name) { deviceArt(state.firmware?.code, device.name) }
 
     TabContent {
-        Text(stringResource(R.string.tab_controls), style = Look.type.title)
         if (!hasKeys && !hasTouchSwitch) {
             Text(stringResource(R.string.no_controls), color = Look.colors.secondaryText)
         }
@@ -159,7 +157,6 @@ private fun SoundcoreControls(device: Paired, state: EarbudState, touch: Soundco
     val art = remember(state.firmware?.code, device.name) { deviceArt(state.firmware?.code, device.name) }
 
     TabContent {
-        Text(stringResource(R.string.tab_controls), style = Look.type.title)
         if (touch == null) {
             Label(stringResource(R.string.reading))
         } else if (touch.isEmpty) {

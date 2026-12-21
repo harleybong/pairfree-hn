@@ -38,6 +38,7 @@ import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryAlertSettings
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryHistoryStore
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
 import io.github.omegadestroyer.pairfree.bluetooth.BatterySample
@@ -237,6 +238,47 @@ internal fun BatteryScreen(
             }
         }
 
+        Panel {
+            Label(stringResource(R.string.battery_monthly_title))
+            val today = LocalDate.now()
+            val currentMonth = BatteryMonths.key(today.year, today.monthValue)
+            var anyTrend = false
+            for (part in parts) {
+                val trend = store?.monthlyTrend(part, currentMonth)
+                val partName = stringResource(when (part) {
+                    BatteryPart.LEFT -> when (form) {
+                        Form.HEADPHONES -> R.string.headphones
+                        Form.SPEAKER -> R.string.speaker
+                        else -> R.string.left
+                    }
+                    BatteryPart.RIGHT -> R.string.right
+                    BatteryPart.CASE -> R.string.case_label
+                })
+                trend?.current?.drainPerHour?.let {
+                    Text(stringResource(R.string.battery_monthly_drain, partName, BatteryEstimates.rounded(it)), style = Look.type.small, color = Look.colors.secondaryText)
+                }
+                trend?.current?.chargePerHour?.let {
+                    Text(stringResource(R.string.battery_monthly_charge, partName, BatteryEstimates.rounded(it)), style = Look.type.small, color = Look.colors.secondaryText)
+                }
+                val change = trend?.drainChangePercent
+                if (change != null) {
+                    anyTrend = true
+                    Text(
+                        when {
+                            change > 2 -> stringResource(R.string.battery_monthly_trend_faster, change)
+                            change < -2 -> stringResource(R.string.battery_monthly_trend_slower, -change)
+                            else -> stringResource(R.string.battery_monthly_trend_same)
+                        },
+                        style = Look.type.small,
+                        color = Look.colors.secondaryText,
+                    )
+                }
+            }
+            if (!anyTrend) {
+                Text(stringResource(R.string.battery_monthly_learning), style = Look.type.small, color = Look.colors.secondaryText)
+            }
+        }
+
         // The estimate and the low alert are about the case: only earbuds have one.
         if (BatteryPart.CASE in parts) {
             Panel {
@@ -316,19 +358,27 @@ private fun BatteryPartRow(part: BatteryPart, state: EarbudState, store: Battery
         }
         LevelBar(shownPercent)
         val forecast = remember(store, part, now, shownPercent, charging) {
-            store?.let { BatteryEstimates.forecast(it.samples(now), part, now) }
+            store?.let {
+                val today = LocalDate.now()
+                BatteryEstimates.forecast(
+                    it.samples(now), part, now, it.monthlySummaries(),
+                    BatteryMonths.key(today.year, today.monthValue),
+                )
+            }
         }
         val forecastMinutes = if (charging == true) forecast?.minutesToFull else forecast?.minutesToEmpty
-        if (forecastMinutes != null) {
-            Text(
+        Text(
+            if (forecastMinutes != null) {
                 stringResource(
                     if (charging == true) R.string.battery_forecast_full else R.string.battery_forecast_empty,
                     forecastDuration(forecastMinutes),
-                ),
-                style = Look.type.small,
-                color = Look.colors.secondaryText,
-            )
-        }
+                )
+            } else {
+                stringResource(R.string.battery_forecast_learning)
+            },
+            style = Look.type.small,
+            color = Look.colors.secondaryText,
+        )
         Text(lastReadingText(last?.epochSeconds, now), style = Look.type.small, color = Look.colors.secondaryText)
     }
 }
