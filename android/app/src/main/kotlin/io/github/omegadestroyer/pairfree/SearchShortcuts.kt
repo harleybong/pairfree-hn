@@ -1,5 +1,6 @@
 package io.github.omegadestroyer.pairfree
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -16,14 +17,18 @@ import android.graphics.drawable.Icon
  * four static tabs plus four dynamic names never landed. The earbuds tab therefore lives
  * here as the first dynamic shortcut, three static tabs remain, and only as many names as
  * the device's cap leaves room for are published, function name first, PairFree second.
- * Whether Samsung Finder indexes a given label is Samsung's choice; this only makes sure
- * the names are actually published for it to index.
+ * Samsung Finder did not index these labels on the owner's Galaxy, so the searchable
+ * names also live as launcher activity-alias labels in the manifest. These shortcuts
+ * remain for launchers that do surface shortcut labels. Publishing happens only from
+ * the foreground activity: background publishes burn the ShortcutManager rate limit
+ * and setDynamicShortcuts then returns false, silently losing the names.
  */
 object SearchShortcuts {
     fun publish(context: Context) {
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return
         fun shortcut(id: String, short: String, long: String, tab: String, icon: Int, rank: Int): ShortcutInfo =
             ShortcutInfo.Builder(context, id)
+                .setActivity(ComponentName(context, MainActivity::class.java))
                 .setShortLabel(short)
                 .setLongLabel(long)
                 .setIcon(Icon.createWithResource(context, icon))
@@ -46,8 +51,15 @@ object SearchShortcuts {
             shortcut("search_auriculares", "Auriculares", "Auriculares y Bluetooth en Sonin (PairFree), Fones Bluetooth, Earbuds", "earbuds", R.drawable.ic_shortcut_earbuds, 3),
         )
         runCatching {
+            if (manager.isRateLimitingActive) return
             val room = (manager.maxShortcutCountPerActivity - manager.manifestShortcuts.size).coerceIn(0, names.size)
-            manager.dynamicShortcuts = names.take(room)
+            val wanted = names.take(room)
+            val current = manager.dynamicShortcuts
+            val already = current.size == wanted.size && current.zip(wanted).all { (a, b) ->
+                a.id == b.id && a.shortLabel?.toString() == b.shortLabel?.toString() &&
+                    a.longLabel?.toString() == b.longLabel?.toString()
+            }
+            if (!already) manager.dynamicShortcuts = wanted
         }
     }
 }

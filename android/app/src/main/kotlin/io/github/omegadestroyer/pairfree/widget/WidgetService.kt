@@ -27,7 +27,10 @@ import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.protocol.widget.WidgetCycle
 import io.github.omegadestroyer.pairfree.protocol.widget.WidgetSlot
 import io.github.omegadestroyer.pairfree.brands.modelOf
+import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -46,7 +49,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 class WidgetService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val taps = Channel<Tap>(Channel.UNLIMITED)
-    private var worker = false
+    private var worker: Job? = null
+    private val queuedSyncs = mutableSetOf<String>()
 
     private data class Tap(val widgetId: Int, val slot: Int, val address: String, val key: String? = null)
 
@@ -59,34 +63,55 @@ class WidgetService : Service() {
         createChannel(this)
         val syncing = intent?.action == ACTION_SYNC
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this, syncing), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        when (intent?.action) {
-            ACTION_TAP -> taps.trySend(Tap(intent.getIntExtra(EXTRA_WIDGET, -1), intent.getIntExtra(EXTRA_SLOT, -1), intent.getStringExtra(EXTRA_ADDRESS).orEmpty()))
-            ACTION_SYNC -> taps.trySend(Tap(-1, SYNC, intent.getStringExtra(EXTRA_ADDRESS).orEmpty()))
-            ACTION_CYCLE_NOISE -> taps.trySend(Tap(-1, CYCLE_NOISE, intent.getStringExtra(EXTRA_ADDRESS).orEmpty()))
-            ACTION_FLIP -> taps.trySend(Tap(-1, FLIP, intent.getStringExtra(EXTRA_ADDRESS).orEmpty(), intent.getStringExtra(EXTRA_KEY)))
+        val tap = when (intent?.action) {
+            ACTION_TAP -> Tap(intent.getIntExtra(EXTRA_WIDGET, -1), intent.getIntExtra(EXTRA_SLOT, -1), intent.getStringExtra(EXTRA_ADDRESS).orEmpty())
+            ACTION_SYNC -> Tap(-1, SYNC, intent.getStringExtra(EXTRA_ADDRESS).orEmpty())
+            ACTION_CYCLE_NOISE -> Tap(-1, CYCLE_NOISE, intent.getStringExtra(EXTRA_ADDRESS).orEmpty())
+            ACTION_FLIP -> Tap(-1, FLIP, intent.getStringExtra(EXTRA_ADDRESS).orEmpty(), intent.getStringExtra(EXTRA_KEY))
+            else -> null
         }
-        if (!worker) {
-            worker = true
-            scope.launch { work() }
+        if (tap == null) {
+            // A start with nothing to do must not leave the foreground
+            // notification behind when no work is running.
+            if (worker?.isActive != true) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
         }
+        // ACL_CONNECTED can repeat while earbuds settle or reconnect. One queued
+        // or running sync per earbuds is enough; repeats used to queue behind
+        // each other and keep the reading notification up.
+        if (tap.slot == SYNC && !queuedSyncs.add(tap.address)) return START_NOT_STICKY
+        taps.trySend(tap)
+        if (worker?.isActive != true) worker = scope.launch { work() }
         return START_NOT_STICKY
     }
 
     private suspend fun work() {
-        while (true) {
-            // A tap arriving during the idle wait is handled at once, not after it:
-            // the wait only holds the channel open for the read-back.
-            val tap = taps.tryReceive().getOrNull() ?: withTimeoutOrNull(LET_GO_MS) { taps.receive() } ?: break
-            try {
-                apply(tap)
-            } catch (_: RuntimeException) {
-                // A tap that failed leaves the earbuds as they were.
+        try {
+            while (true) {
+                // A tap arriving during the idle wait is handled at once, not after it:
+                // the wait only holds the channel open for the read-back.
+                val tap = taps.tryReceive().getOrNull() ?: withTimeoutOrNull(LET_GO_MS) { taps.receive() } ?: break
+                try {
+                    // Hard ceiling: no single read or tap may keep the foreground
+                    // notification up indefinitely, whatever the channel does.
+                    withTimeoutOrNull(APPLY_MS) { apply(tap) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A tap that failed leaves the earbuds as they were.
+                } finally {
+                    if (tap.slot == SYNC) queuedSyncs.remove(tap.address)
+                }
             }
+        } finally {
+            hub.widget(holds = false)
+            worker = null
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
-        hub.widget(holds = false)
-        worker = false
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     @SuppressLint("MissingPermission") // checked first
@@ -335,6 +360,9 @@ class WidgetService : Service() {
          * it had guessed, or with a late answer to an older question.
          */
         private const val LET_GO_MS = 6_500L
+        private const val APPLY_MS = 45_000L
+        private const val SYNC_COOLDOWN_MS = 60_000L
+        private val lastSyncAt = mutableMapOf<String, Long>()
 
         /** The tap on button [slot] of widget [widgetId] for the earbuds at [address]. */
         fun tapIntent(context: Context, widgetId: Int, slot: Int, address: String): PendingIntent {
@@ -350,6 +378,11 @@ class WidgetService : Service() {
          */
         fun syncIfWanted(context: Context, address: String) {
             if (!PairFreeWidget.hasButtonsFor(context, address)) return
+            val now = SystemClock.elapsedRealtime()
+            synchronized(lastSyncAt) {
+                if (now - (lastSyncAt[address] ?: 0L) < SYNC_COOLDOWN_MS) return
+                lastSyncAt[address] = now
+            }
             val intent = Intent(context, WidgetService::class.java).setAction(ACTION_SYNC).putExtra(EXTRA_ADDRESS, address)
             try {
                 androidx.core.content.ContextCompat.startForegroundService(context, intent)

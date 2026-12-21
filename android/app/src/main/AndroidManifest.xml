@@ -78,6 +78,48 @@
             </intent-filter>
         </activity>
 
+        <!-- Search names for Samsung Finder and other launcher searches. Finder indexes
+             launcher component labels, not dynamic shortcut labels (Sonin 2.0.2 test on a
+             Galaxy: only Sonin appeared), so the function and legacy names are launcher
+             aliases for the same MainActivity, as other multi-name apps do. Each alias is
+             a launcher entry; some launchers may also show it in the drawer. -->
+        <activity-alias
+            android:name=".SearchFonesBluetooth"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/shortcut_earbuds_short"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".SearchPairFree"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/search_alias_pairfree"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".SearchEarbudsAuriculares"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/search_alias_earbuds_auriculares"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Shares only the downloaded update APK with Android's installer. -->
         <provider
             android:name="androidx.core.content.FileProvider"

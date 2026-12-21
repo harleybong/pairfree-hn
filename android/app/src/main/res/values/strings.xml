@@ -3692,6 +3692,8 @@
     <string name="kofi_open">Open Ko-fi</string>
     <string name="kofi_failed">Could not open Ko-fi on this device.</string>
     <string name="shortcut_earbuds_short">Bluetooth Earbuds</string>
+    <string name="search_alias_pairfree" translatable="false">PairFree</string>
+    <string name="search_alias_earbuds_auriculares" translatable="false">Earbuds Auriculares</string>
     <string name="shortcut_earbuds_long">Bluetooth Earbuds in Sonin (PairFree), Fones Bluetooth, Auriculares</string>
     <string name="shortcut_profiles_short">Profiles</string>
     <string name="shortcut_profiles_long">Bluetooth earbud profiles in Sonin</string>

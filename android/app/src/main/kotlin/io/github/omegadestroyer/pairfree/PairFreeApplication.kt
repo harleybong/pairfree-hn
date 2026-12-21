@@ -76,9 +76,8 @@ class PairFreeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Publish the search names as soon as any part of the app runs, not only
-        // when the screens open; MainActivity republishes in the app language.
-        SearchShortcuts.publish(this)
+        // Search shortcuts are published from MainActivity in the foreground only:
+        // background publishes burn the ShortcutManager rate limit.
     }
 
     val hub: Hub by lazy { Hub(this) }
