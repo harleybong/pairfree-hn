@@ -30,6 +30,10 @@ public class QcyJieliSession(
     private val customOnly: Boolean = model?.protocol == QcyProtocol.JIELI_CUSTOM,
 ) : QcyControl {
     private val inner = QcySession(model, advert, audioApp = model == null && customOnly)
+    // The MeloBuds A30 diagnostic (2.0.9): its panel lists no in-ear detection and attribute 8 went
+    // unanswered on the owner's earbuds, so also ask QCY's custom items 06 and 2C, read-only. The
+    // switch only shows on a 01 or 02 answer, and nothing is written until that answer is proven.
+    private val a30InEarProbe = customOnly && model?.vendorId in A30_VENDOR_IDS
     private val jieliNoise = model?.jieliNoise == true
     private var keyTable: Map<Int, Int> = emptyMap()   // the touch controls as last read or written, key to QCY's action number
     private var noiseMode: Int? = null                  // the mode byte of the last noise mode attribute
@@ -81,7 +85,7 @@ public class QcyJieliSession(
     private fun advGet(mask: Int): ByteArray = frame(JieliWire.ADV_GET, byteArrayOf((mask shr 24).toByte(), (mask shr 16).toByte(), (mask shr 8).toByte(), mask.toByte()))
 
     /** On opening: what QCY's session asks for, its reads of the attributes in one. */
-    override fun start(): List<ByteArray> = translate(inner.start(), opening = true)
+    override fun start(): List<ByteArray> = translate(inner.start(), opening = true) + inEarProbe()
 
     /**
      * The battery read, to send again now and then; on the older models, while no EQ has been reported, the EQ read goes with it: QCY's app reads it again when its EQ screen opens, and
@@ -94,7 +98,10 @@ public class QcyJieliSession(
         // (the MeloBuds A30): ask again on the open channel until the earbuds answer 01 or 02, so taking them out of
         // the case can reveal the switch without reconnecting. LDAC gets the same retry where the model declares it,
         // since its opening answer can be dropped while the earbuds are still in the case.
-        if (!state.supports(Command.IN_EAR_DETECTION)) add(advGet(bit(JieliWire.ADV_IN_EAR)))
+        if (!state.supports(Command.IN_EAR_DETECTION)) {
+            add(advGet(bit(JieliWire.ADV_IN_EAR)))
+            addAll(inEarProbe())
+        }
         if (model?.settings?.any { it.item == QcyItem.LDAC } == true && !state.supports(Command.LDAC)) add(request(QcyItem.LDAC))
     }
 
@@ -104,7 +111,15 @@ public class QcyJieliSession(
 
     override fun startFitTest(): List<ByteArray>? = inner.startFitTest()?.let(::translate)
 
-    override fun set(command: Command, value: Int): List<ByteArray>? = inner.set(command, value)?.let(::translate)
+    override fun set(command: Command, value: Int): List<ByteArray>? {
+        // Read-only while probing the A30: a discovered switch is proof of exposure, not yet a write path.
+        if (a30InEarProbe && command == Command.IN_EAR_DETECTION) return null
+        return inner.set(command, value)?.let(::translate)
+    }
+
+    /** The read-only A30 in-ear probe: QCY's custom items 06 and 2C, asked until one answers 01 or 02. */
+    private fun inEarProbe(): List<ByteArray> =
+        if (a30InEarProbe && !state.supports(Command.IN_EAR_DETECTION)) listOf(request(QcyItem.IN_EAR), request(QcyItem.WEARING)) else emptyList()
 
     override fun change(change: SettingChange): List<ByteArray>? {
         // The JieLi noise mode's own strength slider only on the models whose panel gives their mode one (`strength`); every other
@@ -344,6 +359,11 @@ public class QcyJieliSession(
                     keyTable = keyTable + (0 until e.value.size / 2).associate { e.u8(it * 2) to e.u8(it * 2 + 1) }
                     rest += e
                 }
+                QcyItem.IN_EAR, QcyItem.WEARING -> if (a30InEarProbe) {
+                    // Kept for the device report either way; only a 01 or 02 answer may show the switch.
+                    _replies["item ${e.item.toString(16)}"] = e.value.copyOf()
+                    if (e.value.firstOrNull()?.toInt() in 1..2) rest += e
+                } else rest += e
                 else -> rest += e
             }
         }
@@ -411,6 +431,7 @@ public class QcyJieliSession(
         const val PRESET_GAIN: Byte = 0x7F   // the gain QCY's app sends with a preset's type: the earbuds apply their own preset
         const val PRESET_BANDS = 10          // JieLi's EQ setting holds ten gains
         const val NOISE_GROUP = "noise"
+        val A30_VENDOR_IDS = setOf(0x8076, 0x807D)
         val STRENGTH_KEYS = setOf("anc_scene_level", "transparency_strength")
 
         /** The settings attributes PairFree writes. */

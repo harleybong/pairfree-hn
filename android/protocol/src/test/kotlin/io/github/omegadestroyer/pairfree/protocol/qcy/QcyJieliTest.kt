@@ -279,32 +279,45 @@ class QcyJieliTest {
 
     @Test
     fun theMeloBudsA30InEarDetectionIsAttribute8EvenUndeclared() {
-        // The A30 panel does not declare in-ear detection, so opening must still ask JieLi attribute 8;
-        // the switch shows only on a 01 or 02 answer, and turning it off writes attribute 8 with 02.
+        // The A30 panel does not declare in-ear detection and attribute 8 went unanswered on the
+        // owner's earbuds, so opening also asks QCY's custom items 06 and 2C, read-only. The switch
+        // shows only on a 01 or 02 answer, and turning it writes nothing while probing.
         for (vendorId in listOf(32886, 32893)) {
             val s = QcyJieliSession(QcyModels.of(vendorId))
-            val adv = s.start().map(::frame).single { it.opcode == JieliWire.ADV_GET }
+            val opening = s.start().map(::frame)
+            val adv = opening.single { it.opcode == JieliWire.ADV_GET }
             assertTrue(hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_IN_EAR) != 0, "opening asks attribute 8")
+            assertTrue(opening.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0106" }, "opening asks item 06")
+            assertTrue(opening.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe012c" }, "opening asks item 2C")
             assertFalse(s.state.supports(Command.IN_EAR_DETECTION))
-            // While unanswered, the open-channel poll retries in-ear detection and the declared LDAC.
+            // While unanswered, the open-channel poll retries every in-ear path and the declared LDAC.
             val poll = s.batteryRequests().map(::frame)
             assertTrue(poll.any { it.opcode == JieliWire.ADV_GET && hex(it.payload) == "00000100" })
+            assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0106" })
+            assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe012c" })
             assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0123" })
-            // An answer outside 01 and 02 invents nothing.
+            // Answers outside 01 and 02 invent nothing, on any path.
             s.receive(answer(JieliWire.ADV_GET, RcspFrame.ltv(JieliWire.ADV_IN_EAR, byteArrayOf(0))))
+            s.receive(answer(JieliWire.CUSTOM, "060100".hexBytes(), sn = 91))
+            s.receive(answer(JieliWire.CUSTOM, "2c03000000".hexBytes(), sn = 92))
             assertFalse(s.state.supports(Command.IN_EAR_DETECTION))
-            s.receive(answer(JieliWire.ADV_GET, RcspFrame.ltv(JieliWire.ADV_IN_EAR, byteArrayOf(1))))
+            // A 01 on item 06 is the proof: the switch shows, read-only.
+            s.receive(answer(JieliWire.CUSTOM, "060101".hexBytes(), sn = 93))
             assertEquals(true, s.state.switch(Command.IN_EAR_DETECTION))
-            val off = frame(s.set(Command.IN_EAR_DETECTION, 0)!!.single())
-            assertEquals(JieliWire.ADV_SET, off.opcode)
-            assertEquals("020802", hex(off.payload))
-            assertEquals(false, s.state.switch(Command.IN_EAR_DETECTION))
-            // Once both answered, the poll stops retrying them.
-            s.receive(answer(JieliWire.CUSTOM, "230102".hexBytes(), sn = 91))
+            assertNull(s.set(Command.IN_EAR_DETECTION, 0), "the probe writes nothing")
+            assertEquals(true, s.state.switch(Command.IN_EAR_DETECTION))
+            // Once answered, the poll stops retrying in-ear detection and LDAC.
+            s.receive(answer(JieliWire.CUSTOM, "230102".hexBytes(), sn = 94))
             val settled = s.batteryRequests().map(::frame)
             assertFalse(settled.any { it.opcode == JieliWire.ADV_GET && hex(it.payload) == "00000100" })
-            assertFalse(settled.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0123" })
+            assertFalse(settled.any { hex(it.payload) in setOf("fe0106", "fe012c", "fe0123") })
         }
+        // Item 2C answering 02 shows the switch off, also read-only.
+        val wearing = QcyJieliSession(QcyModels.of(32886))
+        wearing.start()
+        wearing.receive(answer(JieliWire.CUSTOM, "2c03020101".hexBytes(), sn = 91))
+        assertEquals(false, wearing.state.switch(Command.IN_EAR_DETECTION))
+        assertNull(wearing.set(Command.IN_EAR_DETECTION, 1))
     }
 
     @Test
