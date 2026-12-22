@@ -348,6 +348,18 @@ BRANDS = [
         ],
         notes="Edifier support is read from the Edifier Connect app. Of the 269 catalogued products, 266 are Bluetooth models and 3 are USB-C products catalogued only; only the W820NB Plus has been tried with PairFree on hardware, on Windows, and the other 265 Bluetooth models await a hardware test.",
     ),
+    dict(
+        slug="xiaomi", page="xiaomi", name="Xiaomi", app="Xiaomi Earbuds",
+        title="Open-source Xiaomi Earbuds alternative",
+        lead="PairFree is a free, open-source Android and Windows app that controls Xiaomi, Redmi and POCO earbuds and headphones without the Xiaomi Earbuds app: no account, no internet access.",
+        does=[
+            "Battery and firmware version.",
+            "Noise control and its levels, where the model offers them.",
+            "Equalizer modes and a custom curve, where the model offers them.",
+            "Touch controls, find my earbuds, spatial audio, fit test and switches, where the model offers them.",
+        ],
+        notes="Xiaomi support is read from the Xiaomi Earbuds app and covers Xiaomi, Redmi and POCO models. It has not been tried with PairFree on any product yet, so every model awaits a hardware test.",
+    ),
 ]
 
 QUESTIONS = [
