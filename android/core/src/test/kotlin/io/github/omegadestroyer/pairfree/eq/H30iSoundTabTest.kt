@@ -74,12 +74,12 @@ class H30iSoundTabTest {
         override fun isLeOnly(address: String) = false
         override fun hostName(): String? = null
         override fun at(address: String): LeTarget = Target(address)
-        override fun serial(address: String, uuid: String, log: (String) -> Unit): ControlLink = link
+        override fun serial(address: String, uuid: String, log: (String) -> Unit, attempts: Int): ControlLink = link
         override fun gatt(target: LeTarget, spec: GattSpec, log: (String) -> Unit): GattChannel = throw IOException("no gatt")
-        override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit): ControlLink = throw IOException("no gatt")
+        override fun envelopeGatt(target: LeTarget, service: String, log: (String) -> Unit, attempts: Int): ControlLink = throw IOException("no gatt")
         override fun appleChannel(address: String, log: (String) -> Unit): ControlLink = throw IOException("no apple")
         override suspend fun findJbl(model: io.github.omegadestroyer.pairfree.protocol.jbl.JblModel, address: String, log: (String) -> Unit): LeTarget? = null
-        override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit): QcyFound? = null
+        override suspend fun findQcy(company: Int, address: String, log: (String) -> Unit, cycles: Int, includeRemembered: Boolean): QcyFound? = null
         override suspend fun findSennheiser(names: List<String>, address: String, log: (String) -> Unit): LeTarget? = null
         override suspend fun findNamedLe(names: List<String>, address: String, log: (String) -> Unit): LeTarget? = null
     }

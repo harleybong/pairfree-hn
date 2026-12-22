@@ -761,8 +761,9 @@ private fun HomeScreen(
 }
 
 /**
- * The four actions of direction F: game mode and multipoint as switches, ANC and EQ opening their
- * screens inside the Earbuds tab. A tile the earbuds did not answer for is left out.
+ * The actions of direction F: game mode, multipoint, in-ear detection and LDAC as switches, ANC
+ * and EQ opening their screens inside the Earbuds tab. A tile the earbuds did not answer for is
+ * left out, so in-ear detection and LDAC only show when the earbuds report them.
  */
 @Composable
 private fun ActionTiles(
@@ -773,12 +774,22 @@ private fun ActionTiles(
     onOpenSound: () -> Unit,
     onOpenAnc: () -> Unit,
 ) {
+    var ldacDialog by remember { mutableStateOf(false) }
+    if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
     val tiles = buildList<@Composable (Modifier) -> Unit> {
         if (state.supports(Command.GAME_MODE)) add { m ->
             SwitchTile(Command.GAME_MODE, stringResource(R.string.game_mode), state, model, actions, m)
         }
         if (state.supports(Command.MULTIPOINT)) add { m ->
             SwitchTile(Command.MULTIPOINT, stringResource(R.string.profile_multipoint), state, model, actions, m)
+        }
+        if (state.supports(Command.IN_EAR_DETECTION)) add { m ->
+            SwitchTile(Command.IN_EAR_DETECTION, stringResource(R.string.in_ear_detection), state, model, actions, m)
+        }
+        if (state.supports(Command.LDAC)) add { m ->
+            SwitchTile(Command.LDAC, stringResource(R.string.ldac), state, model, actions, m) {
+                ldacDialog = true
+            }
         }
         if (state.supports(Command.ANC_MODE)) add { m ->
             ActionTile(stringResource(R.string.profile_anc), ancModeName(state), m, onOpenAnc)
@@ -979,38 +990,6 @@ private fun NoiseControl(state: EarbudState, actions: EarbudsActions) {
                 { actions.set(levels, it) },
                 primary = false,
             )
-        }
-    }
-}
-
-/** Game mode, two devices, in-ear detection and LDAC: whichever the earbuds answered for. */
-@Composable
-private fun QuickSwitches(state: EarbudState, model: Model?, actions: EarbudsActions) {
-    val switches = listOf(
-        Command.GAME_MODE to R.string.game_mode,
-        Command.MULTIPOINT to R.string.two_devices,
-        Command.IN_EAR_DETECTION to R.string.in_ear_detection,
-        Command.LDAC to R.string.ldac,
-    ).filter { state.supports(it.first) }
-    if (switches.isEmpty()) return
-    var ldacDialog by remember { mutableStateOf(false) }
-    if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
-    Panel {
-        Label(stringResource(R.string.quick_switches))
-        for (row in switches.chunked(2)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                for ((command, title) in row) {
-                    SwitchTile(command, stringResource(title), state, model, actions, Modifier.weight(1f)) {
-                        if (command == Command.LDAC) ldacDialog = true
-                    }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
         }
     }
 }
