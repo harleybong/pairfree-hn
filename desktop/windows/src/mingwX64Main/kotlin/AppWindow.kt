@@ -538,6 +538,12 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
         override fun fetchLatestRelease() =
             SelfUpdate.get(io.github.omegadestroyer.pairfree.shell.Updates.LATEST_URL, "application/vnd.github+json")?.decodeToString()?.let { io.github.omegadestroyer.pairfree.shell.Updates.parseLatest(it) }
 
+        override fun fetchQcyFirmware(vendorId: Int, current: String): String? =
+            SelfUpdate.postJson(
+                io.github.omegadestroyer.pairfree.brands.QcyFirmware.URL,
+                io.github.omegadestroyer.pairfree.brands.QcyFirmware.requestBody(vendorId, current),
+            )?.decodeToString()
+
         override fun installUpdate(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
             val why = SelfUpdate.install(release.programUrl ?: return "no program in the release", release.signatureUrl)
             // Installed and started: this copy ends.

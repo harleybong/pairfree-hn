@@ -4,6 +4,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
+import io.github.omegadestroyer.pairfree.protocol.Maker
 import io.github.omegadestroyer.pairfree.protocol.Model
 import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.protocol.offers
@@ -24,6 +25,7 @@ internal class DeviceCallbacks(
     val openFit: () -> Unit,
     val openSeal: () -> Unit,
     val changed: () -> Unit,
+    val checkFirmware: () -> Unit = {},
 )
 
 /** The earbuds themselves (docs/DESIGN.md, Device). Sections show only for what the earbuds answered. */
@@ -53,6 +55,23 @@ internal class DeviceTab(
                 state.firmware?.let { Label(it.text, theme.labelFont, theme.label) },
             ),
             4f,
+        )
+
+        parts += Panel(
+            Column(
+                listOf(
+                    label(s.text("firmware_panel")),
+                    note(state.firmware?.let { s.text("firmware", it.version) } ?: s.text("unknown")),
+                    Button(s.text("firmware_check"), "firmware_check") {
+                        if (device.brand == Maker.QCY && model?.code?.toIntOrNull(16) != null && state.firmware != null) {
+                            call.checkFirmware()
+                        } else {
+                            call.confirm(s.text("firmware_check_title"), s.text(if (device.brand == Maker.QCY) "firmware_check_body_qcy" else "firmware_check_body"), s.text("close")) {}
+                        }
+                    },
+                ),
+                8f,
+            ),
         )
 
         val connection = listOf(Command.MULTIPOINT to "two_devices", Command.LDAC to "ldac", Command.LE_AUDIO to "le_audio").filter { state.offers(it.first, model) }

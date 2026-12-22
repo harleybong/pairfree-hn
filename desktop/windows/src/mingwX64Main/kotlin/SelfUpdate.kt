@@ -51,8 +51,13 @@ internal object SelfUpdate {
 
     private inline fun <reified F : Function<*>> http(name: String): CPointer<CFunction<F>> = GetProcAddress(winhttp, name)!!.reinterpret()
 
+    /** A POST of [body] as JSON to [url]; the answer, or null when it could not be fetched. */
+    fun postJson(url: String, body: String): ByteArray? = request(url, "POST", body.encodeToByteArray())
+
     /** A GET of [url]; the body, or null when it could not be fetched (no network, a status other than 200). */
-    fun get(url: String, accept: String? = null): ByteArray? {
+    fun get(url: String, accept: String? = null): ByteArray? = request(url, "GET", null, accept)
+
+    private fun request(url: String, method: String, body: ByteArray?, accept: String? = null): ByteArray? {
         if (!url.startsWith("https://")) return null
         val rest = url.removePrefix("https://")
         val host = rest.substringBefore('/')
@@ -70,11 +75,19 @@ internal object SelfUpdate {
             // The program's name and version only: the release API asks for an agent, and nothing else about the user goes with it.
             val session = open("Sonin".wcstr.ptr, 4u /* automatic proxy */, null, null, 0u) ?: return@memScoped null
             val connection = connect(session, host.wcstr.ptr, 443u, 0u)
-            val request = connection?.let { openRequest(it, "GET".wcstr.ptr, path.wcstr.ptr, null, null, null, 0x00800000u /* secure */) }
+            val request = connection?.let { openRequest(it, method.wcstr.ptr, path.wcstr.ptr, null, null, null, 0x00800000u /* secure */) }
             try {
                 if (request == null) return@memScoped null
                 if (accept != null) addHeaders(request, "Accept: $accept".wcstr.ptr, UInt.MAX_VALUE, 0x20000000u /* add */)
-                if (send(request, null, 0u, null, 0u, 0u, 0uL) == 0 || receive(request, null) == 0) return@memScoped null
+                val sent = if (body == null) {
+                    send(request, null, 0u, null, 0u, 0u, 0uL)
+                } else {
+                    addHeaders(request, "Content-Type: application/json".wcstr.ptr, UInt.MAX_VALUE, 0x20000000u /* add */)
+                    val bytes = allocArray<ByteVar>(body.size)
+                    for (i in body.indices) bytes[i] = body[i]
+                    send(request, null, 0u, bytes, body.size.toUInt(), body.size.toUInt(), 0uL)
+                }
+                if (sent == 0 || receive(request, null) == 0) return@memScoped null
                 val status = alloc<UIntVar>()
                 val size = alloc<UIntVar>()
                 size.value = 4u

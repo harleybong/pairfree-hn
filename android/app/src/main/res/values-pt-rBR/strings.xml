@@ -98,7 +98,7 @@
     <string name="no_paired">Nenhum fone compatível pareado. Primeiro pareie-os nas configurações de Bluetooth.</string>
     <string name="bluetooth_off">O Bluetooth está desligado.</string>
     <string name="bluetooth_settings">Configurações de Bluetooth</string>
-    <string name="privacy_line">Sem conta. Rede só na verificação de atualização e no Ko-fi, ao tocar. Nada mais sai deste celular.</string>
+    <string name="privacy_line">Sem conta. Rede só na verificação de atualização, na checagem de firmware e no Ko-fi, ao tocar. Nada mais sai deste celular.</string>
     <string name="failed_could_not_open">Não foi possível acessar os controles de %1$s. Feche %2$s se estiver aberto, verifique se os fones estão conectados para áudio e tente novamente.</string>
     <string name="failed_could_not_open_airpods">Não foi possível acessar os controles de %1$s. Verifique se estão conectados para áudio (nos seus ouvidos ou com o estojo aberto) e tente novamente.</string>
     <string name="failed_lost">A conexão com %1$s caiu.</string>
@@ -113,6 +113,15 @@
     <string name="reconnecting">Reconectando…</string>
     <string name="disconnected">Desconectado</string>
     <string name="firmware">Firmware %1$s</string>
+    <string name="firmware_panel">Firmware</string>
+    <string name="firmware_check">Checar firmware novo</string>
+    <string name="firmware_check_title">Firmware novo</string>
+    <string name="firmware_check_body">A marca não publica a versão mais nova do firmware numa fonte oficial pública que o Sonin possa conferir, então o Sonin não tem como saber se há uma mais nova e não vai chutar. Confira e atualize só pelo app oficial: é mais seguro. O Sonin nunca baixa nem instala firmware.</string>
+    <string name="firmware_check_body_qcy">O Sonin pergunta ao servidor oficial da QCY, enviando só o modelo e a versão atual do firmware: sem conta e sem endereço do aparelho. Ele nunca baixa nem instala firmware. Para atualizar, use o QCY Audio, Ajustes, Atualização de firmware: é mais seguro.</string>
+    <string name="firmware_checking">Checando…</string>
+    <string name="firmware_up_to_date">O firmware %1$s é o mais novo que a QCY publica para este modelo.</string>
+    <string name="firmware_newer">Há firmware %1$s para este modelo. O seu é %2$s. Atualize só pelo QCY Audio, Ajustes, Atualização de firmware: é mais seguro. O Sonin nunca baixa nem instala firmware.</string>
+    <string name="firmware_check_failed">Não deu para completar a checagem de firmware. Confira a conexão e tente de novo, ou veja no QCY Audio, Ajustes, Atualização de firmware.</string>
     <string name="switch_earbuds">Trocar</string>
     <string name="reading">Lendo os fones…</string>
     <string name="battery">Bateria</string>

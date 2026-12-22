@@ -40,8 +40,8 @@ internal class HomeScreen(
     fun build(wide: Boolean, extra: List<Widget> = emptyList(), top: List<Widget> = emptyList()): Widget {
         val header = header()
         val battery = battery()
-        // Noise, settings, EQ and quick switches live in their own detail tabs, never duplicated here.
-        val left = listOfNotNull(battery)
+        // Noise control stays visible on the home screen, mirroring Android; settings, EQ and quick switches live in their detail tabs.
+        val left = listOfNotNull(battery, if (state.supports(Command.ANC_MODE)) noiseControl() else null)
         val right = extra
         val body: Widget = if (wide && left.isNotEmpty() && right.isNotEmpty()) {
             Row(listOf(Column(left, 16f), Column(right, 16f)), gap = 16f, weights = listOf(1f, 1f))
@@ -49,7 +49,7 @@ internal class HomeScreen(
             Column(left + right, 16f)
         }
         // Profiles and automation live in their own sections, never duplicated on home.
-        return Column(listOf(header) + top + listOf(body) + listOfNotNull(if (battery == null && right.isEmpty()) Label(s.text("reading"), color = theme.secondaryText) else null), 16f)
+        return Column(listOf(header) + top + listOf(body) + listOfNotNull(if (left.isEmpty() && right.isEmpty()) Label(s.text("reading"), color = theme.secondaryText) else null), 16f)
     }
 
     private fun header(): Widget {

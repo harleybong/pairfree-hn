@@ -11,15 +11,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.brands.Brands
+import io.github.omegadestroyer.pairfree.brands.QcyFirmware
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
@@ -28,11 +31,17 @@ import io.github.omegadestroyer.pairfree.protocol.SettingTab
 import io.github.omegadestroyer.pairfree.protocol.Model
 import io.github.omegadestroyer.pairfree.protocol.ReportDetail
 import io.github.omegadestroyer.pairfree.protocol.Form
+import io.github.omegadestroyer.pairfree.protocol.Maker
 import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.protocol.offers
 import io.github.omegadestroyer.pairfree.status.StatusUi
 import io.github.omegadestroyer.pairfree.ui.theme.Look
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Wait this long after the last change of a slider or stepper before sending it. */
 private const val SEND_AFTER_MS = 400L
@@ -58,8 +67,15 @@ internal fun DeviceScreen(
     var ldacDialog by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var choosingReport by remember { mutableStateOf(false) }
+    var firmwareDialog by remember { mutableStateOf(false) }
+    var firmwareChecking by remember { mutableStateOf(false) }
+    var firmwareResult by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val firmwareUpToDate = stringResource(R.string.firmware_up_to_date, state.firmware?.version ?: "")
+    val firmwareFailed = stringResource(R.string.firmware_check_failed)
     var shownName by remember(device.address) { mutableStateOf(device.shownName) }
     val context = LocalContext.current
+    val resources = LocalResources.current
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     val copyReport = stringResource(R.string.copy_report)
     val c = Look.colors
@@ -72,6 +88,50 @@ internal fun DeviceScreen(
                 Label(stringResource(R.string.firmware, it.version))
                 Label(it.text)
             }
+        }
+        Panel {
+            Label(stringResource(R.string.firmware_panel))
+            Text(
+                state.firmware?.let { stringResource(R.string.firmware, it.version) } ?: stringResource(R.string.unknown),
+                style = Look.type.small,
+                color = c.secondaryText,
+            )
+            AppButton(
+                stringResource(if (firmwareChecking) R.string.firmware_checking else R.string.firmware_check),
+                {
+                    val vendorId = model?.code?.toIntOrNull(16)
+                    val current = state.firmware?.version
+                    if (device.brand == Maker.QCY && vendorId != null && current != null && !firmwareChecking) {
+                        firmwareChecking = true
+                        scope.launch {
+                            val answer = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val connection = URL(QcyFirmware.URL).openConnection() as HttpURLConnection
+                                    connection.requestMethod = "POST"
+                                    connection.connectTimeout = 15_000
+                                    connection.readTimeout = 15_000
+                                    connection.setRequestProperty("Content-Type", "application/json")
+                                    connection.doOutput = true
+                                    connection.outputStream.use { it.write(QcyFirmware.requestBody(vendorId, current).toByteArray()) }
+                                    if (connection.responseCode == 200) connection.inputStream.bufferedReader().readText() else null
+                                }.getOrNull()
+                            }
+                            firmwareResult = when (val result = QcyFirmware.parse(answer, current)) {
+                                is QcyFirmware.Result.Newer -> resources.getString(R.string.firmware_newer, result.version, current)
+                                QcyFirmware.Result.UpToDate -> firmwareUpToDate
+                                QcyFirmware.Result.Failed -> firmwareFailed
+                            }
+                            firmwareChecking = false
+                            firmwareDialog = true
+                        }
+                    } else if (!firmwareChecking) {
+                        firmwareResult = null
+                        firmwareDialog = true
+                    }
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !firmwareChecking,
+            )
         }
         RenameSection(device, shownName) { shownName = it }
 
@@ -263,6 +323,15 @@ internal fun DeviceScreen(
                 copied = true
             },
             { choosingReport = false },
+        )
+    }
+    if (firmwareDialog) {
+        ConfirmDialog(
+            title = stringResource(R.string.firmware_check_title),
+            body = firmwareResult ?: stringResource(if (device.brand == Maker.QCY) R.string.firmware_check_body_qcy else R.string.firmware_check_body),
+            confirm = stringResource(R.string.close),
+            onConfirm = {},
+            onDismiss = { firmwareDialog = false },
         )
     }
     if (ldacDialog) LdacPhoneDialog { ldacDialog = false }

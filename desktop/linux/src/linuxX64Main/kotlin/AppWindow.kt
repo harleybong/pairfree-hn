@@ -343,6 +343,8 @@ private class LinuxHost(
 
     override fun fetchLatestRelease(): io.github.omegadestroyer.pairfree.shell.ReleaseInfo? = SelfUpdate.fetchLatestRelease()
 
+    override fun fetchQcyFirmware(vendorId: Int, current: String): String? = SelfUpdate.fetchQcyFirmware(vendorId, current)
+
     override fun installUpdate(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
         val why = SelfUpdate.install(release)
         if (why == null) {

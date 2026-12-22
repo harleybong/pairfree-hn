@@ -10,7 +10,7 @@
 #define MyAppName "Sonin"
 #define MyAppExeName "Sonin.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.4"
+  #define MyAppVersion "2.0.5"
 #endif
 #define MyAppPublisher "Sonin"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"
@@ -83,23 +83,53 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; The pre-rename program and shortcuts, so an upgrade leaves only Sonin visible.
 Type: files; Name: "{app}\PairFree.exe"
 Type: files; Name: "{group}\PairFree.lnk"
-Type: files; Name: "{userdesktop}\PairFree.lnk"
+Type: files; Name: "{group}\PairFree-HN.lnk"
 
 [Code]
 { A pre-rename start-with-Windows entry keeps working under the new name: when the legacy Run value exists,
   the Sonin value takes over pointing at the installed Sonin.exe and the legacy value goes, whether or not the
   startup task was ticked this time. Uninstall removes both values. }
+procedure MigrateDesktopShortcut(const DesktopDir: String);
+var
+  OldLink: String;
+begin
+  OldLink := '';
+  if FileExists(DesktopDir + '\PairFree-HN.lnk') then
+    OldLink := DesktopDir + '\PairFree-HN.lnk'
+  else if FileExists(DesktopDir + '\PairFree.lnk') then
+    OldLink := DesktopDir + '\PairFree.lnk';
+  if OldLink <> '' then
+  begin
+    if not FileExists(DesktopDir + '\Sonin.lnk') then
+      try
+        CreateShellLink(DesktopDir + '\Sonin.lnk', 'Sonin',
+          ExpandConstant('{app}\{#MyAppExeName}'), '', ExpandConstant('{app}'),
+          ExpandConstant('{app}\{#MyAppExeName}'), 0, SW_SHOWNORMAL);
+      except
+      end;
+    if FileExists(DesktopDir + '\Sonin.lnk') then
+    begin
+      DeleteFile(DesktopDir + '\PairFree-HN.lnk');
+      DeleteFile(DesktopDir + '\PairFree.lnk');
+    end;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Legacy: String;
 begin
   if CurStep = ssPostInstall then
+  begin
+    MigrateDesktopShortcut(ExpandConstant('{userdesktop}'));
+    MigrateDesktopShortcut(ExpandConstant('{commondesktop}'));
     if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree', Legacy) then
     begin
       RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin',
         '"' + ExpandConstant('{app}') + '\{#MyAppExeName}"');
       RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree');
     end;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

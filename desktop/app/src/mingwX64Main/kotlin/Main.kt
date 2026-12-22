@@ -108,6 +108,7 @@ fun main(args: Array<String>) {
     if (io.github.omegadestroyer.pairfree.windows.migrateProgramName()) return
     io.github.omegadestroyer.pairfree.windows.afterUpdateCleanUp("--restarted" in args)
     io.github.omegadestroyer.pairfree.windows.migrateAutoStart()
+    io.github.omegadestroyer.pairfree.windows.migrateShortcuts()
     val settingsPath = settingsFilePath()
     val settings = DesktopSettings(settingsPath)
     runAppWindow(settings, settingsPath.toString()) { host, invalidate ->

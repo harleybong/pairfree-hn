@@ -11,6 +11,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplySettings
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.brands.Brands
+import io.github.omegadestroyer.pairfree.brands.QcyFirmware
 import io.github.omegadestroyer.pairfree.eq.EqActions
 import io.github.omegadestroyer.pairfree.eq.EqProfile
 import io.github.omegadestroyer.pairfree.eq.Equalizer
@@ -128,6 +129,9 @@ interface Host {
 
     /** Asks GitHub for the latest release ([Updates.LATEST_URL]); null when it could not be read. Blocks: call from [background]. */
     fun fetchLatestRelease(): ReleaseInfo?
+
+    /** Asks QCY's server whether a newer firmware exists for [vendorId] running [current]; the answer text, or null. Blocks: call from [background]. */
+    fun fetchQcyFirmware(vendorId: Int, current: String): String? = null
 
     /** Downloads, checks and installs [release] and restarts the program; returns why not (text for the screen), or null when it is restarting. Blocks. */
     fun installUpdate(release: ReleaseInfo): String?
@@ -952,6 +956,23 @@ class DesktopApp(
                     openFit = { openPage(FitTestPage(current, strings, theme(), host.tones, { keep -> act { startFitTest(keep) } }, { invalidate() }, { closePage() })) },
                     openSeal = { openPage(SealCheckPage(strings, theme(), host.tones, { invalidate() }, { closePage() })) },
                     changed = { invalidate() },
+                    checkFirmware = {
+                        val vendorId = modelOf(current, state)?.code?.toIntOrNull(16)
+                        val firmware = state.firmware?.version
+                        if (vendorId != null && firmware != null) {
+                            host.background {
+                                val body = when (val result = QcyFirmware.parse(host.fetchQcyFirmware(vendorId, firmware), firmware)) {
+                                    is QcyFirmware.Result.Newer -> strings.text("firmware_newer", result.version, firmware)
+                                    QcyFirmware.Result.UpToDate -> strings.text("firmware_up_to_date", firmware)
+                                    QcyFirmware.Result.Failed -> strings.text("firmware_check_failed")
+                                }
+                                host.runOnUi {
+                                    dialog = Dialog(strings.text("firmware_check_title"), body, strings.text("close"), false, "") {}
+                                    invalidate()
+                                }
+                            }
+                        }
+                    },
                 ),
             ).build()
             else -> Label(s.text(tab.titleKey), theme.title)

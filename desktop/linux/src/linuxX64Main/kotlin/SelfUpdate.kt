@@ -45,6 +45,23 @@ internal object SelfUpdate {
         return Updates.parseLatest(text) { Updates.linuxProgramName(it) }
     }
 
+    /** Asks QCY's server about a newer firmware; the answer text, or null. Only the model and version go out. */
+    fun fetchQcyFirmware(vendorId: Int, current: String): String? {
+        val body = io.github.omegadestroyer.pairfree.brands.QcyFirmware.requestBody(vendorId, current)
+        val url = io.github.omegadestroyer.pairfree.brands.QcyFirmware.URL
+        for (command in listOf(
+            listOf(
+                "curl", "-fsSL", "--proto", "=https", "--tlsv1.2", "--connect-timeout", "20", "--max-time", "60",
+                "-H", "Content-Type: application/json", "--data", body, url,
+            ),
+            listOf("wget", "-q", "--https-only", "--timeout=60", "--header=Content-Type: application/json", "--post-data=$body", "-O-", url),
+        )) {
+            if (!hasProgram(command.first())) continue
+            capture(command)?.let { return it }
+        }
+        return null
+    }
+
     /**
      * Downloads [release]'s tarball and signature, checks the signature, replaces the running program and returns null.
      * Otherwise returns a short reason for the screen. The settings file is never touched.
