@@ -42,11 +42,12 @@ import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyModels
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyServices
 import io.github.omegadestroyer.pairfree.protocol.soundcore.SoundcoreModels
 import io.github.omegadestroyer.pairfree.protocol.teufel.TeufelModels
+import io.github.omegadestroyer.pairfree.protocol.xiaomi.XiaomiModels
 import io.github.omegadestroyer.pairfree.protocol.yandex.YandexModels
 import io.github.omegadestroyer.pairfree.protocol.yandex.YandexWire
 
 /** The brands PairFree controls. */
-public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE, NOTHING, PIXEL, QCY, ONEMORE, EARFUN, CAMBRIDGE, ONEPLUS, SENNHEISER, JABRA, SKULLCANDY, HUAWEI, BASEUS, DELL, FAIRBUDS, MOONDROP, EDIFIER, YANDEX, BEYERDYNAMIC, TEUFEL, MOTOROLA, KZ }
+public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE, NOTHING, PIXEL, QCY, ONEMORE, EARFUN, CAMBRIDGE, ONEPLUS, SENNHEISER, JABRA, SKULLCANDY, HUAWEI, BASEUS, DELL, FAIRBUDS, MOONDROP, EDIFIER, YANDEX, BEYERDYNAMIC, TEUFEL, MOTOROLA, KZ, XIAOMI }
 
 /**
  * Which brand a paired device is, from what Android keeps for it: its Bluetooth name and the services it lists
@@ -65,9 +66,6 @@ public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE
 public object Identify {
     private val WORD_SPLIT = Regex("[^A-Z0-9+\u0400-\u04FF]+")
     private val notOursWords: List<List<String>> by lazy { IdentifyTables.NOT_OURS.map(::words) }
-    private val brandWords: Map<String, List<String>> by lazy {
-        IdentifyTables.BRAND_WORDS.mapValues { (_, words) -> words.map { it.uppercase() } }
-    }
 
     public fun maker(name: String, uuids: List<String>): Maker? {
         val n = name.trim()
@@ -85,7 +83,7 @@ public object Identify {
 
     /** Step 2 over [candidates]: a brand word of the name, else the name as a model name; null when neither says. */
     private fun byName(candidates: List<Maker>, name: String, words: List<String>): Claim? =
-        single(candidates.filter { m -> brandWords.getValue(m.name).any { w -> w in words } })
+        single(candidates.filter { m -> IdentifyTables.BRAND_WORDS.getValue(m.name).any { w -> containsPhrase(words, words(w)) } })
             ?: single(candidates.filter { modelName(it, name) })
 
     /** The one maker in [makers]; null inside when two or more claim it (left out), and no result when none does. */
@@ -116,7 +114,7 @@ public object Identify {
             // Skullcandy's own serial services: the AT one its Airoha earbuds list and Bragi's RPC one (docs/skullcandy/PROTOCOL.md section 9).
             Maker.SKULLCANDY -> SkullcandyServices.AT.lowercase() in list || SkullcandyServices.RPC.lowercase() in list
             Maker.BEYERDYNAMIC -> BeyerModels.ownService(list) != null
-            Maker.SOUNDPEATS, Maker.JBL, Maker.ONEMORE, Maker.EARFUN, Maker.CAMBRIDGE, Maker.JABRA, Maker.HUAWEI, Maker.BASEUS, Maker.DELL, Maker.FAIRBUDS, Maker.MOONDROP, Maker.TEUFEL, Maker.MOTOROLA, Maker.KZ -> false
+            Maker.SOUNDPEATS, Maker.JBL, Maker.ONEMORE, Maker.EARFUN, Maker.CAMBRIDGE, Maker.JABRA, Maker.HUAWEI, Maker.BASEUS, Maker.DELL, Maker.FAIRBUDS, Maker.MOONDROP, Maker.TEUFEL, Maker.MOTOROLA, Maker.KZ, Maker.XIAOMI -> false
             // Yandex's state service (the same one a Drops earbud lists over GATT on the classic radio, docs/yandex/PROTOCOL.md section 2).
             Maker.YANDEX -> YandexWire.SERVICE.lowercase() in list
         }
@@ -150,6 +148,7 @@ public object Identify {
         Maker.TEUFEL -> TeufelModels.fromName(name) != null
         Maker.MOTOROLA -> MotorolaModels.fromName(name) != null
         Maker.KZ -> KzModels.fromName(name) != null
+        Maker.XIAOMI -> XiaomiModels.fromName(name) != null
         Maker.SAMSUNG, Maker.BOSE -> false
     }
 

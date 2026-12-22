@@ -564,6 +564,7 @@ object Brands {
             TeufelSpec,
             MotorolaSpec,
             KzSpec,
+            XiaomiSpec,
         )
     }
 

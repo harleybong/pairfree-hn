@@ -1,5 +1,6 @@
 package io.github.omegadestroyer.pairfree.brands
 
+import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.ControlLink
 import io.github.omegadestroyer.pairfree.protocol.jbl.JblModel
 import io.github.omegadestroyer.pairfree.protocol.jbl.JblRace
@@ -12,6 +13,9 @@ import kotlinx.io.IOException
  */
 interface LeTarget {
     val address: String
+
+    /** The system's name for the address type ("public", "random", "anonymous", "unknown"), or null where it does not say. */
+    val addressTypeName: String? get() = null
 }
 
 /** A command service over GATT: its UUID, the characteristic the device notifies on, the one PairFree writes to, and the MTU asked for. */
@@ -32,6 +36,14 @@ class GattUuids(val service: String, val notify: String, val write: String, val 
 
         /** Airoha's service on JBL's Airoha models (data/jbl/commands.json), with the MTU Airoha's SDK asks for (GattLinkParam). */
         val AIROHA = GattUuids(JblRace.GATT_SERVICE, JblRace.GATT_NOTIFY, JblRace.GATT_WRITE, 517)
+
+        /** The Jieli RCSP service the Xiaomi Earbuds app uses over Bluetooth LE (`BluetoothConstant`: service AF00, write AF05, notify AF06), with the protocol's own MTU (RCSP.DEFAULT_PROTOCOL_MTU). */
+        val XIAOMI = GattUuids(
+            "0000af00-0000-1000-8000-00805f9b34fb",
+            "0000af06-0000-1000-8000-00805f9b34fb",
+            "0000af05-0000-1000-8000-00805f9b34fb",
+            512,
+        )
     }
 }
 
@@ -193,14 +205,20 @@ interface Transport {
     /** The AirPods' channel (classic L2CAP), where [opensAppleChannel]. */
     fun appleChannel(address: String, log: (String) -> Unit): ControlLink
 
-    /** The LE address a scan found earlier for the earbuds paired at [address] (their LE side is not on the classic address), or null. */
-    fun rememberedLe(address: String): String? = null
-
-    /** Keeps [leAddress], where a scan found the LE side of the earbuds paired at [address], for the next time they are opened. */
-    fun rememberLe(address: String, leAddress: String) {}
-
     /** Scans for the LE side of a JBL [model] paired at [address] (docs/jbl/PROTOCOL.md section 3); null when it is not found. */
     suspend fun findJbl(model: JblModel, address: String, log: (String) -> Unit): LeTarget?
+
+    /** What the system remembers of the LE address of [brand]'s [model] paired at [address], for the connection report; null where there is no memory. */
+    fun leMemory(brand: Brand, address: String, model: String?): String? = null
+
+    /** The LE address a scan found earlier for [brand]'s [model] paired at [address], while it is still fresh; null when there is none. */
+    fun rememberedLe(brand: Brand, address: String, model: String?): LeTarget? = null
+
+    /** Keeps the LE address a scan found for [brand]'s [model] paired at [address]. */
+    fun rememberLe(brand: Brand, address: String, model: String?, target: LeTarget) {}
+
+    /** Forgets the remembered LE address for [brand]'s [model] paired at [address]. */
+    fun forgetLe(brand: Brand, address: String, model: String?) {}
 
     /** Scans for the advert of QCY earbuds paired at [address], sent under [company]'s id (docs/qcy/PROTOCOL.md section 2). */
     /** At most [cycles] scans of the finder's length; a rescan after a nudge needs only one. */
