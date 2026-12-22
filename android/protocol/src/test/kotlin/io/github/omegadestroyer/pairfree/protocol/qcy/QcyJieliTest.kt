@@ -40,9 +40,10 @@ class QcyJieliTest {
         // Ask for the battery attribute: command with an answer wanted, opcode C1, length 5, sn 0, mask 1.
         // While no EQ has been reported, the EQ read goes with each battery read (issue #75).
         val polled = QcyJieliSession(t13).batteryRequests()
-        assertEquals(2, polled.size)
+        assertEquals(3, polled.size)
         val battery = polled.first()
-        assertEquals(JieliWire.GET_SYS_INFO, RcspParser().feed(GattEnvelope.out(polled.last())!!.value).single().opcode)
+        assertEquals(JieliWire.GET_SYS_INFO, RcspParser().feed(GattEnvelope.out(polled[1])!!.value).single().opcode)
+        assertEquals("00000100", hex(frame(polled.last()).payload), "in-ear detection is retried until it answers")
         assertEquals("fedcbac0c1000500" + "00000001" + "ef", hex(GattEnvelope.out(battery)!!.value))
         // An answer: status, then sn, then the payload; split across notifications and after stray bytes.
         val bytes = RcspFrame(command = false, wantsAnswer = false, opcode = JieliWire.ADV_GET, sn = 7, payload = "0400bc602b".hexBytes()).bytes()
@@ -71,7 +72,7 @@ class QcyJieliTest {
         assertEquals(JieliWire.ADV_GET, adv.opcode)
         // On this model the touch controls (attribute 2) and the noise mode (attribute 11) are JieLi's too.
         val mask = (1 shl JieliWire.ADV_BATTERY) or (1 shl JieliWire.ADV_WORK_MODE) or (1 shl JieliWire.ADV_SLEEP_MODE) or (1 shl JieliWire.ADV_BALANCE) or
-            (1 shl JieliWire.ADV_KEY_SETTINGS) or (1 shl JieliWire.ADV_NOISE_MODE)
+            (1 shl JieliWire.ADV_KEY_SETTINGS) or (1 shl JieliWire.ADV_NOISE_MODE) or (1 shl JieliWire.ADV_IN_EAR)
         assertEquals(mask, hex(adv.payload).toInt(16))
         assertTrue(start.all { s.allowed(GattEnvelope.write(JieliWire.WRITE_SHORT, it.bytes())) })
         // The answer: left 60 % charging, right 96 %, case 43 %; game mode on (work mode 2), sleep on, balance centred.
@@ -169,7 +170,7 @@ class QcyJieliTest {
         val adv = start.single { it.opcode == JieliWire.ADV_GET }
         assertEquals((1 shl JieliWire.ADV_BALANCE), hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_BALANCE))
         assertEquals(0, hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_BATTERY))
-        assertEquals(listOf("fe012f"), s.batteryRequests().map { hex(frame(it).payload) })
+        assertEquals(listOf("fe012f", "00000100"), s.batteryRequests().map { hex(frame(it).payload) })
         // The answers: left 60 % charging, right 96 %, case 43 %; firmware 1.2.3 on the left, 1.2.4 on the right.
         s.receive(answer(JieliWire.CUSTOM, "2f03bc602b".hexBytes()))
         assertEquals(listOf(60, 96, 43), listOf(s.state.batteryLeft, s.state.batteryRight, s.state.batteryCase))
@@ -274,6 +275,36 @@ class QcyJieliTest {
         t.receive(answer(JieliWire.CUSTOM, "240101".hexBytes(), sn = 92))
         t.receive(answer(JieliWire.CUSTOM, "4a0100".hexBytes(), sn = 93))
         assertEquals(listOf("230100", "240100", "4a020101"), t.set(Command.GAME_MODE, 1)!!.map { hex(frame(it).payload) })
+    }
+
+    @Test
+    fun theMeloBudsA30InEarDetectionIsAttribute8EvenUndeclared() {
+        // The A30 panel does not declare in-ear detection, so opening must still ask JieLi attribute 8;
+        // the switch shows only on a 01 or 02 answer, and turning it off writes attribute 8 with 02.
+        for (vendorId in listOf(32886, 32893)) {
+            val s = QcyJieliSession(QcyModels.of(vendorId))
+            val adv = s.start().map(::frame).single { it.opcode == JieliWire.ADV_GET }
+            assertTrue(hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_IN_EAR) != 0, "opening asks attribute 8")
+            assertFalse(s.state.supports(Command.IN_EAR_DETECTION))
+            // While unanswered, the open-channel poll retries in-ear detection and the declared LDAC.
+            val poll = s.batteryRequests().map(::frame)
+            assertTrue(poll.any { it.opcode == JieliWire.ADV_GET && hex(it.payload) == "00000100" })
+            assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0123" })
+            // An answer outside 01 and 02 invents nothing.
+            s.receive(answer(JieliWire.ADV_GET, RcspFrame.ltv(JieliWire.ADV_IN_EAR, byteArrayOf(0))))
+            assertFalse(s.state.supports(Command.IN_EAR_DETECTION))
+            s.receive(answer(JieliWire.ADV_GET, RcspFrame.ltv(JieliWire.ADV_IN_EAR, byteArrayOf(1))))
+            assertEquals(true, s.state.switch(Command.IN_EAR_DETECTION))
+            val off = frame(s.set(Command.IN_EAR_DETECTION, 0)!!.single())
+            assertEquals(JieliWire.ADV_SET, off.opcode)
+            assertEquals("020802", hex(off.payload))
+            assertEquals(false, s.state.switch(Command.IN_EAR_DETECTION))
+            // Once both answered, the poll stops retrying them.
+            s.receive(answer(JieliWire.CUSTOM, "230102".hexBytes(), sn = 91))
+            val settled = s.batteryRequests().map(::frame)
+            assertFalse(settled.any { it.opcode == JieliWire.ADV_GET && hex(it.payload) == "00000100" })
+            assertFalse(settled.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0123" })
+        }
     }
 
     @Test
@@ -382,6 +413,63 @@ class QcyJieliTest {
         assertNull(QcyJieliSession(ht16).eqPreset("Default"))
     }
 
+    /**
+     * Issues #35 and #75: the T13 ANC2's control panel is a multi-EQ model (top-level `q` and `freq`), so QCY's app reads its bands as QCY's item 20 (32), then
+     * item 22 (34) (`JLDeviceImpl.getEQInfoFQG`). It writes a preset with bands of its own as item 20 under the preset's id from 1 (`analyseEQJSON`), the
+     * panel's master gain, and only the preset's bands (no padding: `JLDeviceImpl.setEQWtihQFG`). Built from the panel (18294) and QCY's app 4.0.7, not recorded.
+     */
+    @Test
+    fun theT13sMultiEqIsReadAndWrittenAsItem20() {
+        val s = QcyJieliSession(t13)
+        val start = s.start().map(::frame)
+        val asks = start.filter { it.command && it.opcode == JieliWire.CUSTOM }.map { hex(it.payload) }
+        val at20 = asks.indexOf("fe0120")
+        val at22 = asks.indexOf("fe0122")
+        assertTrue(at20 >= 0 && at22 > at20, "item 20 is asked before 22: $asks")
+        assertTrue(asks.contains("fe0144"))
+        assertTrue(start.all { s.allowed(GattEnvelope.write(JieliWire.WRITE_SHORT, it.bytes())) })
+        // The earbuds' answer to item 20: index 0, master 0, the panel's ten flat bands (frequency, gain 0, Q in hundredths).
+        val flatBands = "1e0000006400" + "3c0000006400" + "c80000009600" + "2c0100009600" + "f40100009600" +
+            "080700007800" + "280a00004600" + "641900004600" + "e02e00004600" + "803e00004600"
+        s.receive(answer(JieliWire.CUSTOM, ("203f00" + "0000" + flatBands).hexBytes()))
+        val eq = s.eq!!
+        assertTrue(eq.custom)
+        assertEquals(t13.eq!!.freqs, eq.freqs)
+        assertEquals(List(10) { 0 }, eq.gains)
+        assertEquals(t13.eq.defaultQs, eq.qs)
+        // A curve of the user's own: item 20 under 255 with the earbuds' ten bands, master 0 and no padding.
+        val custom = frame(s.eqCustom(List(10) { 0 })!!.single())
+        assertEquals("203fff0000" + flatBands, hex(custom.payload))
+        assertEquals("fe0120", hex(frame(s.takeReadBacks().single()).payload))
+        // Heavy Bass: id 3 (third in the panel), master -4.8 dB (-480: 20 fe), four bands of six bytes each, no empty slots.
+        val heavy = frame(s.eqPreset("Heavy Bass")!!.single())
+        assertEquals(JieliWire.CUSTOM, heavy.opcode)
+        assertEquals("201b0320fe" + "3c00f4011e00" + "c8003efe9600" + "2c0138ff9600" + "f4016aff9600", hex(heavy.payload))
+        assertTrue(s.allowed(GattEnvelope.write(JieliWire.WRITE_SHORT, heavy.bytes())))
+        assertEquals("fe0120", hex(frame(s.takeReadBacks().single()).payload))
+        // Default id 1, nine bands; Classic id 6, six bands: the length byte follows the preset's own band count.
+        val default = hex(frame(s.eqPreset("Default")!!.single()).payload)
+        assertTrue(default.startsWith("20390120fe"), default.take(12))
+        val classic = hex(frame(s.eqPreset("Classic")!!.single()).payload)
+        assertTrue(classic.startsWith("20270620fe"), classic.take(12))
+        // Even if the earbuds answer item 22 too (typed bands), the panel without a top-level type list is written as item 20, without types (setEQData's iitType check).
+        val both = QcyJieliSession(t13)
+        both.start()
+        val typed = flatBands.chunked(12).joinToString("") { it + "02" }
+        both.receive(answer(JieliWire.CUSTOM, ("224900" + "0000" + typed).hexBytes()))
+        assertEquals("20" + "1b" + "0320fe" + "3c00f4011e00" + "c8003efe9600" + "2c0138ff9600" + "f4016aff9600", hex(frame(both.eqPreset("Heavy Bass")!!.single()).payload))
+        // A panel with top-level types (H3 Lite, 16758) still writes its typed item 22 with the bands' types.
+        val typedPanel = QcyJieliSession(QcyModels.of(16758)!!)
+        typedPanel.start()
+        val h3Bands = flatBands.chunked(12).joinToString("") { it + "02" }
+        typedPanel.receive(answer(JieliWire.CUSTOM, ("224900" + "0000" + h3Bands).hexBytes()))
+        val h3 = hex(frame(typedPanel.eqPreset("Heavy Bass")!!.single()).payload)
+        assertTrue(h3.startsWith("2249") && h3.endsWith("02"), h3.take(16))
+        // The models whose panel has no multi-EQ keep JieLi's attribute 4 only; the newer JieLi models keep their item 22.
+        assertTrue(QcyJieliSession(QcyModels.of(6519)!!).start().map(::frame).none { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0120" })
+        assertTrue(QcyJieliSession(QcyModels.of(32891)!!).start().map(::frame).none { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0120" })
+    }
+
     /** A hold the panel does not list is offered when the earbuds' own key table reports the hold keys (issue #35: the T13 ANC2's report holds keys 9 and 10). */
     @Test
     fun aHoldTheEarbudsReportIsOfferedEvenWhenThePanelDoesNotListIt() {
@@ -433,6 +521,24 @@ class QcyJieliTest {
         assertEquals(QcyProtocol.JIELI, QcyModels.protocolOf(0x1B73))
         assertEquals(QcyProtocol.JIELI, QcyModels.protocolOf(0x200))
         assertEquals(QcyProtocol.QCY, QcyModels.protocolOf(null))
+    }
+
+    /** Issue #131: the C50i's switches turned on but not off. QCY Audio writes every switch as 01 or 00 (ItemViewSwitch.sendSingleValue), not QCY's older 02, and item 10 is its touch control. */
+    @Test
+    fun anUnlistedQcyAudioModelWritesZeroForOffAndHasNoSleepMode() {
+        val data = ByteArray(24)
+        data[0] = 0x90.toByte()
+        data[1] = 0x73
+        data[5] = 80
+        data[6] = 81
+        val s = QcyControl.of(null, QcyAdvert.parse(data)!!) as QcyJieliSession
+        val ask = frame(s.start().first { frame(it).opcode == JieliWire.CUSTOM && hex(frame(it).payload) == "fe0127" })
+        s.receive(answer(JieliWire.CUSTOM, "270101".hexBytes(), sn = ask.sn))
+        val sleep = frame(s.start().first { frame(it).opcode == JieliWire.CUSTOM && hex(frame(it).payload) == "fe0110" })
+        s.receive(answer(JieliWire.CUSTOM, "100102".hexBytes(), sn = sleep.sn))
+        assertTrue(s.groups.flatMap { it.settings }.none { it.key == "sleep_mode" })
+        val off = s.change(SettingChange.Toggle("dynamic_eq", false))!!.map { hex(frame(it).payload) }
+        assertTrue(off.any { it.endsWith("270100") }, off.toString())
     }
 
     /** The app's rule, written again here, gives every model of the table the protocol the table holds: the rule is the table's own source, so a model it lacks is told alike. */

@@ -1070,7 +1070,8 @@ abstract class GenerateJblTables : DefaultTask() {
                 val range = (e.getValue("range") as List<Number>).maxOf { Math.abs(it.toInt()) }
                 "JblEqSpec(JblEqSpec.Path.$path, $presets, $range, readsDesign = ${e["design"] == true}, calibrate = ${e["calibrate"] == true}, airohaLib = ${e["lib"] == "airoha"}, " +
                     "halveCustomUntil = ${(e["halve_custom_until"] as String?)?.let { str(it) }}, " +
-                    "airohaRates = listOf(${(e["rates"] as List<*>?).orEmpty().joinToString(", ") { int(it).toString() }}))"
+                    "airohaRates = listOf(${(e["rates"] as List<*>?).orEmpty().joinToString(", ") { int(it).toString() }}), " +
+                    "eqSettings2 = ${e["eq_settings2"] == true})"
             } ?: "null"
             out.appendLine(
                 "    JblModel(${str(d["name"])}, listOf($pids), io.github.omegadestroyer.pairfree.protocol.Form.$form, gatt = $gatt, " +
@@ -1079,7 +1080,7 @@ abstract class GenerateJblTables : DefaultTask() {
                     "extras = $extras, smartAudioVideo = $sav, besSmartSwitch = ${d["smart_switch"] == "bes"}, findStatus = ${d["find"] == "status"}, effects = $effects, gestureNoise = ${(d["gesture_noise"] as Number?)?.toInt() ?: 11}, " +
                     "racePush = ${d["push_status"] != false}, names = ${(d["names"] as List<*>? ?: emptyList<Any>()).joinToString(", ", "listOf(", ")") { str(it) }}, eq = $eq, " +
                     "airohaGestures = ${d["airoha_gestures"]?.let { str(it) } ?: "null"}, gestureUll = ${d["gesture_ull"] == true}, " +
-                    "p5Gestures = ${d["p5_gestures"]?.let { str(it) } ?: "null"}, ui4Gestures = ${ui4(d["ui4_gestures"])}, leAudio = ${d["le_audio"] == true}, " +
+                    "p5Gestures = ${d["p5_gestures"]?.let { str(it) } ?: "null"}, ui4Gestures = ${ui4(d["ui4_gestures"])}, scanFirst = ${d["scan_first"] == true}, leAudio = ${d["le_audio"] == true}, " +
                     "ancSubModes = ${(d["anc_sub_modes"] as List<*>? ?: emptyList<Any>()).joinToString(", ", "listOf(", ")") { str(it) }}, " +
                     "assistants = ${(d["assistants"] as List<*>? ?: emptyList<Any>()).joinToString(", ", "listOf(", ")") { str(it) }}, alexaAfter = ${d["alexa_after"]?.let { str(it) } ?: "null"}, " +
                     "assistantHeadband = ${d["assistant_headband"] == true}, hotword = ${d["hotword"] == true}),",
@@ -1296,7 +1297,7 @@ abstract class GenerateNothingTables : DefaultTask() {
                 out.appendLine("            NothingConfig(")
                 out.appendLine("                minFirmware = ${c["min_firmware"]?.let(::str) ?: "null"}, maxFirmware = ${c["max_firmware"]?.let(::str) ?: "null"},")
                 out.appendLine("                anc = ${strings(c["anc"])}, eqPresets = ${c["eq_presets"]}, bassBoost = ${c["bass_boost"]}, spatialAudio = ${c["spatial_audio"]},")
-                out.appendLine("                codecs = ${strings(c["codecs"])}, earDetection = ${c["ear_detection"]}, lowLatency = ${c["low_latency"]}, fitTest = ${c["fit_test"] == true}, dualConnection = ${c["dual_connection"] == true}, diracOpteo = ${c["dirac_opteo"] == true}, personalizedAnc = ${c["personalized_anc"] == true}, powerOffTime = ${c["power_off_time"] == true}, callTransparency = ${c["call_transparency"] == true}, advancedEq = ${c["advanced_eq"] == true}, leakageProtection = ${c["leakage_protection"] == true},")
+                out.appendLine("                codecs = ${strings(c["codecs"])}, earDetection = ${c["ear_detection"]}, lowLatency = ${c["low_latency"]}, fitTest = ${c["fit_test"] == true}, dualConnection = ${c["dual_connection"] == true}, diracOpteo = ${c["dirac_opteo"] == true}, personalizedAnc = ${c["personalized_anc"] == true}, powerOffTime = ${c["power_off_time"] == true}, callTransparency = ${c["call_transparency"] == true}, advancedEq = ${c["advanced_eq"] == true}, leakageProtection = ${c["leakage_protection"] == true}, spatialModes = ${strings(c["spatial_modes"] ?: emptyList<String>())},")
                 out.appendLine("                gestures = $gestures,")
                 @Suppress("UNCHECKED_CAST")
                 val simple = c["simple_eq"] as Map<String, Any?>?
@@ -1952,6 +1953,8 @@ abstract class GenerateEarfunTables : DefaultTask() {
             out.appendLine("        quality = ${strings(d["quality"])}, ldacAptxConflict = ${d["ldac_aptx_conflict"]}, ldacMultipointConflict = ${d["ldac_multipoint_conflict"]},")
             out.appendLine("        ldacGameConflict = ${d["ldac_game_conflict"]}, multipointRestart = ${d["multipoint_restart"]}, restart = ${d["restart"]}, powerOff = ${d["power_off"]},")
             out.appendLine("        voiceLanguages = ${strings(d["voice_languages"])}, promptVolumes = ${strings(d["prompt_volumes"])}, buttons = $buttons, extras = ${strings(d["extras"])},")
+            val pids = (d["pids"] as List<*>?).orEmpty().joinToString(", ", "listOf(", ")") { ints(it) }
+            out.appendLine("        pids = $pids,")
             out.appendLine("    ),")
         }
         out.appendLine(")")
@@ -3858,4 +3861,66 @@ abstract class GenerateEdifierTables : DefaultTask() {
 val generateEdifierTables = tasks.register<GenerateEdifierTables>("generateEdifierTables") {
     commandsJson = rootProject.layout.projectDirectory.file("../data/edifier/commands.json")
     outputDir = layout.buildDirectory.dir("generated/edifier")
+}
+
+val generateXiaomiTables = tasks.register<GenerateBrandTables>("generateXiaomiTables") {
+    commandsJson = rootProject.layout.projectDirectory.file("../data/xiaomi/commands.json")
+    brandClass = "Xiaomi"
+    packageName = "io.github.omegadestroyer.pairfree.protocol.xiaomi"
+    outputDir = layout.buildDirectory.dir("generated/xiaomi")
+}
+
+/** Xiaomi's per-product function table (data/xiaomi/products.json): which functions each product has, with the gesture actions, levels, effects and scenes it offers. */
+abstract class GenerateXiaomiProductTables : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val productsJson: RegularFileProperty
+
+    @get:Input
+    abstract val packageName: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        @Suppress("UNCHECKED_CAST")
+        val data = JsonSlurper().parse(productsJson.get().asFile) as Map<String, Any?>
+        fun str(value: Any?) = "\"" + (value as String).replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+        val out = StringBuilder()
+        out.appendLine("// Generated from data/xiaomi/products.json by the generateXiaomiProductTables task. Do not edit.")
+        out.appendLine("package ${packageName.get()}")
+        out.appendLine()
+        out.appendLine("/** One product: the ids its earbuds report (item 3 of the target info) and, per function id of the app, the lists the app's server gave for it. */")
+        out.appendLine("public class XiaomiProduct(public val name: String, public val vendor: Int, public val product: Int, public val funcs: Map<Int, Map<String, List<Int>>>)")
+        out.appendLine()
+        out.appendLine("public object XiaomiProducts {")
+        out.appendLine("    public val ALL: List<XiaomiProduct> = listOf(")
+        @Suppress("UNCHECKED_CAST")
+        for (p in (data["products"] as List<Map<String, Any?>>)) {
+            val funcs = (p["funcs"] as Map<String, Map<String, List<Number>>>).entries.joinToString(", ", "mapOf(", ")") { (id, facts) ->
+                "${id.toInt()} to " + if (facts.isEmpty()) "emptyMap()" else facts.entries.joinToString(", ", "mapOf(", ")") { (k, v) ->
+                    "${str(k)} to " + v.joinToString(", ", "listOf(", ")") { it.toInt().toString() }
+                }
+            }
+            out.appendLine("        XiaomiProduct(${str(p["name"])}, ${(p["vendor"] as Number).toInt()}, ${(p["product"] as Number).toInt()}, $funcs),")
+        }
+        out.appendLine("    )")
+        out.appendLine()
+        out.appendLine("    private fun key(name: String) = name.lowercase().filter { it.isLetterOrDigit() }")
+        out.appendLine()
+        out.appendLine("    public fun byIds(vendor: Int, product: Int): XiaomiProduct? = ALL.firstOrNull { it.vendor == vendor && it.product == product }")
+        out.appendLine()
+        out.appendLine("    public fun byName(name: String): XiaomiProduct? = ALL.firstOrNull { key(it.name) == key(name) }")
+        out.appendLine("}")
+        val dir = outputDir.get().asFile.resolve(packageName.get().replace('.', '/'))
+        dir.mkdirs()
+        dir.resolve("XiaomiProducts.kt").writeText(out.toString())
+    }
+}
+
+val generateXiaomiProductTables = tasks.register<GenerateXiaomiProductTables>("generateXiaomiProductTables") {
+    productsJson = rootProject.layout.projectDirectory.file("../data/xiaomi/products.json")
+    packageName = "io.github.omegadestroyer.pairfree.protocol.xiaomi"
+    outputDir = layout.buildDirectory.dir("generated/xiaomiProducts")
 }

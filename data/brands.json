@@ -254,5 +254,13 @@
     "page": "docs/devices/edifier.md",
     "slug": "edifier",
     "table": "gen_edifier_table"
+  },
+  "xiaomi": {
+    "maker": "XIAOMI",
+    "name": "Xiaomi",
+    "class": "Xiaomi",
+    "page": "docs/devices/xiaomi.md",
+    "slug": "xiaomi",
+    "table": "gen_xiaomi_table"
   }
 }
