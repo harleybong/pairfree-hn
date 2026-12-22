@@ -11,6 +11,7 @@ import io.github.omegadestroyer.pairfree.protocol.BatteryLevel
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Form
+import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.shell.ArtDrawing
 import io.github.omegadestroyer.pairfree.shell.DesktopStrings
 import io.github.omegadestroyer.pairfree.shell.deviceArt
@@ -40,9 +41,9 @@ internal class HomeScreen(
     fun build(wide: Boolean, extra: List<Widget> = emptyList(), top: List<Widget> = emptyList()): Widget {
         val header = header()
         val battery = battery()
-        // Noise control stays visible on the home screen, mirroring Android; settings, EQ and quick switches live in their detail tabs.
+        // Noise control and the quick switches stay visible on the home screen, mirroring Android.
         val left = listOfNotNull(battery, if (state.supports(Command.ANC_MODE)) noiseControl() else null)
-        val right = extra
+        val right = listOfNotNull(quickSwitches()) + extra
         val body: Widget = if (wide && left.isNotEmpty() && right.isNotEmpty()) {
             Row(listOf(Column(left, 16f), Column(right, 16f)), gap = 16f, weights = listOf(1f, 1f))
         } else {
@@ -177,11 +178,22 @@ internal class HomeScreen(
         val rows = switches.chunked(2).map { row ->
             Row(row.map { (command, title) -> switchTile(command, s.text(title)) } + if (row.size == 1) listOf(Spacer(0f)) else emptyList(), 8f)
         }
-        return Panel(Column(listOf(label(s.text("quick_switches"))) + rows, 10f))
+        val blockedNote = if (switches.any { state.blockedByLdac(it.first, model) }) {
+            Label(s.text("needs_ldac_off"), theme.small, theme.secondaryText)
+        } else {
+            null
+        }
+        return Panel(Column(listOf(label(s.text("quick_switches"))) + rows + listOfNotNull(blockedNote), 10f))
     }
 
     private fun switchTile(command: Command, title: String): Widget {
         val on = state.switch(command) == true
-        return Button("$title  ·  ${s.text(if (on) "on" else "off")}", "switch_${command.name}", primary = on) { act { set(command, if (on) 0 else 1) } }
+        val blocked = state.blockedByLdac(command, model)
+        return Button(
+            "$title  ·  ${s.text(if (on) "on" else "off")}",
+            "switch_${command.name}",
+            primary = on && !blocked,
+            enabled = !blocked,
+        ) { act { set(command, if (on) 0 else 1) } }
     }
 }
