@@ -62,12 +62,23 @@ private const val CLASS_NAME = "PairFreeWindow"
 private const val WM_RUN: UInt = 0x8005u
 private val pendingRuns = kotlin.concurrent.AtomicReference<List<() -> Unit>>(emptyList())
 
+/** 1 while a redraw message is waiting, so a burst of state changes asks for one frame. */
+private val redrawPending = kotlin.concurrent.AtomicInt(0)
+
+/** The animation timer, and the interval it is armed with (0 when it is off). */
+private const val TIMER_ID: ULong = 1uL
+
 private fun runOnUi(block: () -> Unit) {
     while (true) {
         val old = pendingRuns.value
         if (pendingRuns.compareAndSet(old, old + block)) break
     }
     PostMessageW(State.window, WM_RUN, 0u, 0)
+}
+
+private fun requestRedraw() {
+    if (!redrawPending.compareAndSet(0, 1)) return
+    PostMessageW(State.window, WM_REDRAW, 0u, 0)
 }
 
 /** The window's state: Windows calls back into plain functions, so what they need is kept here. */
@@ -94,6 +105,27 @@ private object State {
     /** The system's colours, kept between frames: reading them means two registry lookups. */
     var colors: SystemColors? = null
     var colorsAsked: TimeMark? = null
+
+    /** The interval the animation timer is armed with; 0 when it is off. */
+    var timerInterval = 0
+}
+
+/** Runs the animation timer only while a page moves and the window is really on screen. */
+private fun syncTimer() {
+    val window = State.window ?: return
+    val app = State.app
+    val wanted = if (app != null && app.animating && IsWindowVisible(window) != 0 && IsIconic(window) == 0) {
+        app.frameDelayMs.coerceAtLeast(16)
+    } else {
+        0
+    }
+    if (wanted == State.timerInterval) return
+    if (wanted == 0) {
+        if (State.timerInterval != 0) KillTimer(window, TIMER_ID)
+    } else {
+        SetTimer(window, TIMER_ID, wanted.toUInt(), null)
+    }
+    State.timerInterval = wanted
 }
 
 private inline fun <reified F : Function<*>> user32(name: String): CPointer<CFunction<F>>? =
@@ -249,12 +281,14 @@ private fun showWindow(window: HWND?) {
     SetForegroundWindow(window)
     // Back on view: the QCY control released on hiding reconnects.
     State.app?.windowShown()
+    syncTimer()
 }
 
 /** Hides the window to the tray and tells the app, which releases a QCY control channel. */
 private fun hideToTray(window: HWND?) {
     ShowWindow(window, SW_HIDE)
     State.app?.windowHidden()
+    syncTimer()
 }
 
 private fun saveBounds(window: HWND?) {
@@ -274,8 +308,8 @@ private fun onClose(window: HWND?) {
     if (settings != null && settings.closeAction == null) {
         val answer = MessageBoxW(window, State.app?.closeQuestion ?: "", "Sonin", (MB_YESNOCANCEL or MB_ICONQUESTION).convert())
         when (answer) {
-            IDYES -> { action = CloseAction.TRAY; settings?.closeAction = CloseAction.TRAY }
-            IDNO -> { action = CloseAction.EXIT; settings?.closeAction = CloseAction.EXIT }
+            IDYES -> { action = CloseAction.TRAY; settings.closeAction = CloseAction.TRAY }
+            IDNO -> { action = CloseAction.EXIT; settings.closeAction = CloseAction.EXIT }
             else -> return
         }
     }
@@ -293,7 +327,13 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             InvalidateRect(window, null, 0)
             return 0
         }
-        WM_REDRAW -> { updateTray(); InvalidateRect(window, null, 0); return 0 }
+        WM_REDRAW -> {
+            redrawPending.value = 0
+            updateTray()
+            InvalidateRect(window, null, 0)
+            syncTimer()
+            return 0
+        }
         // Fixed size: no maximize, no fullscreen and no resizing. The style below drops the thick frame
         // and the maximize box; this also refuses the system commands behind double click on the title
         // bar, shortcuts and the system menu's size entry. Minimizing and closing to the tray stay.
@@ -304,9 +344,13 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         }
         WM_SIZE.toUInt() -> {
             if (w.toInt() == SIZE_MINIMIZED && State.settings?.minimizeToTray == true) { hideToTray(window); return 0 }
+            // Minimised without a tray: nobody sees a running test or tone either, but the
+            // control channel stays open, as it did before the timer work.
+            if (w.toInt() == SIZE_MINIMIZED) State.app?.windowMinimized()
             State.width = (l.toInt() and 0xFFFF)
             State.height = ((l.toInt() shr 16) and 0xFFFF)
             InvalidateRect(window, null, 0)
+            syncTimer()
             return 0
         }
         WM_MOUSEMOVE.toUInt() -> {
@@ -333,7 +377,7 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         }
         WM_DPICHANGED.toUInt() -> {
             State.scale = (w.toInt() and 0xFFFF) / 96f
-            val r = l.toLong().toCPointer<RECT>()?.pointed
+            val r = l.toCPointer<RECT>()?.pointed
             if (r != null) SetWindowPos(window, null, r.left, r.top, r.right - r.left, r.bottom - r.top, (SWP_NOZORDER or SWP_NOACTIVATE).convert())
             return 0
         }
@@ -365,7 +409,11 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             return 0
         }
         WM_TIMER.toUInt() -> {
-            if (app?.animating == true) InvalidateRect(window, null, 0)
+            if (app?.animating == true && IsWindowVisible(window) != 0 && IsIconic(window) == 0) {
+                InvalidateRect(window, null, 0)
+            } else {
+                syncTimer()
+            }
             return 0
         }
         WM_SHOW_APP -> { if (!restartIfProgramReplaced(window)) showWindow(window); return 0 }
@@ -474,7 +522,6 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     val window = CreateWindowExW(0u, name, "Sonin".wcstr.ptr, style, wx, wy, ww, wh, null, null, instance, null)
     State.window = window
     State.settings = settings
-    SetTimer(window, 1u, 50u, null)
     trayCall(NIM_ADD.convert())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val host = object : io.github.omegadestroyer.pairfree.ui.Host {
@@ -500,6 +547,8 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
         override val settingsPath: String = settingsPath
 
         override fun openTextFile(): String? = FileDialogs.openText(window)
+
+        override fun openFile(pattern: String): Pair<String, ByteArray>? = FileDialogs.openBytes(window, pattern)
 
         override fun saveTextFile(name: String, text: String): Boolean = FileDialogs.saveText(window, name, text)
 
@@ -555,10 +604,11 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
             ShellExecuteW(null, "open", url, null, null, SW_SHOWNORMAL)
         }
     }
-    State.app = create(host) { PostMessageW(window, WM_REDRAW, 0u, 0) }
+    State.app = create(host) { requestRedraw() }
     State.app?.started()
     ShowWindow(window, if (settings.startMinimized) (if (settings.minimizeToTray) SW_HIDE else SW_SHOWMINNOACTIVE) else SW_SHOW)
     UpdateWindow(window)
+    syncTimer()
     val msg = alloc<MSG>()
     while (GetMessageW(msg.ptr, null, 0u, 0u) > 0) {
         TranslateMessage(msg.ptr)

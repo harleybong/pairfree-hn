@@ -94,6 +94,9 @@ interface Host {
     /** Lets the user pick a text file and returns its text, or null when none was picked or it cannot be read. */
     fun openTextFile(): String?
 
+    /** Lets the user pick a file of the [pattern] kind (such as "*.mp3") and returns its name and bytes, or null when none was picked or it cannot be read. */
+    fun openFile(pattern: String): Pair<String, ByteArray>?
+
     /** Lets the user choose where to save [text], suggesting [name]; false when none was chosen or it could not be written. */
     fun saveTextFile(name: String, text: String): Boolean
 
@@ -322,6 +325,17 @@ class DesktopApp(
     /** True while a screen shows something that moves with time: a test, or a profile applying. */
     val animating: Boolean get() = page?.animating == true || applyingProfile != null
 
+    /** How often the platform should ask for a frame while [animating]. */
+    val frameDelayMs: Int get() = page?.frameDelayMs ?: 50
+
+    /**
+     * The window was minimised without going to the tray: stop a tone or a test that would otherwise run
+     * unseen. The control channel stays, as it did before; hiding to the tray is [windowHidden].
+     */
+    fun windowMinimized() {
+        page?.windowHidden()
+    }
+
     private fun openPage(p: Page) {
         page?.stop()
         page = p
@@ -360,6 +374,7 @@ class DesktopApp(
             invalidate()
         },
         openUrl = { host.openUrl(it) },
+        pickFile = { pattern -> host.openFile(pattern) },
         changed = { invalidate() },
     )
 
@@ -631,7 +646,7 @@ class DesktopApp(
         val strings: DesktopStrings,
         val devices: List<Paired>,
         val current: Paired?,
-        val state: EarbudState,
+        val battery: String?,
         val status: LinkStatus,
         val tab: Tab,
         val section: Section,
@@ -645,12 +660,33 @@ class DesktopApp(
     private var sidebarCache: Widget? = null
     private var sidebarKey: SidebarKey? = null
 
+    private data class SettingsKey(
+        val theme: Theme,
+        val strings: DesktopStrings,
+        val language: String?,
+        val look: String,
+        val closeAction: CloseAction?,
+        val minimizeToTray: Boolean,
+        val startMinimized: Boolean,
+        val checkForUpdates: Boolean?,
+        val update: UpdateState,
+        val settingsPath: String,
+        val canInstallUpdates: Boolean,
+        val layoutClassic: Boolean,
+        val autoStart: Boolean?,
+    )
+
+    private var settingsCache: Widget? = null
+    private var settingsKey: SettingsKey? = null
+
     private fun sidebar(theme: Theme): Widget {
         val s = strings
         val state = connection.state.value
         val status = connection.status.value
         val current = device
-        val key = SidebarKey(theme, s, devices, current, state, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address, peerGroups().size)
+        val shown = current?.let { if (soundOnly(it, status)) lastReadingState(it) else state }
+        val battery = shown?.let { batteryLine(it, current?.let { d -> modelOf(d, it)?.form } ?: Form.EARBUDS) }
+        val key = SidebarKey(theme, s, devices, current, battery, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address, peerGroups().size)
         val cached = sidebarCache
         if (cached != null && key == sidebarKey) return cached
         if (settings.layoutClassic) return classicSidebar(theme, current, state, status).also {
@@ -751,6 +787,29 @@ class DesktopApp(
         return batteryLineParts(form).mapNotNull { (prefix, command) -> part(prefix, command) }
             .takeIf { it.isNotEmpty() }?.joinToString("  ")
     }
+
+    private data class ContentKey(
+        val theme: Theme,
+        val strings: DesktopStrings,
+        val wide: Boolean,
+        val tab: Tab,
+        val device: Paired?,
+        val state: EarbudState,
+        val status: LinkStatus,
+        val extra: Any?,
+        val eq: EqState?,
+        val eqBand: Int,
+        val eqMessage: String?,
+        val eqAboutQ: Boolean,
+        val controlsSide: Side,
+        val reportCopied: Boolean,
+        val rows: List<Widget>,
+        val homeReading: String?,
+        val currentMonth: Int,
+    )
+
+    private var contentCache: Widget? = null
+    private var contentKey: ContentKey? = null
 
     /** The main area: the section title and subtitle, the light and dark theme button, then the section itself. */
     private fun content(theme: Theme, wide: Boolean): Widget {
@@ -917,26 +976,57 @@ class DesktopApp(
         }
         if (status !is LinkStatus.Connected && status !is LinkStatus.Reconnecting && status !is LinkStatus.Connecting) return Label(s.text("connecting"), theme.heading)
         page?.let { return it.build(state) }
+        val tabRows = when (tab) {
+            Tab.HOME -> rows(SettingTab.HOME, theme)
+            Tab.SOUND -> rows(SettingTab.SOUND, theme)
+            Tab.CONTROLS -> rows(SettingTab.CONTROLS, theme)
+            Tab.DEVICE -> rows(SettingTab.DEVICE, theme)
+            else -> emptyList()
+        }
+        val nowSeconds = kotlin.time.Clock.System.now().epochSeconds
+        val homeReading = if (tab == Tab.HOME) {
+            val part = if ((modelOf(current, state)?.form ?: Form.EARBUDS) == Form.EARBUDS) BatteryPart.CASE else BatteryPart.LEFT
+            val last = connection.batteryHistory(current.address)?.lastReading(part, nowSeconds)
+            lastReadingText(s, last?.epochSeconds, nowSeconds, connection.localTime())
+        } else {
+            null
+        }
+        val currentMonth = connection.localTime()?.let { BatteryMonths.key(it.year, it.month) } ?: 0
+        val key = ContentKey(
+            theme,
+            s,
+            wide,
+            tab,
+            current,
+            state,
+            status,
+            connection.extra.value,
+            equalizer.state.value,
+            eqBand,
+            eqMessage,
+            eqAboutQ,
+            controlsSide,
+            reportCopied,
+            tabRows,
+            homeReading,
+            currentMonth,
+        )
+        contentCache?.takeIf { key == contentKey }?.let { return it }
         return when (tab) {
             Tab.HOME -> HomeScreen(
                 ::act, current, state, status is LinkStatus.Connected, s, theme,
-                lastReading = run {
-                    val now = kotlin.time.Clock.System.now().epochSeconds
-                    val part = if ((modelOf(current, state)?.form ?: Form.EARBUDS) == Form.EARBUDS) BatteryPart.CASE else BatteryPart.LEFT
-                    val last = connection.batteryHistory(current.address)?.lastReading(part, now)
-                    lastReadingText(s, last?.epochSeconds, now, connection.localTime())
-                },
+                lastReading = homeReading,
                 onBattery = { openBattery(current, theme) },
                 batteryHistory = connection.batteryHistory(current.address),
-                nowSeconds = kotlin.time.Clock.System.now().epochSeconds,
-                currentMonth = connection.localTime()?.let { BatteryMonths.key(it.year, it.month) } ?: 0,
+                nowSeconds = nowSeconds,
+                currentMonth = currentMonth,
             ).build(
                 wide,
                 emptyList(),
             )
-            Tab.SOUND -> Column(listOf(SoundScreen(equalizer.state.value, eqActions, eqBand, eqMessage, s, theme, soundCallbacks, hearingOpener(current), eqAboutQ).build()) + rows(SettingTab.SOUND, theme), 16f)
+            Tab.SOUND -> Column(listOf(SoundScreen(equalizer.state.value, eqActions, eqBand, eqMessage, s, theme, soundCallbacks, hearingOpener(current), eqAboutQ).build()) + tabRows, 16f)
             Tab.CONTROLS -> ControlsTab(
-                current, state, (connection.extra.value as? SoundcoreState)?.let(SoundcoreTouch::of), rows(SettingTab.CONTROLS, theme), controlsSide, rowState, s, theme,
+                current, state, (connection.extra.value as? SoundcoreState)?.let(SoundcoreTouch::of), tabRows, controlsSide, rowState, s, theme,
                 ControlsCallbacks(
                     set = { command, payload -> act { set(command, *payload) } },
                     changeTouch = { make -> act { (driver as? SoundcoreDriver)?.changeTouch(make) } },
@@ -947,7 +1037,7 @@ class DesktopApp(
                 ),
             ).build()
             Tab.DEVICE -> DeviceTab(
-                current, state, modelOf(current, state), rows(SettingTab.DEVICE, theme), reportCopied, rowState, s, theme,
+                current, state, modelOf(current, state), tabRows, reportCopied, rowState, s, theme,
                 DeviceCallbacks(
                     set = { command, payload -> act { set(command, *payload) } },
                     confirm = rowCallbacks.confirm,
@@ -976,6 +1066,9 @@ class DesktopApp(
                 ),
             ).build()
             else -> Label(s.text(tab.titleKey), theme.title)
+        }.also {
+            contentCache = it
+            contentKey = key
         }
     }
 
@@ -1126,6 +1219,22 @@ class DesktopApp(
 
     private fun settingsScreen(theme: Theme): Widget {
         val s = strings
+        val key = SettingsKey(
+            theme,
+            s,
+            settings.language,
+            settings.look,
+            settings.closeAction,
+            settings.minimizeToTray,
+            settings.startMinimized,
+            settings.checkForUpdates,
+            update,
+            host.settingsPath,
+            host.canInstallUpdates,
+            settings.layoutClassic,
+            if (host.supportsAutoStart) host.isAutoStartEnabled() else null,
+        )
+        settingsCache?.takeIf { key == settingsKey }?.let { return it }
         fun label(text: String) = Label(text, theme.labelFont, theme.label, caps = true)
         val tags = DesktopStrings.languages
         val languageNames = tags.map { s.text("language_" + it.replace('-', '_')) }
@@ -1194,7 +1303,10 @@ class DesktopApp(
                 Label(s.text("desktop_settings_file", host.settingsPath), theme.small, theme.secondaryText),
             ),
             16f,
-        )
+        ).also {
+            settingsCache = it
+            settingsKey = key
+        }
     }
 
     /** The connection report for the last failed attempt, as Android offers it; null when nothing failed. */
@@ -1305,6 +1417,7 @@ class DesktopApp(
      * time a connected QCY channel is released, a tray notice says why, once.
      */
     fun windowHidden() {
+        page?.windowHidden()
         windowShown = false
         connection.setForeground(false)
         if (!host.qcyControlSupported) {
