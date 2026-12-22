@@ -286,6 +286,7 @@ class GattLink(
                 return
             }
             write = w
+            log?.invoke("gatt: service ${service?.uuid}, notify ${notify.uuid}, write ${w.uuid} (properties ${w.properties}), mtu $mtu")
             raw = service.getCharacteristic(RAW)
             level = if (batteryLevel) gatt.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_LEVEL) else null
             metadata = startupQuery?.let {
@@ -585,7 +586,7 @@ class GattLink(
             if (status != BluetoothGatt.GATT_SUCCESS) throw IOException("write failed (status $status)")
         }
         sentBytes += frame.size
-        log?.let { it("send ${frame.joinToString("") { "%02x".format(it) }}") }
+        log?.let { it("send ${frame.joinToString("") { "%02x".format(it) }} (${frame.size} bytes, mtu $mtu)") }
         Unit
     }
 

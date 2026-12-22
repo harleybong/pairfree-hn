@@ -410,7 +410,7 @@ internal fun ConnectedScreen(
                         )
                     }
                     currentSub == EarbudsSub.CONTROLS -> SubScreen(stringResource(R.string.tab_controls), { sub = null }) {
-                        ControlsScreen(device, state, actions, touch, settings)
+                        ControlsScreen(device, state, actions, touch, settings, model)
                     }
                     currentSub == EarbudsSub.ANC -> SubScreen(stringResource(R.string.noise_control), { sub = null }) {
                         TabContent {
@@ -464,7 +464,7 @@ internal fun ConnectedScreen(
                         )
                     }
                     sub == EarbudsSub.CONTROLS -> SubScreen(stringResource(R.string.tab_controls), { sub = null }) {
-                        ControlsScreen(device, state, actions, touch, settings)
+                        ControlsScreen(device, state, actions, touch, settings, model)
                     }
                     sub == EarbudsSub.ANC -> SubScreen(stringResource(R.string.noise_control), { sub = null }) {
                         TabContent {
@@ -711,6 +711,7 @@ private fun HomeScreen(
                     }
                     if (batteries.isEmpty()) {
                         if (AppleModels.bcd(device.name) != null) Label(stringResource(R.string.beats_bcd_home))
+                        else if (state.pairing == 0) Label(stringResource(R.string.waiting_pairing))
                         else if (!reportOnly) Label(stringResource(R.string.reading))
                     } else {
                         // Tick while on view so the last reading keeps up even

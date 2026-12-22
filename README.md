@@ -1,22 +1,44 @@
 # Sonin: open-source app for earbuds and headphones, on Android, Windows and Linux
 
-**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream v0.30.0.** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
+**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream v0.31.0.** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
 
-## What this fork adds
+## Sonin x PairFree original
 
-- **Brazilian Portuguese and Spanish.** The whole app in pt-BR and in Spanish, on Android and on Windows, following the system language with a manual choice in the settings.
-- **Soundcore P31i game mode, with multipoint and LDAC at the same time.** The official Soundcore app turns multipoint and LDAC off when game mode is on; here all three stay on together. Tried on real earbuds.
-- **QCY MeloBuds A30 game mode.** The A30's game mode (item 4A) is wired up and tried on real earbuds: it stays on together with two devices while LDAC is off, and the earbuds restart when it opens or closes.
-- **Edifier, the Edifier Connect catalogue.** 269 products are catalogued: 266 Bluetooth models with a unique search UUID (237 also resolve by a guessed Bluetooth name) and 3 USB-C products catalogued only, with battery, noise control, EQ presets, game mode and scene, LDAC and LHDC, multipoint, renaming and button modes where each model offers them. The Windows program was tried with a real W820NB Plus; the other 265 Bluetooth models await a hardware test. The fork also remembers the name and button modes you set and re-applies them when the headphones connect: the official app lets them fall back to the defaults when the headphones are switched off.
-- **A Windows installer.** The original's Windows program has no installer; this fork ships `sonin-v<version>-setup.exe`, an option to start with Windows, and keeps its settings in `%APPDATA%\Sonin\Sonin.toml` instead of next to the program (settings from before the rename migrate there), so they survive in Program Files.
+Sonin is a fork of the original PairFree, kept in sync with it every week. The protocols, the brand support and most screens come from the original, and credit for that work stays with its authors. What Sonin adds or changes is this:
+
+- **Look and navigation.** A graphite and orange interface, a smart bottom bar that shows only what fits the current state and animates when the context changes, a tablet layout from 600dp, and a Windows program that mirrors the Android screens.
+- **Quick access.** Quick shortcuts on the home screen, with noise cancelling (ANC) and game mode right on Home, plus profiles, Android automation, home screen widgets and a status notification.
+- **Battery forecast.** A learned estimate of the time left and the time to full charge, based on real use of each device, not a fixed factor.
+- **QCY firmware panel.** A Firmware panel for QCY earbuds that checks the official QCY source when you tap it and sends you to the official app to update. Sonin does not flash firmware itself.
+- **Three languages from the fork.** Brazilian Portuguese, English and Spanish, following the system language with a manual choice in Settings. The other translations from the original stay available too, including French, which the original completed in v0.31.0.
+- **Support button.** A Ko-fi button for anyone who wants to support the fork. It opens in your browser and only when you tap it.
+- **Extra compatibility.** QCY MeloBuds A30 game mode tried on real earbuds, Soundcore P31i game mode with multipoint and LDAC at the same time, and the Edifier catalogue (269 products, with the W820NB Plus tried on Windows and the rest awaiting a hardware test). QCY H3S support is being searched for and is not ready yet. JBL soundbars and the LG XBOOM Go PK5 are planned for the Friday package and are not presented as ready here.
+- **Windows installer and updates.** The original Windows program has no installer. Sonin ships `sonin-v<version>-setup.exe`, an option to start with Windows, settings in `%APPDATA%\Sonin\Sonin.toml`, and a migrated shortcut from the old name. Android and Windows check this fork's releases for updates, not the original's. On Android the check runs only when you tap it, and the new APK is handed to the system installer. On Windows a download is installed only after its signature checks against this fork's own release key.
 - **Android battery and RAM.** The status notification and the device screen poll less often when nothing is changing.
-- **Updates from this fork.** Android and Windows check this fork's releases for updates, not the original's. On Android the check runs only when you tap it, and the new APK is handed to the system installer. On Windows a download is installed only after its signature checks against this fork's own release key.
+- **Weekly sync.** The fork is synced with the original PairFree every week, so upstream fixes and new brands arrive here too, under the Sonin name and version.
+
+### New from PairFree v0.31.0
+
+These come from the original project and are now in Sonin as well:
+
+- **Xiaomi, Redmi and POCO.** 36 models catalogued, with battery, noise control, equalizer, touch controls and switches where each model offers them. None has been tried on real earbuds yet, so support awaits a hardware test.
+- **Parametric equalizer.** Jabra Gnp, Moondrop GAIA, the Sennheiser IE 80S BT and Soundcore parametric models take the user frequency and Q where the write carries them, except the Soundcore Space 2 Pro pair, whose firmware ignores the frequency it is sent.
+- **Moondrop MP3 upload.** An MP3 can be uploaded to the storage of Moondrop earbuds that have it. This is built but not yet tried on earbuds, and delete and format are never sent.
+- **OnePlus, OPPO and realme.** More models tried on real earbuds (OnePlus Nord Buds 3 Pro, realme Buds Air7, Buds T200 Lite and Buds T310), plus case battery fixes.
+- **French.** The French translation of the original text is complete.
+- **More tried models and catalogue updates.** Sony WH-1000XM4 and moto buds 2 tried on real earbuds, and Huawei and Honor up to 54 models.
 
 PairFree is a free, open-source app that controls wireless earbuds and headphones of many brands from one place, on **Android, Windows and Linux**. It
 is an alternative to the Soundcore, Bose Music, JBL Headphones, Sony | Sound Connect, Galaxy Wearable, Nothing X, PeatsAudio (SOUNDPEATS), QCY,
 1MORE, EarFun, Melomania (Cambridge Audio), Sennheiser Smart Control, Jabra Sound+, Skullcandy, HUAWEI AI Life, HeyMelody and realme Link (OnePlus, OPPO and realme), Baseus,
-Dell Audio, Fairbuds and Edifier Connect apps, and a way to change AirPods and Pixel Buds settings on Android: noise cancelling, the equalizer, touch controls and more,
+Dell Audio, Fairbuds, Edifier Connect and Xiaomi Earbuds apps, and a way to change AirPods and Pixel Buds settings on Android: noise cancelling, the equalizer, touch controls and more,
 with no account, no analytics and no server in between.
+
+## Interface
+
+![Sonin on Android, connected to a QCY MeloBuds A30](assets/sonin-android-a30.jpg)
+
+Sonin on Android, connected to a QCY MeloBuds A30, showing battery by part with the learned forecast, quick shortcuts and the smart bottom bar.
 
 ## Why this project exists
 
@@ -45,7 +67,7 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | **Windows** 10 or 11, 64-bit | `sonin-v<version>-setup.exe` (installer) or portable `Sonin.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v2.0.6. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v2.0.7. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 
@@ -142,7 +164,7 @@ comes from the brands' own apps, other open-source projects and the reports of p
 | [SOUNDPEATS](docs/devices/soundpeats.md) | 88 | Air4 Pro, Air5 Pro+, C30, Clip1, H3, POP Clip2, T3 Pro, TRUEFREE Clip C10 |
 | [Soundcore (Anker)](docs/devices/soundcore.md) | 83 | AeroClip, Liberty 4 NC, Life Tune, Tune, Life Tune XR, P30i, R50i NC, Q20I, Sleep A20, Space A40, soundcore H30i, soundcore P42i |
 | [Samsung Galaxy Buds](docs/devices/samsung.md) | 16 | Buds3 Pro |
-| [Sony](docs/devices/sony.md) | 24 | WF-1000XM5, WF-1000XM6, WF-C500 |
+| [Sony](docs/devices/sony.md) | 24 | WF-1000XM5, WF-1000XM6, WF-C500, WH-1000XM4 |
 | [Bose](docs/devices/bose.md) | 22 | QC Ultra 2 HP, QuietComfort Headphones |
 | [JBL](docs/devices/jbl.md) | 112 | Endurance Peak 4, Live Buds 3, TUNE BUDS, Tour Pro 3, Wave Beam 2, Wave Buds 2 |
 | [AirPods and Beats](docs/devices/apple.md) | 30 | AirPods Max 2, AirPods Pro 2 (USB-C), AirPods Pro 3 |
@@ -152,11 +174,11 @@ comes from the brands' own apps, other open-source projects and the reports of p
 | [1MORE](docs/devices/1more.md) | 48 | — |
 | [EarFun](docs/devices/earfun.md) | 27 | — |
 | [Cambridge Audio](docs/devices/cambridge.md) | 8 | — |
-| [OnePlus, OPPO and realme](docs/devices/oneplus.md) | 119 | OPPO Enco Buds2 Pro, OnePlus Buds 4 |
+| [OnePlus, OPPO and realme](docs/devices/oneplus.md) | 119 | OPPO Enco Buds2 Pro, OnePlus Buds 4, OnePlus Nord Buds 3 Pro, realme Buds Air7, realme Buds T200 Lite, realme Buds T310 |
 | [Sennheiser](docs/devices/sennheiser.md) | 29 | Momentum 5 Wireless |
 | [Jabra](docs/devices/jabra.md) | 34 | Jabra Elite 7 Active, Jabra Elite Active 75t |
 | [Skullcandy](docs/devices/skullcandy.md) | 56 | — |
-| [Huawei and Honor](docs/devices/huawei.md) | 52 | HUAWEI Eyewear 2 |
+| [Huawei and Honor](docs/devices/huawei.md) | 54 | HUAWEI Eyewear 2 |
 | [Baseus](docs/devices/baseus.md) | 140 | — |
 | [Dell Audio](docs/devices/dell.md) | 9 | EB525 |
 | [Fairphone](docs/devices/fairbuds.md) | 5 | — |
@@ -164,10 +186,11 @@ comes from the brands' own apps, other open-source projects and the reports of p
 | [Yandex](docs/devices/yandex.md) | 1 | — |
 | [Beyerdynamic](docs/devices/beyerdynamic.md) | 22 | — |
 | [Teufel](docs/devices/teufel.md) | 24 | — |
-| [Motorola](docs/devices/motorola.md) | 8 | — |
+| [Motorola](docs/devices/motorola.md) | 8 | moto buds 2 |
 | [KZ](docs/devices/kz.md) | 2 | — |
 | [Edifier](docs/devices/edifier.md) | 269 | W820NB Plus |
-| **Total: 28 brands** | **1533** | **56 tried** |
+| [Xiaomi](docs/devices/xiaomi.md) | 36 | — |
+| **Total: 29 brands** | **1571** | **62 tried** |
 <!-- devices-summary:end -->
 
 ## Coming next
@@ -245,6 +268,7 @@ Each brand also has a page on the [web site](https://omega-destroyer.github.io/P
 - [Open-source Moto Buds alternative](https://omega-destroyer.github.io/PairFree/open-source-motorola-app/)
 - [Open-source KZ Audio alternative](https://omega-destroyer.github.io/PairFree/open-source-kz-app/)
 - [Open-source Edifier Connect alternative](https://omega-destroyer.github.io/PairFree/open-source-edifier-app/)
+- [Open-source Xiaomi Earbuds alternative](https://omega-destroyer.github.io/PairFree/open-source-xiaomi-app/)
 <!-- site-links:end -->
 
 ## Is this allowed?
@@ -271,7 +295,7 @@ be read promptly and anything that is your protected material will be removed. A
 PairFree will use it and credit you.
 
 PairFree is an independent project. It is not affiliated with or endorsed by SOUNDPEATS, Anker, Samsung, Sony, Bose, Harman (JBL), Apple, Nothing (and its
-CMF brand), Google, QCY, 1MORE, EarFun, Cambridge Audio, Sennheiser, Jabra, Skullcandy, Huawei, Honor, OnePlus, OPPO, Baseus, Dell, Fairphone, Moondrop, Yandex, Beyerdynamic, Teufel, Motorola, KZ or Edifier.
+CMF brand), Google, QCY, 1MORE, EarFun, Cambridge Audio, Sennheiser, Jabra, Skullcandy, Huawei, Honor, OnePlus, OPPO, Baseus, Dell, Fairphone, Moondrop, Yandex, Beyerdynamic, Teufel, Motorola, KZ, Edifier or Xiaomi.
 
 ## Credits
 
