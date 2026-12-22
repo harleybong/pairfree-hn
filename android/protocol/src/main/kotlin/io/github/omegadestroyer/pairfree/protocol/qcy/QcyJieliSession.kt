@@ -29,7 +29,7 @@ public class QcyJieliSession(
     /** The newer JieLi models, whose settings all travel in the custom command: the model's protocol, or for a model PairFree does not know the app's rule ([QcyModels.protocolOf]). */
     private val customOnly: Boolean = model?.protocol == QcyProtocol.JIELI_CUSTOM,
 ) : QcyControl {
-    private val inner = QcySession(model, advert)
+    private val inner = QcySession(model, advert, audioApp = model == null && customOnly)
     private val jieliNoise = model?.jieliNoise == true
     private var keyTable: Map<Int, Int> = emptyMap()   // the touch controls as last read or written, key to QCY's action number
     private var noiseMode: Int? = null                  // the mode byte of the last noise mode attribute
@@ -87,7 +87,16 @@ public class QcyJieliSession(
      * The battery read, to send again now and then; on the older models, while no EQ has been reported, the EQ read goes with it: QCY's app reads it again when its EQ screen opens, and
      * the first read at opening, among the others, may have been dropped (issue #75: a T13 ANC2 never showed an equalizer).
      */
-    override fun batteryRequests(): List<ByteArray> = translate(inner.batteryRequests()) + if (!customOnly && inner.eq == null && model?.eq != null) listOf(sysGetEq()) else emptyList()
+    override fun batteryRequests(): List<ByteArray> = buildList {
+        addAll(translate(inner.batteryRequests()))
+        if (!customOnly && inner.eq == null && model?.eq != null) add(sysGetEq())
+        // In-ear detection lives in JieLi's attribute 8 on every JieLi model, even where QCY's panel does not list it
+        // (the MeloBuds A30): ask again on the open channel until the earbuds answer 01 or 02, so taking them out of
+        // the case can reveal the switch without reconnecting. LDAC gets the same retry where the model declares it,
+        // since its opening answer can be dropped while the earbuds are still in the case.
+        if (!state.supports(Command.IN_EAR_DETECTION)) add(advGet(bit(JieliWire.ADV_IN_EAR)))
+        if (model?.settings?.any { it.item == QcyItem.LDAC } == true && !state.supports(Command.LDAC)) add(request(QcyItem.LDAC))
+    }
 
     override fun takeReadBacks(): List<ByteArray> = translate(inner.takeReadBacks())
 
@@ -211,7 +220,12 @@ public class QcyJieliSession(
                 out += if (type != null) frame(JieliWire.ADV_SET, RcspFrame.ltv(type, attributeValue(entry))) else custom(entry)
             }
         }
-        if (opening) tracked = mask
+        if (opening) {
+            // Attribute 8 is asked on every JieLi opening, declared by the panel or not; the switch only shows
+            // when the earbuds answer 01 or 02 (see attributes).
+            mask = mask or bit(JieliWire.ADV_IN_EAR)
+            tracked = mask
+        }
         if (mask != 0) out += advGet(mask)
         return out
     }
@@ -381,7 +395,7 @@ public class QcyJieliSession(
                     keyTable = keyTable + table
                     entries += QcyEntry(QcyItem.KEY_FUNCTION, table.flatMap { (k, a) -> listOf(k.toByte(), a.toByte()) }.toByteArray())
                 }
-                JieliWire.ADV_IN_EAR -> entries += QcyEntry(QcyItem.IN_EAR, byteArrayOf(v[0]))
+                JieliWire.ADV_IN_EAR -> if (v[0].toInt() in 1..2) entries += QcyEntry(QcyItem.IN_EAR, byteArrayOf(v[0]))
                 JieliWire.ADV_SLEEP_MODE -> entries += QcyEntry(QcyItem.SLEEP_MODE, byteArrayOf(v[0]))
                 JieliWire.ADV_BALANCE -> entries += QcyEntry(QcyItem.BALANCE, byteArrayOf(v[0]))
             }

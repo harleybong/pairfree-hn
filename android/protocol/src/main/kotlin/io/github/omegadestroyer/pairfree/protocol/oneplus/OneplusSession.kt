@@ -170,12 +170,19 @@ public class OneplusSession(public val model: OneplusModel?) : BandEq, FitTest {
 
     private fun apply(p: OneplusPacket) {
         if (!p.response) {
+            // The battery changes while connected (a case closed on one earbud): event 1 carries `count, (type, level)...` as the 0106 reply does after
+            // its status byte (NotificationCommandManager `k`, case 1 and CommandUtil.d), and PairFree reads the battery once only (issue #408).
+            if (p.command == OneplusCommand.EVENT && p.payload.firstOrNull()?.toInt() == BATTERY_EVENT) OneplusBattery.records(p.payload, 1)?.let(::battery)
             if (p.command == OneplusCommand.EVENT) fitEvent(p.payload)
             if (p.command == OneplusCommand.EVENT) personalNoiseEvent(p.payload)
             if (p.command == OneplusCommand.EVENT) earScanEvent(p.payload)
             // A noise change pushed by the earbuds (event 3, HeyMelody's NotificationCommandManager): `03, 01, type, bitmap...` is the current mode
             // in CurrentNoiseModeInfo's layout, `03, 02, type, value...` the long press's cycle; both laid out as the 010C reply after its status byte.
-            if (p.command == OneplusCommand.EVENT && p.payload.firstOrNull()?.toInt() == NOISE_EVENT) noise(p.payload)
+            if (p.command == OneplusCommand.EVENT && p.payload.firstOrNull()?.toInt() == NOISE_EVENT) {
+                // The realme Buds T200 push `03, 01, bitmap` with no type byte (issue #434, read back by 010C 01 01 each time): the mode's type is the one in use.
+                val d = p.payload
+                noise(if (d.size == SHORT_NOISE_PUSH && d[1].toInt() == 1) byteArrayOf(d[0], d[1], noiseType.toByte(), d[2]) else d)
+            }
             // The earbuds announce a changed custom equalizer list unasked (command 0506, no status byte).
             if (p.command == OneplusCommand.CUSTOM_EQ_NOTIFY) customEqs = parseCustomEqs(p.payload, 0) ?: customEqs
             return
@@ -271,7 +278,8 @@ public class OneplusSession(public val model: OneplusModel?) : BandEq, FitTest {
         val charging = mutableMapOf<Command, Boolean>()
         for (b in list) {
             val command = when (b.type) { 1 -> Command.BATTERY_LEFT; 2 -> Command.BATTERY_RIGHT; 3 -> Command.BATTERY_CASE; else -> null } ?: continue
-            values[command] = Value.Number(b.percent)
+            // realme Link shows the case only for 1 to 100 (BatteryGroupItemView); the case reads 0 while both earbuds are out (issue #452).
+            values[command] = Value.Number(if (b.type == 3) b.percent?.takeIf { it in 1..100 } else b.percent)
             charging[command] = b.charging
         }
         state = state.copy(values = state.values + values, batteryCharging = state.batteryCharging + charging)
@@ -875,6 +883,7 @@ public class OneplusSession(public val model: OneplusModel?) : BandEq, FitTest {
         private const val MIN_CYCLE = 2
         private const val FIT_EVENT = 4
         private const val NOISE_EVENT = 3
+        private const val BATTERY_EVENT = 1
         private const val PERSONAL_EVENT = 11
         private const val EAR_SCAN_EVENT = 14
         private const val PERSONAL_FEATURE = 12
@@ -883,7 +892,7 @@ public class OneplusSession(public val model: OneplusModel?) : BandEq, FitTest {
         public const val PERSONAL_CANCEL_KEY: String = "op_personal_noise_cancel"
         public const val PERSONAL_RESULT_KEY: String = "op_personal_noise_result"
         private val PERSONAL_RESULTS = mapOf(0 to "applied", 1 to "quiet", 2 to "fit", 3 to "wind", 5 to "audio")
-        private val READ_EVENTS = setOf(NOISE_EVENT, FIT_EVENT)
+        private val READ_EVENTS = setOf(NOISE_EVENT, FIT_EVENT, BATTERY_EVENT)
         /** Capability bit 22 permits `0205` (docs/oneplus/CAPABILITIES.md). */
         private const val EVENTS_BIT = 22
         private val CYCLE_MODES = listOf("cycle_off" to "off", "cycle_anc" to "noise_cancelling", "cycle_transparency" to "transparency")
@@ -899,6 +908,7 @@ public class OneplusSession(public val model: OneplusModel?) : BandEq, FitTest {
         private const val BITMAP_TYPE = 1
         private const val WIDE_BITMAP_TYPE = 5
         private const val NOISE_MIN = 4
+        private const val SHORT_NOISE_PUSH = 3
         private const val PRODUCT_SIZE = 4
 
         public val ALLOWED: Set<Int> = setOf(
