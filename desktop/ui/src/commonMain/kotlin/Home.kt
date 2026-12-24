@@ -76,7 +76,7 @@ internal class HomeScreen(
         val left = switchesCard()
         val right = profileCard()
         parts += if (wide && left != null) {
-            Row(listOf(left, right), 16f, weights = listOf(1f, 1f))
+            Row(listOf(left, right), 16f, weights = listOf(1f, 1f), stretch = true)
         } else {
             Column(listOfNotNull(left, right), 16f)
         }
@@ -90,18 +90,26 @@ internal class HomeScreen(
         val meta = listOfNotNull(
             state.firmware?.let { s.text("firmware", it.version) },
             s.text("ldac").takeIf { state.switch(Command.LDAC) == true },
-            s.text("two_devices").takeIf { state.switch(Command.MULTIPOINT) == true },
+            s.text("preview_multipoint_meta").takeIf { state.switch(Command.MULTIPOINT) == true },
             s.text(if (live) "connected" else "reconnecting").takeIf { state.firmware == null },
         ).joinToString("  ·  ")
         val rows = mutableListOf<Widget>(
-            Label(device.name, theme.heading, align = Align.CENTER),
-            Label(meta, theme.small, theme.secondaryText, Align.CENTER),
-            FormatArt(deviceFormat(form, device.name), 150f),
+            Label(device.name, Font(17f, bold = true), align = Align.CENTER),
+            Spacer(4f),
+            Label(meta, Font(12.5f), theme.secondaryText, Align.CENTER),
+            Spacer(14f),
+            // The preview's Windows drawing: a 300 by 168 box, centred.
+            Centered(FormatArt(deviceFormat(form, device.name), 168f), 300f),
         )
-        batteryTiles()?.let { rows += it }
-        predictionLine()?.let { rows += it }
-        lastReading?.let { rows += Label(it, theme.small, theme.secondaryText, Align.CENTER) }
-        return Tappable(Panel(Column(rows, 12f), 20f), "battery_card") { onBattery() }
+        batteryTiles()?.let {
+            rows += Spacer(18f)
+            rows += it
+        }
+        predictionLine()?.let {
+            rows += Spacer(14f)
+            rows += it
+        }
+        return Tappable(Panel(Column(rows, 0f), padTop = 24f, padBottom = 20f, padH = 20f), "battery_card", padV = 0f, padH = 0f) { onBattery() }
     }
 
     /** Battery by side and case as the preview's tiles: big number, name, orange bar. */
@@ -123,11 +131,11 @@ internal class HomeScreen(
                 Column(
                     listOfNotNull(
                         Label(percent?.let { s.text("percent", it) } ?: s.text("unknown"), theme.bigNumber, align = Align.CENTER),
-                        Label(b.label, theme.small, theme.secondaryText, Align.CENTER),
-                        Label("⚡ " + s.text("battery_charging"), theme.small, theme.accent, Align.CENTER).takeIf { b.reading?.charging == true },
-                        LevelBar(percent?.let { it / 100f }, warnWhenLow = true),
+                        Label(b.label, Font(11.5f), theme.secondaryText, Align.CENTER),
+                        Spacer(4f),
+                        LevelBar(percent?.let { it / 100f }, warnWhenLow = true, barHeight = 5f, previewTrack = true),
                     ),
-                    6f,
+                    3f,
                 ),
                 14f,
             ) as Widget
@@ -157,97 +165,121 @@ internal class HomeScreen(
             s.text("desktop_prediction_remaining", duration)
         }
         return Split(
-            Label(s.text("desktop_prediction_learned"), theme.small, theme.secondaryText),
-            Label(value, Font(13f, bold = true), align = Align.END),
+            Label(s.text("desktop_prediction_learned"), Font(12.5f), theme.secondaryText),
+            Label(value, Font(12.5f, bold = true), align = Align.END),
             180f,
         )
     }
 
-    /** The preview's left grid card: noise, game mode and multipoint rows with switches. */
+    /**
+     * The preview's left grid card: only noise, game mode and multipoint, each
+     * with its own icon, in a panel padded 6 by 20 with rows padded 15 by 4.
+     */
     private fun switchesCard(): Widget? {
+        fun row(icon: String, titleKey: String, note: String): Widget = LeadRow(
+            IconTile(icon),
+            Column(
+                listOf(
+                    Label(s.text(titleKey), Font(15f, bold = true)),
+                    Label(note, Font(12.5f), theme.secondaryText),
+                ),
+                2f,
+            ),
+            leadWidth = 38f,
+            gap = 14f,
+        )
         val rows = mutableListOf<Widget>()
         if (state.supports(Command.ANC_MODE)) {
             val on = state.number(Command.ANC_MODE)?.let { it != mode("off") } == true
-            val sceneName = when (state.number(Command.ANC_MODE)) {
-                mode("anc") -> s.text("anc_cancelling")
-                mode("transparency") -> s.text("anc_transparency")
-                else -> s.text("anc_off")
+            val noteKey = when (state.number(Command.ANC_MODE)) {
+                mode("anc") -> "preview_anc_adaptive"
+                mode("transparency") -> "preview_anc_transparency"
+                else -> "preview_anc_off"
             }
             rows += switchRow(
                 "preview_anc",
-                Row(
-                    listOf(
-                        IconTile("anc"),
-                        Column(listOf(Label(s.text("noise_control"), Font(15f, bold = true)), Label(sceneName, theme.small, theme.secondaryText)), 2f),
-                    ),
-                    14f,
-                    weights = listOf(1f, 6f),
-                ),
+                row("anc", "preview_anc_title", s.text(noteKey)),
                 on,
+                padV = 15f,
+                padH = 4f,
+                gap = 14f,
             ) { next -> act { set(Command.ANC_MODE, mode(if (next) "anc" else "off")) } }
         }
         for ((command, titleKey, noteKey, icon) in listOf(
-            PreviewSwitch(Command.GAME_MODE, "game_mode", "desktop_game_multipoint_note", "game"),
-            PreviewSwitch(Command.MULTIPOINT, "two_devices", "desktop_multipoint_note", "multipoint"),
+            PreviewSwitch(Command.GAME_MODE, "game_mode", "preview_game_note", "game"),
+            PreviewSwitch(Command.MULTIPOINT, "profile_multipoint", "preview_multipoint_note_desktop", "multipoint"),
         )) {
             if (!state.supports(command)) continue
             val on = state.switch(command) == true
             val blocked = state.blockedByLdac(command, model)
             rows += switchRow(
                 "preview_${command.name}",
-                Row(
-                    listOf(
-                        IconTile(icon),
-                        Column(listOf(Label(s.text(titleKey), Font(15f, bold = true)), Label(s.text(noteKey), theme.small, theme.secondaryText)), 2f),
-                    ),
-                    14f,
-                    weights = listOf(1f, 6f),
-                ),
+                row(icon, titleKey, s.text(noteKey)),
                 on,
                 enabled = !blocked,
+                padV = 15f,
+                padH = 4f,
+                gap = 14f,
             ) { next -> act { set(command, if (next) 1 else 0) } }
         }
         if (rows.isEmpty()) return null
         val divided = mutableListOf<Widget>()
-        rows.forEachIndexed { i, row ->
+        rows.forEachIndexed { i, r ->
             if (i > 0) divided += Divider()
-            divided += row
+            divided += r
         }
-        return Panel(Column(divided, 6f), 20f)
+        return Panel(Column(divided, 0f), padV = 6f, padH = 20f)
     }
 
     private data class PreviewSwitch(val command: Command, val titleKey: String, val noteKey: String, val icon: String)
 
     /** The preview's right grid card: the active profile, its note and the LDAC and find chips. */
     private fun profileCard(): Widget {
-        val chips = mutableListOf<Widget>()
+        // Chips hug their words (padding 8 by 14 in the preview), so each
+        // carries a weight from its label's length.
+        val chips = mutableListOf<Pair<Widget, Float>>()
         if (state.supports(Command.LDAC)) {
             val on = state.switch(Command.LDAC) == true
-            chips += Button(s.text("ldac"), "chip_ldac", primary = on) { act { set(Command.LDAC, if (on) 0 else 1) } }
+            val label = s.text("ldac")
+            chips += (Button(label, "chip_ldac", primary = on, chip = true) { act { set(Command.LDAC, if (on) 0 else 1) } } to (label.length + 4f))
         }
         val finds = listOf(Command.FIND_LEFT, Command.FIND_RIGHT).filter { state.supports(it) }
         if (finds.isNotEmpty()) {
             val beeping = finds.any { state.switch(it) == true }
-            chips += Button(s.text("find_earbuds"), "chip_find", primary = beeping) {
+            val label = s.text("find_earbuds")
+            chips += (Button(label, "chip_find", primary = beeping, chip = true) {
                 act {
                     for (command in finds) {
                         set(command, command.labels.entries.first { it.value == (if (beeping) "stop" else "beep") }.key)
                     }
                 }
-            }
+            } to (label.length + 4f))
         }
         val parts = mutableListOf<Widget>(
             Label(s.text("desktop_profile_active"), Font(15f, bold = true)),
+            Spacer(12f),
             segmented(
                 "preview_profile_",
                 UseProfile.entries.map { s.text(profileNameKey(it)) },
                 selected = activeProfile?.ordinal,
+                preview = true,
             ) { index -> if (applyingProfile == null) onProfile(UseProfile.entries[index]) },
-            Label(s.text("desktop_profile_quick_note"), theme.small, theme.secondaryText),
+            Spacer(14f),
+            Label(s.text("desktop_profile_quick_note"), Font(13f), theme.secondaryText),
         )
-        if (applyingProfile != null) parts += Label(s.text("profile_applying"), theme.small, theme.accent)
-        if (chips.isNotEmpty()) parts += Row(chips + if (chips.size == 1) listOf(Spacer(0f)) else emptyList(), 8f)
-        return Panel(Column(parts, 12f), 20f)
+        if (applyingProfile != null) {
+            parts += Spacer(8f)
+            parts += Label(s.text("profile_applying"), theme.small, theme.accent)
+        }
+        if (chips.isNotEmpty()) {
+            parts += Spacer(12f)
+            parts += Row(
+                chips.map { it.first } + Spacer(0f),
+                8f,
+                weights = chips.map { it.second } + 6f,
+            )
+        }
+        return Panel(Column(parts, 0f), 20f)
     }
 
     /** Noise levels alone, below the grid: the modes themselves are the switch row above. */

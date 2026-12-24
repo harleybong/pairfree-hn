@@ -111,7 +111,7 @@
     <string name="desktop_update_sidebar">Update available</string>
     <string name="desktop_sidebar_footer">Only the connected device shows in the menu. Close goes to the tray, with no ghost frame.</string>
     <string name="desktop_no_device_present">No earbuds connected</string>
-    <string name="desktop_prediction_learned">Prediction learned from your use</string>
+    <string name="desktop_prediction_learned">Learned prediction from the last 7 days</string>
     <string name="desktop_prediction_remaining">≈ %1$s remaining</string>
     <string name="desktop_game_multipoint_note">Low latency, with multipoint together</string>
     <string name="desktop_multipoint_note">Computer and phone at the same time</string>
@@ -279,8 +279,8 @@
     <string name="battery_forecast_hours">%1$d h</string>
     <string name="battery_forecast_hours_minutes">%1$d h %2$d min</string>
     <string name="battery_forecast_learning">Learning your pace</string>
-    <string name="battery_forecast_empty_short">About %1$s left</string>
-    <string name="battery_forecast_full_short">About %1$s to full</string>
+    <string name="battery_forecast_empty_short">≈ %1$s left</string>
+    <string name="battery_forecast_full_short">≈ %1$s to full</string>
     <string name="battery_monthly_title">Monthly wear check</string>
     <string name="battery_monthly_drain">%1$s drains about %2$s%% per hour this month</string>
     <string name="battery_monthly_charge">%1$s charges about %2$s%% per hour this month</string>
@@ -4042,4 +4042,22 @@
     <string name="phone_eq_custom">Custom curve</string>
     <string name="phone_eq_save">Save curve</string>
     <string name="phone_eq_band">Band %1$s</string>
+    <string name="preview_anc_title">Noise cancelling</string>
+    <string name="preview_anc_adaptive">Adaptive, read from the earbuds</string>
+    <string name="preview_anc_transparency">Transparency</string>
+    <string name="preview_anc_off">Off</string>
+    <string name="preview_game_note">Low latency, with multipoint together</string>
+    <string name="preview_game_note_solo">Low latency</string>
+    <string name="preview_multipoint_note">Phone and PC at the same time</string>
+    <string name="preview_multipoint_note_desktop">PC and phone at the same time</string>
+    <string name="preview_multipoint_meta">multipoint with the phone</string>
+    <string name="tab_switch">Switch</string>
+    <string name="profile_switch_title">Switch profile</string>
+    <string name="profile_switch_body">The earbuds may restart and reconnect. Sonin reapplies the profile after reconnecting.</string>
+    <string name="profiles_sound_title">Profiles and sound</string>
+    <string name="profiles_sound_subtitle">%1$s · reapplies on reconnect</string>
+    <string name="automation_edit_name">Automation name</string>
+    <string name="automation_default_name_game">%1$s when a game opens</string>
+    <string name="automation_default_name_time">%1$s by time</string>
+    <string name="automation_default_name_place">%1$s by place</string>
 </resources>

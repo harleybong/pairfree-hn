@@ -26,53 +26,94 @@ class FormatArt(private val format: DeviceFormat, private val boxHeight: Float) 
         fun py(v: Float) = oy + v * scale
         fun path(commands: List<PathCommand>, fill: Int?, stroke: Int?, strokeWidth: Float = 1.6f) =
             c.path(commands, ox, oy, scale, false, 270f * scale, fill, stroke, strokeWidth * scale)
-        val body = t.raised
-        val edge = t.outline
+        // The preview's own colours and gradients, fixed in both themes: the
+        // case runs #2c313b to #1b1e24, a bud #3a404c to #22262e, strokes
+        // #454c59 and #565f6e, the orange point on #15171c, shine #8b93a2.
+        val caseTop = 0xFF2C313B.toInt()
+        val caseBottom = 0xFF1B1E24.toInt()
+        val budTop = 0xFF3A404C.toInt()
+        val budBottom = 0xFF22262E.toInt()
+        val caseEdge = 0xFF454C59.toInt()
+        val budEdge = 0xFF565F6E.toInt()
+        val inner = 0xFF15171C.toInt()
+        val shine = 0xFF8B93A2.toInt()
+        fun lerp(a: Int, b: Int, f: Float): Int {
+            fun channel(shift: Int): Int {
+                val av = (a shr shift) and 0xFF
+                val bv = (b shr shift) and 0xFF
+                return (av + (bv - av) * f + 0.5f).toInt().coerceIn(0, 255)
+            }
+            return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+        }
+        // A vertical gradient in fine bands, clipped band by band: the canvas
+        // has no gradient brush on either system.
+        fun gradientBands(top: Float, bottom: Float, draw: (Int) -> Unit, topColor: Int, bottomColor: Int) {
+            val bands = 28
+            val bandH = (bottom - top) / bands
+            for (i in 0 until bands) {
+                c.pushClip(x, top + i * bandH, w, bandH + 1f)
+                draw(lerp(topColor, bottomColor, (i + 0.5f) / bands))
+                c.popClip()
+            }
+        }
+        fun gradientRoundRect(rx: Float, ry: Float, rw: Float, rh: Float, radius: Float, topColor: Int, bottomColor: Int) {
+            gradientBands(py(ry), py(ry + rh), { color ->
+                c.fillRoundRect(px(rx), py(ry), rw * scale, rh * scale, radius * scale, color)
+            }, topColor, bottomColor)
+        }
+        fun gradientPath(commands: List<PathCommand>, top: Float, bottom: Float, stroke: Int?) {
+            gradientBands(py(top), py(bottom), { color -> path(commands, color, null) }, budTop, budBottom)
+            if (stroke != null) path(commands, null, stroke)
+        }
         when (format) {
             DeviceFormat.STEM_BUDS, DeviceFormat.NEUTRAL -> {
                 // The case behind the buds, its lid line and its charge light.
-                c.fillRoundRect(px(35f), py(52f), 200f * scale, 104f * scale, 34f * scale, t.panel)
-                c.strokeRoundRect(px(35f), py(52f), 200f * scale, 104f * scale, 34f * scale, edge, 1.6f * scale)
-                c.line(px(35f), py(86f), px(235f), py(86f), edge, 1.6f * scale)
+                gradientRoundRect(35f, 52f, 200f, 104f, 34f, caseTop, caseBottom)
+                c.strokeRoundRect(px(35f), py(52f), 200f * scale, 104f * scale, 34f * scale, caseEdge, 1.6f * scale)
+                c.line(px(35f), py(86f), px(235f), py(86f), caseEdge, 1.6f * scale)
                 c.fillCircle(px(135f), py(122f), 5f * scale, t.positive)
                 if (format == DeviceFormat.STEM_BUDS) {
-                    path(stemBud(mirror = false), body, edge)
-                    path(stemBud(mirror = true), body, edge)
+                    gradientPath(stemBud(mirror = false), 18f, 112f, budEdge)
+                    gradientPath(stemBud(mirror = true), 18f, 112f, budEdge)
                     for (cx in listOf(81f, 189f)) {
-                        c.fillCircle(px(cx), py(50f), 10f * scale, t.accent)
-                        c.fillCircle(px(cx), py(50f), 7.6f * scale, t.background)
+                        c.fillCircle(px(cx), py(50f), 10f * scale, inner)
+                        // The orange ring of the preview, 2.4 wide.
+                        path(FormatArtArc.circle(cx, 50f, 10f), null, t.accent, 2.4f)
                     }
-                    path(shine(mirror = false), null, t.label, 2f)
-                    path(shine(mirror = true), null, t.label, 2f)
+                    path(shine(mirror = false), null, shine, 2f)
+                    path(shine(mirror = true), null, shine, 2f)
                 } else {
                     for (cx in listOf(82f, 188f)) {
-                        path(ellipse(cx, 52f, 30f, 34f), body, edge)
-                        c.fillCircle(px(cx), py(52f), 10f * scale, t.accent)
+                        gradientPath(ellipse(cx, 52f, 30f, 34f), 18f, 86f, budEdge)
+                        c.fillCircle(px(cx), py(52f), 10f * scale, inner)
+                        path(FormatArtArc.circle(cx, 52f, 10f), null, t.accent, 2.4f)
                     }
                 }
             }
             DeviceFormat.STEMLESS_BUDS -> {
                 for (cx in listOf(82f, 188f)) {
-                    path(ellipse(cx, 84f, 42f, 60f), body, edge)
-                    c.fillCircle(px(cx), py(84f), 14f * scale, t.accent)
-                    path(arc(cx, 84f, 30f, 44f, 200f, 290f), null, t.label, 3f)
+                    gradientPath(ellipse(cx, 84f, 42f, 60f), 24f, 144f, budEdge)
+                    c.fillCircle(px(cx), py(84f), 14f * scale, inner)
+                    path(FormatArtArc.circle(cx, 84f, 14f), null, t.accent, 2.4f)
+                    path(arc(cx, 84f, 30f, 44f, 200f, 290f), null, shine, 3f)
                 }
             }
             DeviceFormat.HEADSET -> {
-                path(arc(135f, 96f, 90f, 78f, 180f, 360f), null, edge, 16f)
+                path(arc(135f, 96f, 90f, 78f, 180f, 360f), null, budEdge, 16f)
                 for (left in listOf(28f, 196f)) {
-                    c.fillRoundRect(px(left), py(82f), 46f * scale, 72f * scale, 20f * scale, body)
-                    c.strokeRoundRect(px(left), py(82f), 46f * scale, 72f * scale, 20f * scale, edge, 1.6f * scale)
-                    c.fillCircle(px(left + 23f), py(118f), 9f * scale, t.accent)
+                    gradientRoundRect(left, 82f, 46f, 72f, 20f, budTop, budBottom)
+                    c.strokeRoundRect(px(left), py(82f), 46f * scale, 72f * scale, 20f * scale, budEdge, 1.6f * scale)
+                    c.fillCircle(px(left + 23f), py(118f), 9f * scale, inner)
+                    path(FormatArtArc.circle(left + 23f, 118f, 9f), null, t.accent, 2.4f)
                 }
             }
             DeviceFormat.SPEAKER -> {
-                c.fillRoundRect(px(75f), py(14f), 120f * scale, 140f * scale, 30f * scale, body)
-                c.strokeRoundRect(px(75f), py(14f), 120f * scale, 140f * scale, 30f * scale, edge, 1.6f * scale)
-                path(ellipse(135f, 104f, 34f, 34f), null, t.label, 5f)
+                gradientRoundRect(75f, 14f, 120f, 140f, 30f, budTop, budBottom)
+                c.strokeRoundRect(px(75f), py(14f), 120f * scale, 140f * scale, 30f * scale, budEdge, 1.6f * scale)
+                path(ellipse(135f, 104f, 34f, 34f), null, shine, 5f)
                 c.fillCircle(px(135f), py(104f), 13f * scale, t.accent)
-                path(ellipse(135f, 44f, 10f, 10f), null, t.label, 4f)
-                c.fillCircle(px(135f), py(44f), 4f * scale, t.panel)
+                path(ellipse(135f, 44f, 10f, 10f), null, shine, 4f)
+                c.fillCircle(px(135f), py(44f), 4f * scale, inner)
             }
         }
     }

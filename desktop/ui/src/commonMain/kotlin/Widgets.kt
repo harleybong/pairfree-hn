@@ -210,8 +210,55 @@ class Column(private val children: List<Widget>, private val gap: Float = 8f) : 
     }
 }
 
+/**
+ * Children one under the other in exactly [totalHeight]: the spare room goes
+ * before the child at [flexIndex], so a side menu's footer sits at the
+ * bottom as the preview's does (margin-top: auto).
+ */
+class StretchColumn(
+    private val children: List<Widget>,
+    private val gap: Float = 8f,
+    private val totalHeight: Float,
+    private val flexIndex: Int,
+) : Widget() {
+    override fun measure(ctx: Ctx, width: Float) = totalHeight
+
+    override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
+        this.x = x
+        this.y = y
+        w = width
+        val heights = children.map { it.height(ctx, width) }
+        val spare = max(0f, totalHeight - heights.sum() - gap * max(0, children.size - 1))
+        var cy = y
+        children.forEachIndexed { i, child ->
+            if (i == flexIndex) cy += spare
+            child.place(ctx, x, cy, width)
+            cy += child.h + gap
+        }
+        h = totalHeight
+    }
+
+    override fun shift(dy: Float) {
+        super.shift(dy)
+        children.forEach { it.shift(dy) }
+    }
+
+    override fun draw(ctx: Ctx) = children.forEach { it.draw(ctx) }
+
+    override fun collect(into: MutableList<Clickable>) {
+        super.collect(into)
+        children.forEach { it.collect(into) }
+    }
+}
+
 /** Children side by side, sharing the width by [weights] (all alike when not given). */
-class Row(private val children: List<Widget>, private val gap: Float = 8f, private val weights: List<Float>? = null) : Widget() {
+class Row(
+    private val children: List<Widget>,
+    private val gap: Float = 8f,
+    private val weights: List<Float>? = null,
+    /** Grid cards share the tallest height, as the preview's grid stretches them. */
+    private val stretch: Boolean = false,
+) : Widget() {
     private fun widths(width: Float): List<Float> {
         val ws = weights ?: children.map { 1f }
         val free = width - gap * max(0, children.size - 1)
@@ -234,6 +281,7 @@ class Row(private val children: List<Widget>, private val gap: Float = 8f, priva
             cx += cw + gap
         }
         h = tallest
+        if (stretch) children.forEach { it.h = tallest }
     }
 
     override fun shift(dy: Float) {
@@ -295,16 +343,32 @@ class Beside(private val first: Widget, private val second: Widget, private val 
     }
 }
 
-/** A raised area with the look's panel colour, its outline when the look has one, and [pad] inside. */
-class Panel(private val child: Widget, private val pad: Float = 20f) : Widget() {
-    override fun measure(ctx: Ctx, width: Float) = child.height(ctx, width - 2 * pad) + 2 * pad
+/**
+ * A raised area with the look's panel colour, its outline when the look has
+ * one, and padding inside: [pad] all round, unless the preview's asymmetric
+ * paddings are given ([padV] above and below, [padH] at the sides, [padTop]
+ * and [padBottom] winning over [padV]).
+ */
+class Panel(
+    private val child: Widget,
+    private val pad: Float = 20f,
+    private val padV: Float? = null,
+    private val padH: Float? = null,
+    private val padTop: Float? = null,
+    private val padBottom: Float? = null,
+) : Widget() {
+    private val top get() = padTop ?: padV ?: pad
+    private val bottom get() = padBottom ?: padV ?: pad
+    private val side get() = padH ?: pad
+
+    override fun measure(ctx: Ctx, width: Float) = child.height(ctx, width - 2 * side) + top + bottom
 
     override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
         this.x = x
         this.y = y
         w = width
-        child.place(ctx, x + pad, y + pad, width - 2 * pad)
-        h = child.h + 2 * pad
+        child.place(ctx, x + side, y + top, width - 2 * side)
+        h = child.h + top + bottom
     }
 
     override fun shift(dy: Float) {
@@ -333,9 +397,11 @@ class Button(
     key: String,
     private val primary: Boolean = false,
     enabled: Boolean = true,
+    /** The preview's chip: a pill with a hairline, orange when it is on. */
+    private val chip: Boolean = false,
     onClick: () -> Unit,
 ) : Clickable(key, enabled, onClick) {
-    override fun measure(ctx: Ctx, width: Float) = 36f
+    override fun measure(ctx: Ctx, width: Float) = if (chip) 34f else 36f
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
@@ -349,16 +415,18 @@ class Button(
             else -> t.raised
         }
         val c = ctx.canvas
-        if (t.look.shadow > 0f && !down) c.fillRoundRect(x + t.look.shadow, y + t.look.shadow, w, h, t.smallCorner, t.shadow)
-        c.fillRoundRect(x, y, w, h, t.smallCorner, fill)
-        if (!primary) c.strokeRoundRect(x + 0.5f, y + 0.5f, w - 1f, h - 1f, t.smallCorner, if (hot) t.accent else t.outline, t.look.hairline)
+        val radius = if (chip) h / 2f else t.smallCorner
+        if (t.look.shadow > 0f && !down) c.fillRoundRect(x + t.look.shadow, y + t.look.shadow, w, h, radius, t.shadow)
+        c.fillRoundRect(x, y, w, h, radius, fill)
+        if (!primary) c.strokeRoundRect(x + 0.5f, y + 0.5f, w - 1f, h - 1f, radius, if (hot) t.accent else t.outline, t.look.hairline)
         val color = when {
             !enabled -> if (primary) t.text else t.secondaryText
             primary -> t.onAccent
+            chip -> t.secondaryText
             else -> t.text
         }
         // A long label in another language shrinks to fit, never cuts off.
-        var f = t.body
+        var f = if (chip) Font(13f, bold = true) else t.body
         val room = (w - 16f).coerceAtLeast(1f)
         val full = c.textWidth(text, f)
         if (full > room) f = f.copy(size = (f.size * room / full).coerceAtLeast(10f))
@@ -368,20 +436,32 @@ class Button(
 }
 
 /** One choice of a segmented control: the trough ([Trough]) is behind it, so it draws only what marks it. */
-private class Choice(private val text: String, key: String, private val selected: Boolean, private val primary: Boolean, enabled: Boolean, onClick: () -> Unit) :
-    Clickable(key, enabled, onClick) {
-    override fun measure(ctx: Ctx, width: Float) = if (primary) 40f else 34f
+private class Choice(
+    private val text: String,
+    key: String,
+    private val selected: Boolean,
+    private val primary: Boolean,
+    enabled: Boolean,
+    /** The preview's segmented button: 13px, radius 10 inside a 4px trough. */
+    private val preview: Boolean = false,
+    onClick: () -> Unit,
+) : Clickable(key, enabled, onClick) {
+    override fun measure(ctx: Ctx, width: Float) = when {
+        preview -> 38f
+        primary -> 40f
+        else -> 34f
+    }
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
         val c = ctx.canvas
         val hot = enabled && ctx.hover == key
-        val inset = 3f
+        val inset = if (preview) 4f else 3f
         val ix = x + inset
         val iy = y + inset
         val iw = w - 2 * inset
         val ih = h - 2 * inset
-        val r = max(2f, t.smallCorner - 2f)
+        val r = if (preview) 10f else max(2f, t.smallCorner - 2f)
         when {
             selected -> {
                 c.fillRoundRect(ix, iy, iw, ih, r, if (primary) t.accent else if (t.look.selectedFill) t.highlight else t.panel)
@@ -395,14 +475,14 @@ private class Choice(private val text: String, key: String, private val selected
             selected -> t.accent
             else -> t.text
         }
-        val f = t.body
+        val f = if (preview) Font(13f, bold = true) else t.body
         val shown = fitted(c, text, f, w - 12f)
         c.text(shown, x + (w - c.textWidth(shown, f)) / 2f, y + (h - c.lineHeight(f)) / 2f, f, color)
     }
 }
 
 /** The track a segmented control's choices sit in: one outlined, rounded bar, so they read as one control and not as separate buttons. */
-private class Trough(private val child: Widget) : Widget() {
+private class Trough(private val child: Widget, private val preview: Boolean = false) : Widget() {
     override fun measure(ctx: Ctx, width: Float) = child.height(ctx, width)
 
     override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
@@ -420,8 +500,9 @@ private class Trough(private val child: Widget) : Widget() {
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
-        ctx.canvas.fillRoundRect(x, y, w, h, t.smallCorner, t.raised)
-        ctx.canvas.strokeRoundRect(x + 0.5f, y + 0.5f, w - 1f, h - 1f, t.smallCorner, t.outline, t.look.hairline)
+        val radius = if (preview) 14f else t.smallCorner
+        ctx.canvas.fillRoundRect(x, y, w, h, radius, t.raised)
+        if (!preview) ctx.canvas.strokeRoundRect(x + 0.5f, y + 0.5f, w - 1f, h - 1f, radius, t.outline, t.look.hairline)
         child.draw(ctx)
     }
 
@@ -439,28 +520,28 @@ private fun fitted(c: Canvas, text: String, font: Font, width: Float): String {
 }
 
 /** Choices side by side, one of them selected: noise control's modes, a scene. Several rows when they do not fit one. */
-fun segmented(prefix: String, items: List<String>, selected: Int?, primary: Boolean = true, perRow: Int = items.size, onSelect: (Int) -> Unit): Widget {
+fun segmented(prefix: String, items: List<String>, selected: Int?, primary: Boolean = true, perRow: Int = items.size, preview: Boolean = false, onSelect: (Int) -> Unit): Widget {
     // Rows of nearly equal length, so that seven choices at three a row are 3, 2 and 2 and not 3, 3 and 1.
     val lines = ((items.size + perRow.coerceAtLeast(1) - 1) / perRow.coerceAtLeast(1)).coerceAtLeast(1)
     val each = (items.size + lines - 1) / lines
     val rows = items.withIndex().chunked(each.coerceAtLeast(1)).map { chunk ->
-        val cells = chunk.map { (i, text) -> Choice(text, "$prefix$i", i == selected, primary, true) { onSelect(i) } as Widget }
-        Trough(Row(cells, gap = 0f)) as Widget
+        val cells = chunk.map { (i, text) -> Choice(text, "$prefix$i", i == selected, primary, true, preview) { onSelect(i) } as Widget }
+        Trough(Row(cells, gap = 0f), preview) as Widget
     }
     return Column(rows, gap = 6f)
 }
 
 /** A level as a bar: [fraction] 0..1, or null while unknown. */
-class LevelBar(private val fraction: Float?, private val warnWhenLow: Boolean = false) : Widget() {
-    override fun measure(ctx: Ctx, width: Float) = 6f
+class LevelBar(private val fraction: Float?, private val warnWhenLow: Boolean = false, private val barHeight: Float = 6f, private val previewTrack: Boolean = false) : Widget() {
+    override fun measure(ctx: Ctx, width: Float) = barHeight
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
-        ctx.canvas.fillRoundRect(x, y, w, h, 3f, t.raised)
+        ctx.canvas.fillRoundRect(x, y, w, h, h / 2f, if (previewTrack) t.hairline else t.raised)
         if (fraction != null) {
             val f = min(1f, max(0f, fraction))
             val low = warnWhenLow && fraction < 0.2f
-            ctx.canvas.fillRoundRect(x, y, max(h, w * f), h, 3f, if (low) t.destructive else t.accent)
+            ctx.canvas.fillRoundRect(x, y, max(h, w * f), h, h / 2f, if (low) t.destructive else t.accent)
         }
     }
 }
@@ -633,15 +714,22 @@ class SwitchMark(private val on: Boolean, private val enabled: Boolean = true) :
 }
 
 /** A whole row that can be pressed, holding other widgets; the line under the pointer lights up. */
-class Tappable(private val child: Widget, key: String, enabled: Boolean = true, onClick: () -> Unit) : Clickable(key, enabled, onClick) {
-    override fun measure(ctx: Ctx, width: Float) = child.height(ctx, width - 16f) + 16f
+class Tappable(
+    private val child: Widget,
+    key: String,
+    enabled: Boolean = true,
+    private val padV: Float = 8f,
+    private val padH: Float = 8f,
+    onClick: () -> Unit,
+) : Clickable(key, enabled, onClick) {
+    override fun measure(ctx: Ctx, width: Float) = child.height(ctx, width - 2 * padH) + 2 * padV
 
     override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
         this.x = x
         this.y = y
         w = width
-        child.place(ctx, x + 8f, y + 8f, width - 16f)
-        h = child.h + 16f
+        child.place(ctx, x + padH, y + padV, width - 2 * padH)
+        h = child.h + 2 * padV
     }
 
     override fun shift(dy: Float) {
@@ -653,6 +741,96 @@ class Tappable(private val child: Widget, key: String, enabled: Boolean = true, 
         if (enabled && ctx.hover == key) ctx.canvas.fillRoundRect(x, y, w, h, ctx.theme.smallCorner, ctx.theme.highlight)
         child.draw(ctx)
     }
+
+    override fun collect(into: MutableList<Clickable>) {
+        super.collect(into)
+        child.collect(into)
+    }
+}
+
+/** A fixed-width lead beside the rest: the preview's logo and row icon tiles, which never stretch. */
+class LeadRow(
+    private val lead: Widget,
+    private val rest: Widget,
+    private val leadWidth: Float,
+    private val gap: Float = 12f,
+) : Widget() {
+    override fun measure(ctx: Ctx, width: Float) =
+        max(lead.height(ctx, leadWidth), rest.height(ctx, max(1f, width - leadWidth - gap)))
+
+    override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
+        this.x = x
+        this.y = y
+        w = width
+        lead.place(ctx, x, y, leadWidth)
+        rest.place(ctx, x + leadWidth + gap, y, max(1f, width - leadWidth - gap))
+        h = max(lead.h, rest.h)
+        lead.shift((h - lead.h) / 2f)
+        rest.shift((h - rest.h) / 2f)
+    }
+
+    override fun shift(dy: Float) {
+        super.shift(dy)
+        lead.shift(dy)
+        rest.shift(dy)
+    }
+
+    override fun draw(ctx: Ctx) {
+        lead.draw(ctx)
+        rest.draw(ctx)
+    }
+
+    override fun collect(into: MutableList<Clickable>) {
+        super.collect(into)
+        lead.collect(into)
+        rest.collect(into)
+    }
+}
+
+/** [child] at most [maxWidth] wide, centred in the width it is given: the preview's hero drawing. */
+class Centered(private val child: Widget, private val maxWidth: Float) : Widget() {
+    override fun measure(ctx: Ctx, width: Float) = child.height(ctx, min(width, maxWidth))
+
+    override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
+        this.x = x
+        this.y = y
+        w = width
+        val cw = min(width, maxWidth)
+        child.place(ctx, x + (width - cw) / 2f, y, cw)
+        h = child.h
+    }
+
+    override fun shift(dy: Float) {
+        super.shift(dy)
+        child.shift(dy)
+    }
+
+    override fun draw(ctx: Ctx) = child.draw(ctx)
+
+    override fun collect(into: MutableList<Clickable>) {
+        super.collect(into)
+        child.collect(into)
+    }
+}
+
+/** [child] inset by [left] and [right]: the preview's brand row inside the side menu. */
+class Inset(private val child: Widget, private val left: Float, private val right: Float = left) : Widget() {
+    override fun measure(ctx: Ctx, width: Float) = child.height(ctx, max(1f, width - left - right))
+
+    override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
+        this.x = x
+        this.y = y
+        w = width
+        child.place(ctx, x + left, y, max(1f, width - left - right))
+        h = child.h
+    }
+
+    override fun shift(dy: Float) {
+        super.shift(dy)
+        child.shift(dy)
+    }
+
+    override fun draw(ctx: Ctx) = child.draw(ctx)
 
     override fun collect(into: MutableList<Clickable>) {
         super.collect(into)

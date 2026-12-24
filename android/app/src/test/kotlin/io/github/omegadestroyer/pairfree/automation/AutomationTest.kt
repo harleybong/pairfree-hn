@@ -122,4 +122,32 @@ class AutomationTest {
         assertNull(decodeRule(""))
         assertNull(decodeRule("not a rule"))
     }
+
+    @Test
+    fun `a name with spaces accents and separators survives encoding`() {
+        val names = listOf(
+            "  Manhã | trabalho, ção; 100% + rua  ",
+            "Jogo à noite & café = sim?",
+            "Casa #1 / quarto \\ varanda: São Paulo",
+            "Música\tcom\ttabs e quebra\nde linha",
+            "Rua (transparência) [vento] {ônibus}",
+        )
+        for (name in names) {
+            val original = rule().copy(name = name, placeName = "  Praça | Açaí  ")
+            assertEquals(original, decodeRule(encodeRule(original)), name)
+        }
+    }
+
+    @Test
+    fun `saving trims the name and fills a blank one with the default`() {
+        assertEquals("Manhã | trabalho", rule().copy(name = "  Manhã | trabalho  ").savedCopy("Padrão").name)
+        assertEquals("Jogo ao abrir um jogo", rule().copy(name = "").savedCopy("Jogo ao abrir um jogo").name)
+        assertEquals("Rua por horário", rule().copy(name = "   ").savedCopy("  Rua por horário  ").name)
+        // Inner spaces stay, and the place name is trimmed with it.
+        val saved = rule().copy(name = "  dois  espaços  ", placeName = "  Casa  ").savedCopy("Padrão")
+        assertEquals("dois  espaços", saved.name)
+        assertEquals("Casa", saved.placeName)
+        // What was saved is what comes back, name included.
+        assertEquals(saved, decodeRule(encodeRule(saved)))
+    }
 }

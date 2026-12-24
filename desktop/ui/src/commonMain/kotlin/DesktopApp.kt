@@ -503,10 +503,11 @@ class DesktopApp(
         val cached = themeCache
         if (cached != null && themeLook == settings.look && themeNight == night && themeAccent == sys.accent && themeClassic == settings.layoutClassic) return cached
         val base = DesktopLook.byId(settings.look)
-        // The new interface on the Sonin looks draws in the preview's own
-        // palette (dark, light and OLED); the classic layout and the other
-        // looks keep theirs.
-        val look = if (!settings.layoutClassic && base.id in setOf("sonin", "sonin-oled")) previewLook(base) else base
+        // The new interface always draws in the preview's own graphite
+        // palette, whatever look is chosen (OLED included): the preview's
+        // light graphite by day, its dark graphite at night. Only the
+        // classic layout keeps the chosen look's colours.
+        val look = if (!settings.layoutClassic) previewLook(base) else base
         return Theme(look, night, SystemTones(sys.accent)).also {
             themeCache = it
             themeLook = settings.look
@@ -607,10 +608,10 @@ class DesktopApp(
         val theme = theme()
         val ctx = Ctx(canvas, theme, hover, pressed)
         canvas.fillRoundRect(0f, 0f, width, height, 0f, theme.background)
-        val sideWidth = min(216f, width * 0.3f)
+        val sideWidth = if (settings.layoutClassic) min(216f, width * 0.3f) else 216f
         val clickables = mutableListOf<Clickable>()
 
-        val side = sidebar(theme)
+        val side = sidebar(theme, height)
         // The preview's side menu: 216 wide, padding 20 by 14, on the window's
         // own background with a hairline at its edge. Classic keeps its panel.
         if (settings.layoutClassic) {
@@ -734,6 +735,7 @@ class DesktopApp(
         val soundConnected: Set<String>,
         val released: String?,
         val peers: Int,
+        val windowHeight: Float,
     )
 
     private var sidebarCache: Widget? = null
@@ -758,14 +760,14 @@ class DesktopApp(
     private var settingsCache: Widget? = null
     private var settingsKey: SettingsKey? = null
 
-    private fun sidebar(theme: Theme): Widget {
+    private fun sidebar(theme: Theme, windowHeight: Float): Widget {
         val s = strings
         val state = connection.state.value
         val status = connection.status.value
         val current = device
         val shown = current?.let { if (soundOnly(it, status)) lastReadingState(it) else state }
         val battery = shown?.let { batteryLine(it, current?.let { d -> modelOf(d, it)?.form } ?: Form.EARBUDS) }
-        val key = SidebarKey(theme, s, devices, current, battery, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address, peerGroups().size)
+        val key = SidebarKey(theme, s, devices, current, battery, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address, peerGroups().size, windowHeight)
         val cached = sidebarCache
         if (cached != null && key == sidebarKey) return cached
         if (settings.layoutClassic) return classicSidebar(theme, current, state, status).also {
@@ -773,46 +775,61 @@ class DesktopApp(
             sidebarKey = key
         }
         // The preview's side menu: the orange mark and Sonin, the connected
-        // device under it with its green dot, then the sections as nav entries
-        // (only the device present, never the catalogue), the footer line and
-        // the version. The new/classic choice lives in Settings, as asked.
+        // device under it with its green dot, then only Fones, Perfis e som
+        // and Ajustes as nav entries, the footer line and the version.
+        // Automation and the paired devices stay one press away inside
+        // Perfis e som and Ajustes, never as menu entries of their own. The
+        // new/classic choice lives in Settings, as asked.
         val icons = mapOf(
-            Section.HOME to "earbuds", Section.PROFILES to "profiles", Section.DEVICES to "devices",
-            Section.AUTOMATION to "automation", Section.SETTINGS to "settings",
+            Section.HOME to "earbuds", Section.PROFILES to "profiles", Section.SETTINGS to "settings",
         )
-        val menu = Section.entries.filter { (it != Section.PROFILES || status is LinkStatus.Connected || status is LinkStatus.Reconnecting || status is LinkStatus.Connecting) && (it != Section.DEVICES || peerGroups().isNotEmpty()) }.map { sec ->
+        val menu = listOf(Section.HOME, Section.PROFILES, Section.SETTINGS).map { sec ->
             NavItem(s.text(sec.titleKey), icons.getValue(sec), "section_${sec.name}", sec == section) {
                 section = sec; scroll = 0f; profileNotice = null; invalidate()
             } as Widget
         }
         val present = current != null && (status is LinkStatus.Connected || isSoundConnected(current))
         val presence: Widget = if (present) {
-            Row(
-                listOf(PresenceDot(), Label(s.text("desktop_present", current!!.name), theme.small, theme.secondaryText)),
-                2f,
-                weights = listOf(1f, 8f),
+            LeadRow(
+                PresenceDot(),
+                Label(s.text("desktop_present", current!!.name), Font(12.5f), theme.secondaryText),
+                leadWidth = 16f,
+                gap = 0f,
             )
         } else {
-            Label(s.text("desktop_no_device_present"), theme.small, theme.secondaryText)
+            Label(s.text("desktop_no_device_present"), Font(12.5f), theme.secondaryText)
         }
-        return Column(
+        return StretchColumn(
             listOf(
-                Row(
-                    listOf(
+                Inset(
+                    LeadRow(
                         LogoMark(40f),
-                        Column(listOf(Label("Sonin", theme.title), presence), 2f),
+                        Column(listOf(Label("Sonin", Font(18f, bold = true)), presence), 2f),
+                        leadWidth = 40f,
+                        gap = 12f,
                     ),
-                    12f,
-                    weights = listOf(1f, 3.4f),
+                    left = 6f,
+                    right = 6f,
                 ),
-                Spacer(18f),
+                Spacer(14f),
                 Column(menu, 4f),
-                Spacer(24f),
-                Label(s.text("desktop_sidebar_footer"), theme.small, theme.secondaryText),
-                Spacer(8f),
-                Label("v$APP_VERSION", theme.small, theme.secondaryText),
-            ) + (if (update is UpdateState.Available) listOf<Widget>(Spacer(8f), Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { section = Section.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
-            6f,
+                Inset(
+                    Column(
+                        listOf(
+                            Label(s.text("desktop_sidebar_footer"), Font(12f), theme.secondaryText),
+                            Spacer(2f),
+                            Label("v$APP_VERSION", Font(12f), theme.secondaryText),
+                        ) + (if (update is UpdateState.Available) listOf<Widget>(Spacer(8f), Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { section = Section.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
+                        6f,
+                    ),
+                    left = 12f,
+                    right = 12f,
+                ),
+            ),
+            gap = 4f,
+            // Padding 20 above and below the menu, the footer at the bottom.
+            totalHeight = max(0f, windowHeight - 40f),
+            flexIndex = 3,
         ).also {
             sidebarCache = it
             sidebarKey = key
@@ -988,7 +1005,35 @@ class DesktopApp(
                 parts += Panel(
                     Column(
                         buildList {
-                            add(Label(current.name, theme.heading))
+                            add(
+                                Row(
+                                    listOf(
+                                        Column(
+                                            listOf(
+                                                Label(s.text("automation_rule_name"), theme.labelFont, theme.label, caps = true),
+                                                Label(
+                                                    rule.name.ifBlank { s.text("automation_default_name_game", s.text(profileNameKey(UseProfile.GAME))) },
+                                                    theme.heading,
+                                                ),
+                                                Label(current.name, theme.small, theme.secondaryText),
+                                            ),
+                                            2f,
+                                        ),
+                                        Button(s.text("automation_edit_name"), "game_edit_name") {
+                                            dialog = Dialog(
+                                                s.text("automation_edit_name"), null,
+                                                s.text("automation_save"), true, rule.name,
+                                                s.text("automation_default_name_game", s.text(profileNameKey(UseProfile.GAME))), 60,
+                                            ) { typed ->
+                                                save(rule.copy(name = typed.trim().take(60)))
+                                            }
+                                            invalidate()
+                                        },
+                                    ),
+                                    12f,
+                                    weights = listOf(3f, 1f),
+                                ),
+                            )
                             add(
                                 Row(
                                     listOf(
@@ -1189,10 +1234,35 @@ class DesktopApp(
         return Row(tabs, 8f, weights = listOf(1f, 1f, 1f, 1f))
     }
 
+    /**
+     * Automation and the paired devices, reached by button from Perfis e som
+     * and from Ajustes: the preview's menu carries neither as an entry.
+     */
+    private fun automationDevicesButtons(): Widget {
+        val s = strings
+        fun open(sec: Section) {
+            section = sec
+            scroll = 0f
+            profileNotice = null
+            invalidate()
+        }
+        return Row(
+            listOf(
+                Button(s.text(Section.AUTOMATION.titleKey), "open_automation") { open(Section.AUTOMATION) },
+                Button(s.text(Section.DEVICES.titleKey), "open_devices") { open(Section.DEVICES) },
+            ),
+            12f,
+            weights = listOf(1f, 1f),
+        )
+    }
+
     /** The profiles section: the cards and reapply choice, only here, for the device in control. */
     private fun profilesSection(theme: Theme): Widget {
         val s = strings
-        val current = device ?: return Panel(Label(s.text("no_paired"), theme.body))
+        val current = device ?: return Column(
+            listOf(Panel(Label(s.text("no_paired"), theme.body)), automationDevicesButtons()),
+            16f,
+        )
         val state = connection.state.value
         val status = connection.status.value
         return Column(
@@ -1216,6 +1286,7 @@ class DesktopApp(
                     invalidate()
                 },
                 Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText),
+                automationDevicesButtons(),
             ),
             16f,
         )
@@ -1388,8 +1459,9 @@ class DesktopApp(
         if (status !is LinkStatus.Connected || status.device.address != current.address) {
             if (rule.inGame && !gameSkippedTold) {
                 gameSkippedTold = true
-                gameNotice = strings.text("automation_game_skipped_body", current.name)
-                host.notify(strings.text("automation_skipped_title", current.name), gameNotice!!, toastActions())
+                val shownName = rule.name.ifBlank { current.name }
+                gameNotice = strings.text("automation_game_skipped_body", shownName)
+                host.notify(strings.text("automation_skipped_title", shownName), gameNotice!!, toastActions())
                 invalidate()
             }
             return
@@ -1447,20 +1519,23 @@ class DesktopApp(
         act {
             applyProfileSettings(profile, values) { result ->
                 applyingProfile = null
+                // The notice names the rule the user named, falling back to
+                // the earbuds when the rule still has its default name.
+                val shownName = gameRules.load(d.address).name.ifBlank { d.name }
                 val title: String
                 val body: String
                 when {
                     result.failed > 0 -> {
-                        title = strings.text("automation_failed_title", d.name)
-                        body = strings.text("automation_failed_body", d.name)
+                        title = strings.text("automation_failed_title", shownName)
+                        body = strings.text("automation_failed_body", shownName)
                     }
                     result.applied == 0 && result.skipped > 0 -> {
-                        title = strings.text("automation_skipped_title", d.name)
-                        body = strings.text("automation_game_skipped_body", d.name)
+                        title = strings.text("automation_skipped_title", shownName)
+                        body = strings.text("automation_game_skipped_body", shownName)
                     }
                     else -> {
-                        title = strings.text("automation_applied_title", d.name)
-                        body = strings.text("automation_applied_body", appliedName, d.name)
+                        title = strings.text("automation_applied_title", shownName)
+                        body = strings.text("automation_applied_body", appliedName, shownName)
                     }
                 }
                 gameNotice = body
@@ -1662,7 +1737,7 @@ class DesktopApp(
         fun toggle(key: String, titleKey: String, on: Boolean, set: (Boolean) -> Unit) =
             Button(s.text("desktop_on_off", s.text(titleKey), s.text(if (on) "on" else "off")), key, primary = on) { set(!on); invalidate() }
         return Column(
-            listOf(
+            listOfNotNull(
                 Label(s.text("desktop_settings"), theme.title),
                 Panel(
                     Column(
@@ -1706,6 +1781,7 @@ class DesktopApp(
                         10f,
                     ),
                 ),
+                if (settings.layoutClassic) null else Panel(automationDevicesButtons()),
                 updatesPanel(theme),
                 // Support on Ko-fi: the browser opens only on the click; nothing is fetched or sent before.
                 Panel(

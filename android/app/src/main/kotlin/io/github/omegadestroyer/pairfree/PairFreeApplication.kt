@@ -593,18 +593,19 @@ class Hub(private val app: Application) {
                     // The preview's low-battery card: the drawing of the
                     // connected format, and Got it beside Open Sonin. The
                     // plain title and text stay for compact surfaces.
-                    val look = Looks.chosen(app)
+                    // The preview's graphite by the phone's dark mode, as
+                    // on the screens; the chosen look does not carry in.
                     val night = Looks.night(app)
-                    val palette = look.palette(night)
-                    val dark = look.isDark(night)
+                    val dark = night
+                    val inkAccent = 0xFFFF7A1A.toInt()
+                    val inkText = (if (night) 0xFFF2F3F5 else 0xFF17191D).toInt()
+                    val inkSecondary = (if (night) 0xFFA7ADB8 else 0xFF5C626D).toInt()
+                    val inkRaised = (if (night) 0xFF242830 else 0xFFECEEF2).toInt()
+                    val inkOutline = (if (night) 0xFF31363F else 0xFFDDE0E6).toInt()
                     val views = android.widget.RemoteViews(app.packageName, R.layout.status_notification_low_new).apply {
                         setInt(
                             R.id.status_root, "setBackgroundResource",
-                            when {
-                                "oled" in look.id -> R.drawable.status_notification_bg_new_oled
-                                dark -> R.drawable.status_notification_bg_new
-                                else -> R.drawable.status_notification_bg_new_light
-                            },
+                            if (dark) R.drawable.status_notification_bg_new else R.drawable.status_notification_bg_new_light,
                         )
                         setInt(
                             R.id.status_drawing, "setBackgroundResource",
@@ -615,19 +616,19 @@ class Hub(private val app: Application) {
                             deviceFormatBitmap(
                                 deviceFormat(modelOf(alert.device, connection.state.value)?.form, alert.device.name),
                                 172, 144,
-                                palette.raised.resolve(app), palette.outline.resolve(app),
-                                palette.accent.resolve(app),
+                                inkRaised, inkOutline,
+                                inkAccent,
                             ),
                         )
                         setTextViewText(
                             R.id.status_header,
                             app.getString(R.string.app_name).uppercase() + "  ·  " + app.getString(R.string.notification_low_battery).uppercase(),
                         )
-                        setTextColor(R.id.status_header, palette.accent.resolve(app))
+                        setTextColor(R.id.status_header, inkAccent)
                         setTextViewText(R.id.status_title, alert.device.shownName)
-                        setTextColor(R.id.status_title, palette.text.resolve(app))
+                        setTextColor(R.id.status_title, inkText)
                         setTextViewText(R.id.status_battery, title + ". " + body)
-                        setTextColor(R.id.status_battery, palette.secondaryText.resolve(app))
+                        setTextColor(R.id.status_battery, inkSecondary)
                     }
                     val dismiss = PendingIntent.getBroadcast(
                         app, BATTERY_NOTIFICATION_ID,
@@ -638,7 +639,7 @@ class Hub(private val app: Application) {
                         .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                         .setCustomContentView(views)
                         .setCustomBigContentView(views)
-                        .setColor(palette.accent.resolve(app))
+                        .setColor(inkAccent)
                         .addAction(0, app.getString(R.string.notification_understood), dismiss)
                         .addAction(0, app.getString(R.string.notification_open_sonin), open)
                 }

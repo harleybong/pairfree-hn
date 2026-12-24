@@ -229,23 +229,29 @@ object Look {
 }
 
 /** The presence green and the softened accent, the same in every form of the preview and in the classic looks. */
+/** The preview drawing's own graphite, kept with the looks so screens take no colour literal. */
+object PreviewArt {
+    val body = Color(0xFF242830)
+    val caseEdge = Color(0xFF454C59)
+    val budEdge = Color(0xFF565F6E)
+    val shine = Color(0xFF8B93A2)
+    val inner = Color(0xFF15171C)
+    val caseTop = Color(0xFF2C313B)
+    val caseBottom = Color(0xFF1B1E24)
+    val budTop = Color(0xFF3A404C)
+    val budBottom = Color(0xFF22262E)
+}
+
 private val POSITIVE = Color(0xFF3DDC97)
 private val SOFT_ACCENT = Color(0xFFFFB37A)
 
 /**
  * The approved Sonin 3.0 preview, as colours: graphite surfaces, orange only on
- * the live state, in its dark, light and pure-black OLED forms. The OLED form
- * keeps every secondary text and outline readable on black.
+ * the live state, in its dark graphite and light forms. The new interface
+ * forces these surfaces: a look chosen for the current interface (OLED black
+ * included) never leaks its background into the preview.
  */
-private fun previewColors(dark: Boolean, oled: Boolean): LookColors = when {
-    oled -> LookColors(
-        background = Color(0xFF000000), panel = Color(0xFF0A0A0C), raised = Color(0xFF121216),
-        hairline = Color(0xFF26262C), text = Color(0xFFF2F3F5), secondaryText = Color(0xFFA7ADB8),
-        label = Color(0xFFA7ADB8), accent = Color(0xFFFF7A1A), onAccent = Color(0xFF1A0E02),
-        destructive = Color(0xFFFF5A5A), positive = POSITIVE, softAccent = SOFT_ACCENT, outline = Color(0xFF34343C), shadow = Color(0xFF000000),
-        highlight = Color(0xFF121216), artFill = Color(0xFF242830), artAccent = Color(0xFFFF7A1A),
-        dark = true,
-    )
+private fun previewColors(dark: Boolean): LookColors = when {
     dark -> LookColors(
         background = Color(0xFF14161A), panel = Color(0xFF1D2026), raised = Color(0xFF242830),
         hairline = Color(0xFF31363F), text = Color(0xFFF2F3F5), secondaryText = Color(0xFFA7ADB8),
@@ -270,13 +276,30 @@ private val PREVIEW_SHAPE = LookShape(
     selectedFill = true, touch = 48.dp,
 )
 
-/** The preview's type over the chosen look's fonts: title 21, heading 15, battery number 26. */
+/**
+ * The preview's type: the phone's sans in every role (never the chosen look's
+ * display or mono font), title 21, heading 15, small 12.5, battery number 26.
+ */
 private fun previewType(base: LookType): LookType = base.copy(
-    title = base.title.copy(fontSize = 21.sp, lineHeight = 26.sp),
-    heading = base.heading.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    body = base.body.copy(fontSize = 15.sp, lineHeight = 21.sp),
-    small = base.small.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
-    bigNumber = base.bigNumber.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
+    title = base.title.copy(
+        fontFamily = FontFamily.SansSerif, fontSize = 21.sp, lineHeight = 25.sp,
+        fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp,
+    ),
+    heading = base.heading.copy(
+        fontFamily = FontFamily.SansSerif, fontSize = 15.sp, lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+    ),
+    body = base.body.copy(fontFamily = FontFamily.SansSerif, fontSize = 15.sp, lineHeight = 21.sp),
+    small = base.small.copy(fontFamily = FontFamily.SansSerif, fontSize = 12.5.sp, lineHeight = 17.sp),
+    label = base.label.copy(
+        fontFamily = FontFamily.SansSerif, fontSize = 11.5.sp, lineHeight = 14.sp,
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp,
+    ),
+    number = base.number.copy(fontFamily = FontFamily.SansSerif, fontSize = 15.sp),
+    bigNumber = base.bigNumber.copy(
+        fontFamily = FontFamily.SansSerif, fontSize = 26.sp, lineHeight = 30.sp,
+        fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp,
+    ),
     labelCaps = false,
 )
 
@@ -294,14 +317,14 @@ fun LookTheme(look: LookSpec? = null, content: @Composable () -> Unit) {
     // The configuration is a key: a new wallpaper or dark mode changes the system colours without changing the look.
     val configuration = LocalConfiguration.current
     val colors = remember(spec, night, configuration) { colors(spec.palette(night), spec.isDark(night)) { it.resolve(context) } }
-    // The Sonin 3.0 choice: the preview's own palette, shapes and type over the
-    // chosen look's fonts, or the interface exactly as it was. A look whose id
-    // names OLED keeps pure black; a light look keeps the preview's light form.
+    // The Sonin 3.0 choice: the preview's own graphite palette, shapes and
+    // sans type, or the interface exactly as it was. The phone's dark mode
+    // alone picks the preview's dark or light form; the chosen look (its
+    // OLED black included) does not carry into the new interface.
     val choice by InterfaceChoices.flow(context).collectAsStateWithLifecycle()
     val newInterface = look == null && choice == InterfaceChoice.NEW
-    val dark = spec.isDark(night)
     CompositionLocalProvider(
-        LocalLookColors provides if (newInterface) previewColors(dark, oled = "oled" in spec.id) else colors,
+        LocalLookColors provides if (newInterface) previewColors(night) else colors,
         LocalLookType provides remember(spec, configuration, newInterface) {
             val base = type(spec, configuration.locales[0].language)
             if (newInterface) previewType(base) else base

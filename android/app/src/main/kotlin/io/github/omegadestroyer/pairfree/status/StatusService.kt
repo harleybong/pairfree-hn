@@ -965,28 +965,33 @@ internal object StatusNotification {
         }
 
         fun RemoteViews.fill(bars: Boolean) {
-            // The layouts hold no colours: the look tints every text, graphite and orange on the Sonin look.
+            // The layouts hold no colours. The current interface takes the
+            // chosen look's; the new one forces the preview's graphite (or
+            // its light form) by the phone's dark mode, OLED black included
+            // in what it does not inherit.
             val night = Looks.night(context)
             val palette = look.palette(night)
-            setTextColor(R.id.status_header, palette.accent.resolve(context))
-            setTextColor(R.id.status_title, palette.text.resolve(context))
-            setTextColor(R.id.status_battery, palette.secondaryText.resolve(context))
-            setTextColor(R.id.status_battery_left, palette.text.resolve(context))
-            setTextColor(R.id.status_battery_case, palette.text.resolve(context))
-            setTextColor(R.id.status_battery_right, palette.text.resolve(context))
-            setTextColor(R.id.status_modes, if (shows.newInterface) palette.secondaryText.resolve(context) else palette.destructive.resolve(context))
+            val preview = shows.newInterface
+            val inkAccent = if (preview) 0xFFFF7A1A.toInt() else palette.accent.resolve(context)
+            val inkText = if (preview) (if (night) 0xFFF2F3F5 else 0xFF17191D).toInt() else palette.text.resolve(context)
+            val inkSecondary = if (preview) (if (night) 0xFFA7ADB8 else 0xFF5C626D).toInt() else palette.secondaryText.resolve(context)
+            val inkRaised = if (preview) (if (night) 0xFF242830 else 0xFFECEEF2).toInt() else palette.raised.resolve(context)
+            val inkOutline = if (preview) (if (night) 0xFF31363F else 0xFFDDE0E6).toInt() else palette.outline.resolve(context)
+            setTextColor(R.id.status_header, inkAccent)
+            setTextColor(R.id.status_title, inkText)
+            setTextColor(R.id.status_battery, inkSecondary)
+            setTextColor(R.id.status_battery_left, inkText)
+            setTextColor(R.id.status_battery_case, inkText)
+            setTextColor(R.id.status_battery_right, inkText)
+            setTextColor(R.id.status_modes, if (shows.newInterface) inkSecondary else palette.destructive.resolve(context))
             setTextViewText(R.id.status_title, title)
             setTextViewText(R.id.status_battery, line)
             if (shows.newInterface) {
-                // The preview surface follows the look: OLED black, light, or graphite.
-                val dark = look.isDark(night)
+                // The preview surface: graphite at night, its light form by day.
+                val dark = night
                 setInt(
                     R.id.status_root, "setBackgroundResource",
-                    when {
-                        "oled" in look.id -> R.drawable.status_notification_bg_new_oled
-                        dark -> R.drawable.status_notification_bg_new
-                        else -> R.drawable.status_notification_bg_new_light
-                    },
+                    if (dark) R.drawable.status_notification_bg_new else R.drawable.status_notification_bg_new_light,
                 )
                 val cell = if (dark) R.drawable.status_notification_cell_new else R.drawable.status_notification_cell_new_light
                 for (id in listOf(R.id.status_drawing, R.id.status_row_left, R.id.status_row_case, R.id.status_row_right)) {
@@ -996,16 +1001,16 @@ internal object StatusNotification {
                     R.id.status_drawing,
                     deviceFormatBitmap(
                         shows.format, 172, 144,
-                        palette.raised.resolve(context), palette.outline.resolve(context),
-                        palette.accent.resolve(context),
+                        inkRaised, inkOutline,
+                        inkAccent,
                     ),
                 )
                 // The pill carries the active modes, the preview's profile line.
                 setTextViewText(R.id.status_pill, details)
-                setTextColor(R.id.status_pill, palette.accent.resolve(context))
+                setTextColor(R.id.status_pill, inkAccent)
                 setViewVisibility(R.id.status_pill, if (details.isEmpty()) View.GONE else View.VISIBLE)
                 setTextViewText(R.id.status_forecast, shows.forecast ?: "")
-                setTextColor(R.id.status_forecast, palette.secondaryText.resolve(context))
+                setTextColor(R.id.status_forecast, inkSecondary)
                 setViewVisibility(R.id.status_forecast, if (shows.forecast == null) View.GONE else View.VISIBLE)
             }
             fun part(row: Int, label: Int, bar: Int, command: Command, text: Int, value: Int = 0, name: Int = 0, nameText: Int = 0) {
@@ -1016,11 +1021,11 @@ internal object StatusNotification {
                     setTextViewText(label, getString(text, "$percent%"))
                     if (value != 0) {
                         setTextViewText(value, "$percent%")
-                        setTextColor(value, palette.text.resolve(context))
+                        setTextColor(value, inkText)
                     }
                     if (name != 0) {
                         setTextViewText(name, getString(nameText))
-                        setTextColor(name, palette.secondaryText.resolve(context))
+                        setTextColor(name, inkSecondary)
                     }
                     setProgressBar(bar, 100, percent.coerceIn(0, 100), false)
                 }
@@ -1056,7 +1061,7 @@ internal object StatusNotification {
         NotificationCompat.Builder(context, StatusService.CHANNEL)
             .setSmallIcon(R.drawable.ic_status)
             // The look's accent on the icon. The rest stays in the system's own notification styles, which every look sits on.
-            .setColor(look.palette(Looks.night(context)).accent.resolve(context))
+            .setColor(if (shows.newInterface) 0xFFFF7A1A.toInt() else look.palette(Looks.night(context)).accent.resolve(context))
             // The plain title and text stay for screen readers and compact lock
             // surfaces that do not draw the custom view: battery and modes once,
             // in one line. No subtext, which Samsung repeated in the header.

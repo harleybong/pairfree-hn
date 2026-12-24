@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -99,6 +101,7 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
             .background(Look.colors.background)
             .safeDrawingPadding(),
     ) {
+        val preview = Look.newInterface
         val current = status
         // One call site for both, so the open tab survives a reconnect.
         // A drop gets a short grace on the connected screen; past it the list returns
@@ -129,11 +132,13 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
         }
         when {
             settingsOpen && shown == null -> Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) { SettingsScreen(vm) }
+                Box(Modifier.fillMaxSize().padding(bottom = if (preview) 96.dp else 88.dp)) {
+                    SettingsScreen(vm) { settingsOpen = false; automationFor = null; automationOpen = true }
+                }
                 disconnectedBar(Tab.SETTINGS)()
             }
             automationOpen && shown == null -> Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
+                Box(Modifier.fillMaxSize().padding(bottom = if (preview) 96.dp else 88.dp)) {
                     AutomationScreen(pairedForAutomation, automationFor) { automationOpen = false }
                 }
                 disconnectedBar(Tab.AUTOMATION)()
@@ -150,13 +155,13 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
                 requestedTab = requestedTab, onRequestedTabDone = onRequestedTabDone,
             )
             speakerOpen != null && speakers.any { it.address == speakerOpen } -> Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
+                Box(Modifier.fillMaxSize().padding(bottom = if (preview) 96.dp else 88.dp)) {
                     SpeakerScreen(vm, speakers.first { it.address == speakerOpen }) { speakerOpen = null }
                 }
                 disconnectedBar(Tab.EARBUDS)()
             }
             else -> Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
+                Box(Modifier.fillMaxSize().padding(bottom = if (preview) 96.dp else 88.dp)) {
                     NotConnectedScreen(
                         vm, current,
                         onAutomation = { automationFor = null; automationOpen = true },
@@ -249,16 +254,19 @@ private fun NotConnectedScreen(
         if (Look.newInterface) {
             SoninHeader(subtitle = stringResource(R.string.header_no_earbuds))
             Panel {
+                // The preview's searching card: 70 over 24 around the ring,
+                // the title 26 under it and the hint 10 under that.
                 Column(
-                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 50.dp, bottom = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     SearchingRing()
-                    Text(stringResource(R.string.searching_title), style = Look.type.heading.copy(fontSize = 18.sp), textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(26.dp))
+                    Text(stringResource(R.string.searching_title), style = Look.type.heading.copy(fontSize = 18.sp, lineHeight = 22.sp), textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
                     Text(
                         stringResource(R.string.searching_hint),
-                        style = Look.type.small,
+                        style = Look.type.body.copy(fontSize = 13.5.sp, lineHeight = 21.sp),
                         color = Look.colors.secondaryText,
                         textAlign = TextAlign.Center,
                     )
@@ -329,10 +337,13 @@ private fun NotConnectedScreen(
         if (Look.newInterface) {
             Panel {
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSettings),
+                    Modifier.fillMaxWidth()
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSettings)
+                        .padding(vertical = 15.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    PreviewRowIcon(PreviewRowIconKind.SETTINGS)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(stringResource(R.string.tab_settings), style = Look.type.heading)
                         Text(stringResource(R.string.settings_card_hint), style = Look.type.small, color = Look.colors.secondaryText)
@@ -573,13 +584,18 @@ private fun NotificationSettingsSection(vm: AppViewModel) {
 
 /** Settings with nothing connected: language, look, update, Ko-fi and the privacy line. */
 @Composable
-private fun SettingsScreen(vm: AppViewModel) {
+private fun SettingsScreen(vm: AppViewModel, onAutomation: () -> Unit = {}) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SoninHeader()
         Text(stringResource(R.string.tab_settings), style = Look.type.title)
+        // Disconnected, the preview's bar is Fones and Ajustes alone, so
+        // automation is reached from here.
+        if (Look.newInterface) {
+            AppButton(stringResource(R.string.tab_automation), onAutomation, Modifier.fillMaxWidth())
+        }
         InterfaceChoiceSection(Modifier.fillMaxWidth())
         NotificationSettingsSection(vm)
         LanguageButton(Modifier.fillMaxWidth())

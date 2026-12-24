@@ -56,10 +56,11 @@ class Theme(val look: DesktopLook, night: Boolean, tones: SystemTones) {
 
 /**
  * The Sonin 3.0 preview's own palette (previas-estilo/sonin.html), for the new
- * interface on the computer: graphite with orange only on the live state, in
- * dark, light and OLED. It replaces the shared look's colours only here and
- * only in the new layout, so Android and the classic layout keep theirs; the
- * shape follows the preview too (card radius 20, small radius 12).
+ * interface on the computer: graphite with orange only on the live state. The
+ * new layout always draws in it, whatever look (OLED included) is chosen for
+ * the classic layout: dark graphite at night, the preview's light graphite by
+ * day. The classic layout keeps its look's colours; the shape follows the
+ * preview too (card radius 20, small radius 12).
  */
 fun previewLook(look: DesktopLook): DesktopLook {
     fun fixed(argb: Int) = Tone.Fixed(argb)
@@ -84,10 +85,9 @@ fun previewLook(look: DesktopLook): DesktopLook {
     )
     val dark = palette(0xFF14161A.toInt(), 0xFF1D2026.toInt(), 0xFF242830.toInt(), 0xFF31363F.toInt(), 0xFFF2F3F5.toInt(), 0xFFA7ADB8.toInt())
     val light = palette(0xFFF4F4F6.toInt(), 0xFFFFFFFF.toInt(), 0xFFECEEF2.toInt(), 0xFFDDE0E6.toInt(), 0xFF17191D.toInt(), 0xFF5C626D.toInt())
-    val oled = palette(0xFF000000.toInt(), 0xFF0A0A0C.toInt(), 0xFF121216.toInt(), 0xFF26262C.toInt(), 0xFFF2F3F5.toInt(), 0xFFA7ADB8.toInt())
     return look.copy(
-        dark = if (look.id == "sonin-oled") oled else dark,
-        light = if (look.id == "sonin-oled") oled else light,
+        dark = dark,
+        light = light,
         corner = 20f,
         smallCorner = 12f,
         panelBorder = true,

@@ -33,7 +33,7 @@
     <string name="desktop_qcy_sound_only_body">Estos auriculares están conectados a este ordenador para sonido, pero Sonin no está reteniendo su canal de control, así que el teléfono puede usarlo. La batería de abajo es la última lectura que recibió este ordenador. Conecta el control para cambiar sus ajustes aquí.</string>
     <string name="desktop_sidebar_footer">Solo el dispositivo conectado aparece en el menú. Cerrar va a la bandeja, sin marco fantasma.</string>
     <string name="desktop_no_device_present">Ningún auricular conectado</string>
-    <string name="desktop_prediction_learned">Predicción aprendida de tu uso</string>
+    <string name="desktop_prediction_learned">Predicción aprendida de los últimos 7 días</string>
     <string name="desktop_prediction_remaining">≈ %1$s restantes</string>
     <string name="desktop_game_multipoint_note">Latencia baja, con multipoint a la vez</string>
     <string name="desktop_multipoint_note">Ordenador y teléfono al mismo tiempo</string>
@@ -43,4 +43,5 @@
     <string name="desktop_toast_open">Abrir Sonin</string>
     <string name="desktop_toast_game_mode">Modo de juego: %1$s</string>
     <string name="desktop_present">%1$s presente</string>
+    <string name="preview_multipoint_note">PC y teléfono al mismo tiempo</string>
 </resources>

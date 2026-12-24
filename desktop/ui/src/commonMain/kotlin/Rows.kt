@@ -47,9 +47,18 @@ internal fun choiceRow(
     return Column(listOf(head, chooser), 6f)
 }
 
-/** A whole row with a switch at its end. */
-internal fun switchRow(key: String, title: Widget, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit): Widget =
-    Tappable(Split(title, SwitchMark(on, enabled), 50f), "row_$key", enabled) { onChange(!on) }
+/** A whole row with a switch at its end; the preview's rows pad 15 by 4. */
+internal fun switchRow(
+    key: String,
+    title: Widget,
+    on: Boolean,
+    enabled: Boolean = true,
+    padV: Float = 8f,
+    padH: Float = 8f,
+    gap: Float = 12f,
+    onChange: (Boolean) -> Unit,
+): Widget =
+    Tappable(Split(title, SwitchMark(on, enabled), 50f, gap = gap), "row_$key", enabled, padV, padH) { onChange(!on) }
 
 /** What the rows ask the app for. */
 internal class RowCallbacks(

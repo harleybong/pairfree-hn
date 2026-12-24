@@ -15,6 +15,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandHorizontally
@@ -30,9 +32,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -69,6 +74,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -201,6 +207,8 @@ internal fun ConnectedScreen(
     val peerGroups = settings.filter { it.key.contains("peers") && it.settings.isNotEmpty() }
     val devicesVisible = peerGroups.isNotEmpty()
     var sub by rememberSaveable { mutableStateOf(startSub) }
+    // The preview's profile sheet, opened from the bar's Switch item.
+    var switchSheet by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
             tab = requestedTab
@@ -212,6 +220,7 @@ internal fun ConnectedScreen(
     // Earbuds, and only Earbuds itself lets back close the app.
     BackHandler(enabled = sub != null) { sub = null }
     BackHandler(enabled = sub == null && tab != Tab.EARBUDS) { tab = Tab.EARBUDS }
+    BackHandler(enabled = switchSheet) { switchSheet = false }
     var editProfiles by rememberSaveable { mutableStateOf(false) }
     // A short notice at the foot of the screen, as the profiles preview has it; the count makes the
     // same words shown twice in a row count as a new notice each time.
@@ -248,6 +257,31 @@ internal fun ConnectedScreen(
     // confirmation here; with no channel yet it says to tap the profile, as the preview
     // has it, instead of holding the QCY channel in the background.
     var confirmingPending by remember(device.address) { mutableStateOf<UseProfile?>(null) }
+    // Applying a profile from the sheet or the Profiles card: the restart
+    // confirmation first where the profile needs one, the outcome as a notice.
+    fun requestProfile(profile: UseProfile) {
+        val conn = connection ?: return
+        if (!live || applyingProfile != null) return
+        val settings = conn.profileStore(device.address)?.load(profile) ?: Profiles.defaults(profile)
+        if (Profiles.needsRestart(settings, state, profileGroups)) {
+            confirmingPending = profile
+            return
+        }
+        applyingProfile = profile
+        conn.applyProfile(profile) { result ->
+            applyingProfile = null
+            val name = resources.getString(profileName(profile))
+            showNotice(
+                when {
+                    result.failed > 0 -> resources.getString(R.string.profile_failed)
+                    result.skipped > 0 -> resources.getQuantityString(
+                        R.plurals.profile_applied_skipped, result.skipped, name, result.skipped,
+                    )
+                    else -> resources.getString(R.string.profile_applied, name)
+                },
+            )
+        }
+    }
     // The guard is redone here from the live state and rows, not trusted from
     // when the notification was built or tapped. State and rows are effect keys
     // so a first reading that lands after the tap decides, and a channel that
@@ -425,10 +459,19 @@ internal fun ConnectedScreen(
                         onOpenBattery = { batteryScreen = true },
                         onOpenControls = { sub = EarbudsSub.CONTROLS },
                         onOpenAnc = { sub = EarbudsSub.ANC },
+                        onOpenDevices = if (devicesVisible) ({ tab = Tab.DEVICES; sub = null }) else null,
                     ) { sub = EarbudsSub.SOUND }
                     currentTab == Tab.PROFILES -> ProfilesTab(
                         device, state, profileGroups, connection, live, applyingProfile,
                         { applyingProfile = it }, { editProfiles = true }, showNotice,
+                        onApplyProfile = { requestProfile(it) },
+                        onAutomation = { tab = Tab.AUTOMATION; sub = null },
+                        onOpenDevices = if (devicesVisible) ({ tab = Tab.DEVICES; sub = null }) else null,
+                        onOpenSound = { sub = EarbudsSub.SOUND },
+                        onOpenControls = { sub = EarbudsSub.CONTROLS },
+                        onOpenAnc = { sub = EarbudsSub.ANC },
+                        onSwitchEarbuds = actions::switchEarbuds,
+                        actions = actions,
                     )
                     currentTab == Tab.DEVICES && devicesVisible -> TabContent {
                         SoninHeader()
@@ -502,16 +545,101 @@ internal fun ConnectedScreen(
                 }
             }
         }
-        if (tablet) {
-            Row(Modifier.fillMaxSize()) {
-                TabRail(tab, devicesVisible) { tab = it; sub = null }
-                Box(Modifier.weight(1f)) { content() }
+        val preview = Look.newInterface
+        Box(Modifier.fillMaxSize()) {
+            if (tablet) {
+                Row(Modifier.fillMaxSize()) {
+                    TabRail(tab, devicesVisible, onSwitch = { switchSheet = true }) { tab = it; sub = null }
+                    Box(Modifier.weight(1f)) { content() }
+                }
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().padding(bottom = if (preview) 96.dp else 88.dp)) { content() }
+                    FloatingTabBar(
+                        tab, Modifier.align(Alignment.BottomCenter), devicesVisible = devicesVisible,
+                        switchVisible = preview, onSwitch = { switchSheet = true },
+                    ) { tab = it; sub = null }
+                }
             }
-        } else {
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) { content() }
-                FloatingTabBar(tab, Modifier.align(Alignment.BottomCenter), devicesVisible = devicesVisible) { tab = it; sub = null }
+            // The preview's profile sheet: radius 28, padding 22, X at the
+            // corner, sliding up in 380 ms over the bar.
+            AnimatedVisibility(
+                visible = switchSheet && preview,
+                enter = slideInVertically(tween(380)) { it },
+                exit = slideOutVertically(tween(380)) { it },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                ProfileSwitchSheet(
+                    device = device,
+                    state = state,
+                    profileGroups = profileGroups,
+                    connection = connection,
+                    applying = applyingProfile,
+                    onPick = { profile ->
+                        switchSheet = false
+                        requestProfile(profile)
+                    },
+                    onClose = { switchSheet = false },
+                )
             }
+        }
+    }
+}
+
+/** The bar's Switch sheet: the three profiles in a segmented row, as the preview has it. */
+@Composable
+private fun ProfileSwitchSheet(
+    device: Paired,
+    state: EarbudState,
+    profileGroups: List<SettingGroup>,
+    connection: EarbudsConnection?,
+    applying: UseProfile?,
+    onPick: (UseProfile) -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = Look.colors
+    val store = remember(device.address, connection) { connection?.profileStore(device.address) }
+    val active = store?.let { Profiles.activeProfile(state, profileGroups, it) }
+    Box(
+        Modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .padding(14.dp)
+            .shadow(24.dp, RoundedCornerShape(28.dp))
+            .surface(RoundedCornerShape(28.dp), c.panel, c.outline)
+            .padding(22.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                stringResource(R.string.profile_switch_title),
+                style = Look.type.heading.copy(fontSize = 17.sp, lineHeight = 22.sp),
+                modifier = Modifier.padding(end = 44.dp),
+            )
+            Text(
+                stringResource(R.string.profile_switch_body),
+                style = Look.type.body.copy(fontSize = 13.sp, lineHeight = 19.5.sp),
+                color = c.secondaryText,
+            )
+            Spacer(Modifier.height(10.dp))
+            Segmented(
+                UseProfile.entries,
+                active,
+                { stringResource(profileName(it)) },
+                { if (applying == null) onPick(it) },
+            )
+        }
+        val closeDescription = stringResource(R.string.close)
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(c.raised)
+                .clickable(role = Role.Button, onClick = onClose)
+                .clearAndSetSemantics { contentDescription = closeDescription },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✕", style = Look.type.body.copy(fontSize = 16.sp, lineHeight = 16.sp))
         }
     }
 }
@@ -614,7 +742,94 @@ private fun ProfilesTab(
     onApplyingChange: (UseProfile?) -> Unit,
     onEditProfiles: () -> Unit,
     onNotice: (String) -> Unit,
+    onApplyProfile: (UseProfile) -> Unit = {},
+    onAutomation: () -> Unit = {},
+    onOpenDevices: (() -> Unit)? = null,
+    onOpenSound: () -> Unit = {},
+    onOpenControls: () -> Unit = {},
+    onOpenAnc: () -> Unit = {},
+    onSwitchEarbuds: () -> Unit = {},
+    actions: EarbudsActions? = null,
 ) {
+    if (Look.newInterface) {
+        // The preview's Profiles and sound: words-only brand, the profile card
+        // with its segmented row and LDAC/ANC chips, then everything the tab
+        // already held below it (reapply, sound, controls, automation, the
+        // multipoint peers and the other earbuds), so nothing is stranded by
+        // the bar showing only Fones, Perfis, Trocar and Ajustes.
+        var ldacDialog by remember { mutableStateOf(false) }
+        if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
+        val store = remember(device.address, connection) { connection?.profileStore(device.address) }
+        val active = store?.let { Profiles.activeProfile(state, profileGroups, it) }
+        BlocksContent(
+            listOf(
+                {
+                    SoninHeader(
+                        title = stringResource(R.string.profiles_sound_title),
+                        subtitle = stringResource(R.string.profiles_sound_subtitle, device.shownName),
+                        showLogo = false,
+                    )
+                },
+                {
+                    Panel {
+                      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.profiles_title),
+                                style = Look.type.heading,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (connection != null) {
+                                AppButton(stringResource(R.string.profiles_edit), onEditProfiles)
+                            }
+                        }
+                        Segmented(
+                            UseProfile.entries,
+                            active,
+                            { stringResource(profileName(it)) },
+                            { if (live && applyingProfile == null) onApplyProfile(it) },
+                        )
+                        if (applyingProfile != null) {
+                            Text(stringResource(R.string.profile_applying), style = Look.type.small, color = Look.colors.accent)
+                        }
+                        val chips = buildList<@Composable () -> Unit> {
+                            if (state.supports(Command.LDAC)) add {
+                                val on = state.switch(Command.LDAC) == true
+                                Chip(stringResource(R.string.ldac), on) {
+                                    actions?.set(Command.LDAC, if (on) 0 else 1)
+                                    // Turning LDAC on asks the phone-side step, as the home switch did.
+                                    if (!on) ldacDialog = true
+                                }
+                            }
+                            if (state.supports(Command.ANC_MODE)) add {
+                                val cancelling = Command.ANC_MODE.labels[state.number(Command.ANC_MODE)] == "anc"
+                                Chip(stringResource(R.string.profile_anc), cancelling) { onOpenAnc() }
+                            }
+                        }
+                        if (chips.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                chips.forEach { it() }
+                            }
+                        }
+                      }
+                    }
+                },
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (connection != null) ReapplySection(device, connection)
+                        AppButton(stringResource(R.string.tab_sound), onOpenSound, Modifier.fillMaxWidth())
+                        AppButton(stringResource(R.string.tab_controls), onOpenControls, Modifier.fillMaxWidth())
+                        AppButton(stringResource(R.string.tab_automation), onAutomation, Modifier.fillMaxWidth())
+                        if (onOpenDevices != null) {
+                            AppButton(stringResource(R.string.tab_devices), onOpenDevices, Modifier.fillMaxWidth())
+                        }
+                        AppButton(stringResource(R.string.other_earbuds), onSwitchEarbuds, Modifier.fillMaxWidth())
+                    }
+                },
+            ),
+        )
+        return
+    }
     if (connection == null) {
         TabContent { SoninHeader(); Text(stringResource(R.string.profiles_title), style = Look.type.title) }
         return
@@ -646,6 +861,7 @@ private fun HomeScreen(
     onOpenBattery: () -> Unit = {},
     onOpenControls: () -> Unit = {},
     onOpenAnc: () -> Unit = {},
+    onOpenDevices: (() -> Unit)? = null,
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
@@ -663,7 +879,13 @@ private fun HomeScreen(
     } else {
         BatteryParts.shown(model?.form, reported).filter { it in reported }
     }
-    val batteries = listOf(BatteryPart.LEFT, BatteryPart.CASE, BatteryPart.RIGHT)
+    // The preview reads left, right, case; the current interface keeps its
+    // left, case, right.
+    val batteries = if (Look.newInterface) {
+        listOf(BatteryPart.LEFT, BatteryPart.RIGHT, BatteryPart.CASE)
+    } else {
+        listOf(BatteryPart.LEFT, BatteryPart.CASE, BatteryPart.RIGHT)
+    }
         .filter { it in parts }
         .map { part ->
             when (part) {
@@ -690,7 +912,6 @@ private fun HomeScreen(
                 },
                 {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (live) SoundLinkCard(device.address)
                         if (reportOnly) {
                             Panel {
                                 Text(stringResource(R.string.report_only_title), style = Look.type.heading)
@@ -698,7 +919,18 @@ private fun HomeScreen(
                             }
                         }
                         ActionTiles(state, model, actions, eq, onOpenSound, onOpenAnc)
+                        // Below the preview's card, everything it does not draw
+                        // stays reachable: sound, the detailed noise modes,
+                        // controls, the multipoint peers and the other earbuds.
+                        if (live) SoundLinkCard(device.address)
+                        AppButton(stringResource(R.string.tab_sound), onOpenSound, Modifier.fillMaxWidth())
+                        if (state.supports(Command.ANC_MODE)) {
+                            AppButton(stringResource(R.string.noise_control), onOpenAnc, Modifier.fillMaxWidth())
+                        }
                         AppButton(stringResource(R.string.tab_controls), onOpenControls, Modifier.fillMaxWidth())
+                        if (onOpenDevices != null) {
+                            AppButton(stringResource(R.string.tab_devices), onOpenDevices, Modifier.fillMaxWidth())
+                        }
                         AppButton(stringResource(R.string.other_earbuds), actions::switchEarbuds, Modifier.fillMaxWidth())
                     }
                 },
@@ -787,9 +1019,9 @@ private fun HomeScreen(
 }
 
 /**
- * The preview's hero: the device name and state centred, the drawing of its
- * format (stem buds in front of the case, stemless buds, headset, speaker),
- * battery cards with the big number and bar, and the learned forecast row.
+ * The preview's hero: name at 17 and firmware/LDAC meta at 12.5 centred,
+ * padding 24 over 20, the format drawing at its 270x168, battery cards in
+ * left, right, case order and the learned forecast row under them.
  */
 @Composable
 private fun NewHeroPanel(
@@ -802,20 +1034,34 @@ private fun NewHeroPanel(
     onOpenBattery: () -> Unit,
 ) {
     val c = Look.colors
-    Panel {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(device.shownName, style = Look.type.heading.copy(fontSize = 17.sp, lineHeight = 22.sp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .surface(RoundedCornerShape(20.dp), c.panel, c.outline)
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                device.shownName,
+                style = Look.type.heading.copy(fontSize = 17.sp, lineHeight = 21.sp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
             val meta = listOfNotNull(
                 state.firmware?.let { stringResource(R.string.firmware, it.version) },
-                stringResource(if (live) R.string.connected else R.string.reconnecting),
                 if (state.switch(Command.LDAC) == true) stringResource(R.string.ldac) else null,
+                if (!live) stringResource(R.string.reconnecting) else null,
             ).joinToString("  ·  ")
-            Text(meta, style = Look.type.small, color = c.secondaryText, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (meta.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(meta, style = Look.type.small, color = c.secondaryText, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
         }
+        Spacer(Modifier.height(14.dp))
         DeviceFormatDrawing(
             deviceFormat(model?.form, device.name),
-            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth().height(168.dp),
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 270.dp).fillMaxWidth().height(168.dp),
         )
+        Spacer(Modifier.height(18.dp))
         if (batteries.isEmpty()) {
             Text(stringResource(R.string.reading), style = Look.type.small, color = c.secondaryText, modifier = Modifier.align(Alignment.CenterHorizontally))
         } else {
@@ -852,7 +1098,12 @@ private fun NewHeroPanel(
                     }.minByOrNull { it.first }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.battery_forecast_learned), style = Look.type.small, color = c.secondaryText)
+                    Text(
+                        stringResource(R.string.battery_forecast_learned),
+                        style = Look.type.small,
+                        color = c.secondaryText,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    )
                     Text(
                         forecast?.let {
                             stringResource(
@@ -860,7 +1111,7 @@ private fun NewHeroPanel(
                                 forecastDurationText(it.first),
                             )
                         } ?: stringResource(R.string.battery_forecast_learning),
-                        style = Look.type.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                        style = Look.type.small.copy(fontWeight = FontWeight.SemiBold),
                     )
                 }
             }
@@ -868,7 +1119,11 @@ private fun NewHeroPanel(
     }
 }
 
-/** One preview battery card: raised, radius 16, number 26, label, orange bar. */
+/**
+ * One preview battery card: raised, radius 16, padding 14 over 8, number 26,
+ * label 11.5 and the 5dp bar 10 under it. No charging word: the forecast row
+ * already says which way the battery is moving.
+ */
 @Composable
 private fun NewBatteryCard(battery: Battery, modifier: Modifier = Modifier) = Reading {
     val c = Look.colors
@@ -877,7 +1132,6 @@ private fun NewBatteryCard(battery: Battery, modifier: Modifier = Modifier) = Re
             .surface(RoundedCornerShape(16.dp), c.raised, null)
             .padding(horizontal = 8.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         val reading = battery.reading
         val percent = reading?.takeIf { it.isPercent }?.percent
@@ -889,11 +1143,13 @@ private fun NewBatteryCard(battery: Battery, modifier: Modifier = Modifier) = Re
             },
             style = Look.type.bigNumber,
         )
-        Text(stringResource(battery.label), style = Look.type.small, color = c.secondaryText)
-        if (reading?.charging == true) {
-            Text(stringResource(R.string.battery_charging), style = Look.type.small, color = c.accent)
-        }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(
+            stringResource(battery.label),
+            style = Look.type.small.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+            color = c.secondaryText,
+        )
+        Spacer(Modifier.height(10.dp))
         LevelBar(percent)
     }
 }
@@ -915,38 +1171,78 @@ private fun ActionTiles(
     var ldacDialog by remember { mutableStateOf(false) }
     if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
     if (Look.newInterface) {
-        // The preview's action list: one card, icon square, title and state,
-        // the switch at the end; ANC and EQ open their screens.
-        Panel {
-            Column {
-                val rows = buildList<@Composable () -> Unit> {
-                    if (state.supports(Command.ANC_MODE)) add {
-                        NewActionRow(stringResource(R.string.noise_control), ancModeName(state), onClick = onOpenAnc)
-                    }
-                    if (state.supports(Command.GAME_MODE)) add {
-                        NewSwitchRow(Command.GAME_MODE, stringResource(R.string.game_mode), state, model, actions)
-                    }
-                    if (state.supports(Command.MULTIPOINT)) add {
-                        NewSwitchRow(Command.MULTIPOINT, stringResource(R.string.profile_multipoint), state, model, actions)
-                    }
-                    if (state.supports(Command.IN_EAR_DETECTION)) add {
-                        NewSwitchRow(Command.IN_EAR_DETECTION, stringResource(R.string.in_ear_detection), state, model, actions)
-                    }
-                    if (state.supports(Command.LDAC)) add {
-                        NewSwitchRow(Command.LDAC, stringResource(R.string.ldac), state, model, actions) { ldacDialog = true }
-                    }
-                    add {
-                        NewActionRow(
-                            stringResource(R.string.profile_eq),
-                            eq?.let { currentProfileName(it) } ?: stringResource(R.string.tab_sound),
-                            onClick = onOpenSound,
+        // The preview's action list, and only it: ANC, game mode and
+        // multipoint, each with its own icon and note. LDAC and EQ live in
+        // Perfis e som and below, never as extra rows here. A row the earbuds
+        // did not answer for is left out; a row LDAC blocks keeps its warning
+        // in place of the note.
+        val rows = buildList<@Composable () -> Unit> {
+            if (state.supports(Command.ANC_MODE)) add {
+                val mode = Command.ANC_MODE.labels[state.number(Command.ANC_MODE)]
+                val blocked = state.blockedByLdac(Command.ANC_MODE, model)
+                NewSwitchRow(
+                    kind = PreviewRowIconKind.ANC,
+                    title = stringResource(R.string.preview_anc_title),
+                    subtitle = if (blocked) {
+                        stringResource(R.string.needs_ldac_off)
+                    } else {
+                        stringResource(
+                            when (mode) {
+                                "anc" -> R.string.preview_anc_adaptive
+                                "transparency" -> R.string.preview_anc_transparency
+                                "off" -> R.string.preview_anc_off
+                                else -> R.string.unknown
+                            },
                         )
-                    }
+                    },
+                    on = mode == "anc" || mode == "transparency",
+                    blocked = blocked,
+                ) { turnOn ->
+                    actions.set(Command.ANC_MODE, NoiseMode.entries.first { it.key == if (turnOn) "anc" else "off" }.value)
                 }
-                rows.forEachIndexed { i, row ->
-                    if (i > 0) Divider()
-                    row()
-                }
+            }
+            if (state.supports(Command.GAME_MODE)) add {
+                val blocked = state.blockedByLdac(Command.GAME_MODE, model)
+                NewSwitchRow(
+                    kind = PreviewRowIconKind.GAME,
+                    title = stringResource(R.string.game_mode),
+                    subtitle = if (blocked) {
+                        stringResource(R.string.needs_ldac_off)
+                    } else {
+                        stringResource(
+                            if (state.supports(Command.MULTIPOINT)) R.string.preview_game_note else R.string.preview_game_note_solo,
+                        )
+                    },
+                    on = state.switch(Command.GAME_MODE) == true,
+                    blocked = blocked,
+                ) { actions.set(Command.GAME_MODE, if (it) 1 else 0) }
+            }
+            if (state.supports(Command.MULTIPOINT)) add {
+                val blocked = state.blockedByLdac(Command.MULTIPOINT, model)
+                NewSwitchRow(
+                    kind = PreviewRowIconKind.MULTIPOINT,
+                    title = stringResource(R.string.profile_multipoint),
+                    subtitle = if (blocked) {
+                        stringResource(R.string.needs_ldac_off)
+                    } else {
+                        stringResource(R.string.preview_multipoint_note)
+                    },
+                    on = state.switch(Command.MULTIPOINT) == true,
+                    blocked = blocked,
+                ) { actions.set(Command.MULTIPOINT, if (it) 1 else 0) }
+            }
+        }
+        if (rows.isEmpty()) return
+        val c = Look.colors
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .surface(RoundedCornerShape(20.dp), c.panel, c.outline)
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+        ) {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) Divider()
+                row()
             }
         }
         return
@@ -993,80 +1289,34 @@ private fun ancModeName(state: EarbudState): String {
     }
 }
 
-/** One preview action row: 38dp icon square, title, state under it, chevron. */
-@Composable
-private fun NewActionRow(title: String, subtitle: String, onClick: () -> Unit) {
-    val c = Look.colors
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 15.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        NewRowIcon()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Look.type.heading)
-            Text(subtitle, style = Look.type.small, color = c.secondaryText)
-        }
-        Chevron()
-    }
-}
-
-/** A preview switch row, with the state in words and the LDAC block named. */
+/** A preview switch row: distinct 38dp icon, title and note, the 50x30 switch. */
 @Composable
 private fun NewSwitchRow(
-    command: Command,
+    kind: PreviewRowIconKind,
     title: String,
-    state: EarbudState,
-    model: Model?,
-    actions: EarbudsActions,
-    onTurnedOn: () -> Unit = {},
+    subtitle: String,
+    on: Boolean,
+    blocked: Boolean,
+    onChange: (Boolean) -> Unit,
 ) {
     val c = Look.colors
-    val on = state.switch(command) == true
-    val blocked = state.blockedByLdac(command, model)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .toggleable(value = on, enabled = !blocked, role = Role.Switch) {
-                actions.set(command, if (it) 1 else 0)
-                if (it) onTurnedOn()
-            }
+            .toggleable(value = on, enabled = !blocked, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 15.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        NewRowIcon()
+        PreviewRowIcon(kind)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = Look.type.heading, color = if (blocked) c.secondaryText else c.text)
             Text(
-                when {
-                    blocked -> stringResource(R.string.needs_ldac_off)
-                    on -> stringResource(R.string.on)
-                    else -> stringResource(R.string.off)
-                },
-                style = Look.type.small,
+                subtitle,
+                style = Look.type.small.copy(lineHeight = 17.5.sp),
                 color = c.secondaryText,
             )
         }
         SwitchMark(on, enabled = !blocked)
-    }
-}
-
-/** The preview's 38dp raised icon square with an orange mark. */
-@Composable
-private fun NewRowIcon() {
-    val c = Look.colors
-    Box(
-        Modifier.size(38.dp).surface(RoundedCornerShape(12.dp), c.raised, null),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(20.dp)) {
-            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-            val ink = c.softAccent
-            drawArc(ink, 180f, 180f, false, topLeft = Offset(size.width * 0.14f, size.height * 0.18f), size = Size(size.width * 0.72f, size.height * 0.64f), style = stroke)
-            drawCircle(ink, size.width * 0.07f, Offset(size.width * 0.5f, size.height * 0.78f))
-        }
     }
 }
 
@@ -1289,27 +1539,67 @@ private fun SwitchTile(
 }
 
 /**
- * The floating bar of direction F: four tabs in a rounded panel lifted off the bottom edge, the
- * chosen one filled in the accent's highlight with its mark and name in the accent, the others in
- * a readable secondary tone on every look, OLED included, never colour alone.
+ * One smart-bar slot that expands and fades in over 320 ms when its item
+ * appears, and gives its width back as it leaves, so a hidden item never
+ * holds an empty place in the bar.
  */
 @Composable
-internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profilesVisible: Boolean = true, devicesVisible: Boolean = false, onSelect: (Tab) -> Unit) {
+private fun RowScope.PreviewBarSlot(visible: Boolean, content: @Composable () -> Unit) {
+    val fraction by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(320),
+        label = "barSlot",
+    )
+    if (fraction > 0.001f) {
+        Box(Modifier.weight(fraction).graphicsLayer(alpha = fraction)) { content() }
+    }
+}
+
+/**
+ * The floating bar. In the new interface it is the preview's smart bar:
+ * margins 18, padding 10, gap 6, radius 26, the chosen item filled orange.
+ * Connected it shows Fones, Perfis, Trocar and Ajustes; disconnected only
+ * Fones and Ajustes (Perfis and Trocar enter expanding, automation and the
+ * multipoint peers live behind buttons in Perfis). In the current interface
+ * it keeps direction F's tabs exactly as they were.
+ */
+@Composable
+internal fun FloatingTabBar(
+    selected: Tab,
+    modifier: Modifier = Modifier,
+    profilesVisible: Boolean = true,
+    devicesVisible: Boolean = false,
+    switchVisible: Boolean = false,
+    onSwitch: () -> Unit = {},
+    onSelect: (Tab) -> Unit,
+) {
     val c = Look.colors
     val preview = Look.newInterface
     Row(
         modifier
             .fillMaxWidth()
             .padding(horizontal = if (preview) 18.dp else 16.dp, vertical = if (preview) 18.dp else 12.dp)
+            .then(if (preview) Modifier.shadow(18.dp, RoundedCornerShape(26.dp)) else Modifier)
             .surface(
                 if (preview) RoundedCornerShape(26.dp) else Look.shape.panel,
                 if (preview) c.panel.copy(alpha = 0.88f) else c.panel,
                 c.outline,
             )
-            .animateContentSize()
+            .animateContentSize(tween(320))
             .padding(if (preview) 10.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(if (preview) 6.dp else 4.dp),
     ) {
+        if (preview) {
+            TabItem(Tab.EARBUDS, Tab.EARBUDS == selected, Modifier.weight(1f)) { onSelect(Tab.EARBUDS) }
+            PreviewBarSlot(profilesVisible) {
+                TabItem(Tab.PROFILES, Tab.PROFILES == selected, Modifier.fillMaxWidth()) { onSelect(Tab.PROFILES) }
+            }
+            PreviewBarSlot(switchVisible) {
+                SwitchTabItem(Modifier.fillMaxWidth(), onSwitch)
+            }
+            TabItem(Tab.SETTINGS, Tab.SETTINGS == selected, Modifier.weight(1f)) { onSelect(Tab.SETTINGS) }
+            return@Row
+        }
         for (tab in Tab.entries) {
             if (tab == Tab.PROFILES || tab == Tab.DEVICES) {
                 val visible = if (tab == Tab.PROFILES) profilesVisible else devicesVisible
@@ -1325,10 +1615,11 @@ internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profil
     }
 }
 
-/** The tablet side rail: the same four tabs, the same marks and names, down the side. */
+/** The tablet side rail: the same items as the bar, down the side. */
 @Composable
-private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSelect: (Tab) -> Unit) {
+private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSwitch: () -> Unit = {}, onSelect: (Tab) -> Unit) {
     val c = Look.colors
+    val preview = Look.newInterface
     Column(
         Modifier
             .width(96.dp)
@@ -1339,6 +1630,13 @@ private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSelect: (T
     ) {
         Text(stringResource(R.string.app_name), style = Look.type.heading, color = c.accent)
         Spacer(Modifier.height(8.dp))
+        if (preview) {
+            TabItem(Tab.EARBUDS, Tab.EARBUDS == selected, Modifier.fillMaxWidth()) { onSelect(Tab.EARBUDS) }
+            TabItem(Tab.PROFILES, Tab.PROFILES == selected, Modifier.fillMaxWidth()) { onSelect(Tab.PROFILES) }
+            SwitchTabItem(Modifier.fillMaxWidth(), onSwitch)
+            TabItem(Tab.SETTINGS, Tab.SETTINGS == selected, Modifier.fillMaxWidth()) { onSelect(Tab.SETTINGS) }
+            return@Column
+        }
         for (tab in Tab.entries) {
             if (tab == Tab.PROFILES || tab == Tab.DEVICES) {
                 val visible = tab == Tab.PROFILES || devicesVisible
@@ -1354,10 +1652,22 @@ private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSelect: (T
     }
 }
 
+/** One bar item: mark over label, filled orange when chosen in the preview. */
 @Composable
-private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) {
+private fun BarItem(
+    label: String,
+    on: Boolean,
+    modifier: Modifier = Modifier,
+    onSelect: () -> Unit,
+    mark: @Composable (Color) -> Unit,
+) {
     val c = Look.colors
     val preview = Look.newInterface
+    val ink = when {
+        on && preview -> c.onAccent
+        on -> c.accent
+        else -> c.secondaryText
+    }
     Column(
         modifier
             .heightIn(min = 56.dp)
@@ -1371,18 +1681,19 @@ private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSele
                 if (on && !preview) c.accent else null,
             )
             .selectable(selected = on, role = Role.Tab) { onSelect() }
-            .padding(vertical = if (preview) 10.dp else 8.dp, horizontal = 4.dp),
+            .padding(
+                start = 2.dp, end = 2.dp,
+                top = if (preview) 10.dp else 8.dp,
+                bottom = if (preview) 8.dp else 8.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (preview) 5.dp else 4.dp),
     ) {
-        TabMark(tab, when {
-            on && preview -> c.onAccent
-            on -> c.accent
-            else -> c.secondaryText
-        })
-        // Five tabs in three languages: the long names shrink instead of wrapping or cutting.
-        val label = stringResource(tab.title)
+        mark(ink)
+        // The preview's label is 11.5 semibold; the current interface shrinks
+        // long names instead of wrapping or cutting.
         val labelSize = when {
+            preview -> 11.5.sp
             label.length >= 13 -> 8.sp
             label.length >= 11 -> 9.sp
             label.length >= 9 -> 10.sp
@@ -1390,61 +1701,122 @@ private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSele
         }
         Text(
             label,
-            style = Look.type.small.copy(fontSize = labelSize, lineHeight = labelSize * 1.2f),
+            style = Look.type.small.copy(
+                fontSize = labelSize,
+                lineHeight = labelSize * 1.2f,
+                fontWeight = if (preview) FontWeight.SemiBold else Look.type.small.fontWeight,
+            ),
             color = when {
                 on && preview -> c.onAccent
                 on -> c.text
                 else -> c.secondaryText
             },
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 1,
         )
     }
 }
 
-/** A tab's mark, drawn: earbuds, profiles, automation, settings. */
+@Composable
+private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) {
+    BarItem(stringResource(tab.title), on, modifier, onSelect) { ink -> TabMark(tab, ink) }
+}
+
+/** The bar's Trocar item: opens the profile sheet, never a tab of its own. */
+@Composable
+private fun SwitchTabItem(modifier: Modifier = Modifier, onSwitch: () -> Unit) {
+    BarItem(stringResource(R.string.tab_switch), on = false, modifier = modifier, onSelect = onSwitch) { ink ->
+        Canvas(Modifier.size(22.dp)) {
+            val u = size.width / 24f
+            val stroke = Stroke(width = 2f * u, cap = StrokeCap.Round)
+            drawCircle(ink, 8f * u, center, style = stroke)
+            drawLine(ink, Offset(12f * u, 8f * u), Offset(12f * u, 12f * u), 2f * u, StrokeCap.Round)
+            drawLine(ink, Offset(12f * u, 12f * u), Offset(15f * u, 14f * u), 2f * u, StrokeCap.Round)
+        }
+    }
+}
+
+/**
+ * A tab's mark, drawn. In the preview these are its exact 22dp paths at
+ * stroke 2: the earbuds, the profile bars and the settings gear.
+ */
 @Composable
 private fun TabMark(tab: Tab, color: Color) {
+    if (Look.newInterface) {
+        when (tab) {
+            Tab.EARBUDS -> {
+                PreviewEarbudsMark(color, Modifier.size(22.dp))
+                return
+            }
+            Tab.PROFILES -> {
+                Canvas(Modifier.size(22.dp)) {
+                    val u = size.width / 24f
+                    for ((x, top) in listOf(5f to 10f, 12f to 4f, 19f to 13f)) {
+                        drawLine(color, Offset(x * u, 20f * u), Offset(x * u, top * u), 2f * u, StrokeCap.Round)
+                    }
+                }
+                return
+            }
+            Tab.SETTINGS -> {
+                Canvas(Modifier.size(22.dp)) {
+                    val u = size.width / 24f
+                    val stroke = Stroke(width = 2f * u, cap = StrokeCap.Round)
+                    drawCircle(color, 3.2f * u, center, style = stroke)
+                    for ((x1, y1, x2, y2) in listOf(
+                        listOf(12f, 3f, 12f, 6f), listOf(12f, 18f, 12f, 21f),
+                        listOf(3f, 12f, 6f, 12f), listOf(18f, 12f, 21f, 12f),
+                        listOf(5.6f, 5.6f, 7.7f, 7.7f), listOf(16.3f, 16.3f, 18.4f, 18.4f),
+                        listOf(18.4f, 5.6f, 16.3f, 7.7f), listOf(7.7f, 16.3f, 5.6f, 18.4f),
+                    )) {
+                        drawLine(color, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), 2f * u, StrokeCap.Round)
+                    }
+                }
+                return
+            }
+            else -> Unit
+        }
+    }
     Canvas(Modifier.size(24.dp)) {
         val w = 1.8.dp.toPx()
         val stroke = Stroke(width = w, cap = StrokeCap.Round)
         when (tab) {
             Tab.EARBUDS -> {
-                drawCircle(color, size.width * 0.16f, androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.38f), style = stroke)
-                drawCircle(color, size.width * 0.16f, androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.38f), style = stroke)
-                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.54f), androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.82f), w, StrokeCap.Round)
-                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.54f), androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.82f), w, StrokeCap.Round)
+                drawCircle(color, size.width * 0.16f, Offset(size.width * 0.32f, size.height * 0.38f), style = stroke)
+                drawCircle(color, size.width * 0.16f, Offset(size.width * 0.68f, size.height * 0.38f), style = stroke)
+                drawLine(color, Offset(size.width * 0.32f, size.height * 0.54f), Offset(size.width * 0.32f, size.height * 0.82f), w, StrokeCap.Round)
+                drawLine(color, Offset(size.width * 0.68f, size.height * 0.54f), Offset(size.width * 0.68f, size.height * 0.82f), w, StrokeCap.Round)
             }
             Tab.PROFILES -> {
                 for ((i, y) in listOf(0.28f, 0.52f, 0.76f).withIndex()) {
-                    drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * y), androidx.compose.ui.geometry.Offset(size.width * 0.86f, size.height * y), w, StrokeCap.Round)
-                    drawCircle(color, w * 1.6f, androidx.compose.ui.geometry.Offset(size.width * (0.32f + i * 0.18f), size.height * y))
+                    drawLine(color, Offset(size.width * 0.14f, size.height * y), Offset(size.width * 0.86f, size.height * y), w, StrokeCap.Round)
+                    drawCircle(color, w * 1.6f, Offset(size.width * (0.32f + i * 0.18f), size.height * y))
                 }
             }
             Tab.DEVICES -> {
                 // Monitor and phone, as approved: the multipoint pair.
-                drawRect(color, androidx.compose.ui.geometry.Offset(size.width * 0.08f, size.height * 0.18f),
-                    androidx.compose.ui.geometry.Size(size.width * 0.52f, size.height * 0.40f), style = stroke)
-                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.34f, size.height * 0.58f),
-                    androidx.compose.ui.geometry.Offset(size.width * 0.34f, size.height * 0.72f), w, StrokeCap.Round)
-                drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.20f, size.height * 0.72f),
-                    androidx.compose.ui.geometry.Offset(size.width * 0.48f, size.height * 0.72f), w, StrokeCap.Round)
-                drawRect(color, androidx.compose.ui.geometry.Offset(size.width * 0.66f, size.height * 0.34f),
-                    androidx.compose.ui.geometry.Size(size.width * 0.24f, size.height * 0.48f), style = stroke)
+                drawRect(color, Offset(size.width * 0.08f, size.height * 0.18f),
+                    Size(size.width * 0.52f, size.height * 0.40f), style = stroke)
+                drawLine(color, Offset(size.width * 0.34f, size.height * 0.58f),
+                    Offset(size.width * 0.34f, size.height * 0.72f), w, StrokeCap.Round)
+                drawLine(color, Offset(size.width * 0.20f, size.height * 0.72f),
+                    Offset(size.width * 0.48f, size.height * 0.72f), w, StrokeCap.Round)
+                drawRect(color, Offset(size.width * 0.66f, size.height * 0.34f),
+                    Size(size.width * 0.24f, size.height * 0.48f), style = stroke)
             }
             Tab.AUTOMATION -> {
                 drawCircle(color, size.width * 0.34f, center, style = stroke)
-                drawLine(color, center, androidx.compose.ui.geometry.Offset(center.x, size.height * 0.28f), w, StrokeCap.Round)
-                drawLine(color, center, androidx.compose.ui.geometry.Offset(size.width * 0.66f, center.y), w, StrokeCap.Round)
+                drawLine(color, center, Offset(center.x, size.height * 0.28f), w, StrokeCap.Round)
+                drawLine(color, center, Offset(size.width * 0.66f, center.y), w, StrokeCap.Round)
             }
             Tab.SETTINGS -> {
                 drawCircle(color, size.width * 0.14f, center, style = stroke)
                 for (a in 0 until 6) {
                     val angle = a * Math.PI / 3
-                    val from = androidx.compose.ui.geometry.Offset(
+                    val from = Offset(
                         center.x + (kotlin.math.cos(angle) * size.width * 0.24f).toFloat(),
                         center.y + (kotlin.math.sin(angle) * size.height * 0.24f).toFloat(),
                     )
-                    val to = androidx.compose.ui.geometry.Offset(
+                    val to = Offset(
                         center.x + (kotlin.math.cos(angle) * size.width * 0.40f).toFloat(),
                         center.y + (kotlin.math.sin(angle) * size.height * 0.40f).toFloat(),
                     )

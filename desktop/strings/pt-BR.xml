@@ -30,7 +30,7 @@
     <string name="desktop_qcy_sound_only_body">Estes fones estão conectados a este computador para som, mas o Sonin não está segurando o canal de controle deles, então o celular pode usá-lo. A bateria abaixo é a última leitura que este computador recebeu. Conecte o controle para mudar as configurações deles aqui.</string>
     <string name="desktop_sidebar_footer">Só o aparelho conectado aparece no menu. Fecha para a bandeja, sem moldura fantasma.</string>
     <string name="desktop_no_device_present">Nenhum fone conectado</string>
-    <string name="desktop_prediction_learned">Previsão aprendida do teu uso</string>
+    <string name="desktop_prediction_learned">Previsão aprendida dos últimos 7 dias</string>
     <string name="desktop_prediction_remaining">≈ %1$s restantes</string>
     <string name="desktop_game_multipoint_note">Latência baixa, com multipoint junto</string>
     <string name="desktop_multipoint_note">PC e celular ao mesmo tempo</string>
@@ -40,4 +40,5 @@
     <string name="desktop_toast_open">Abrir o Sonin</string>
     <string name="desktop_toast_game_mode">Modo jogo: %1$s</string>
     <string name="desktop_present">%1$s presente</string>
+    <string name="preview_multipoint_note">PC e celular ao mesmo tempo</string>
 </resources>

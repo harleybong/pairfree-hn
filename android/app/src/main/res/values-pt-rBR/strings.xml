@@ -97,7 +97,7 @@
     <string name="desktop_update_sidebar">Atualização disponível</string>
     <string name="desktop_sidebar_footer">Só o aparelho conectado aparece no menu. Fecha para a bandeja, sem moldura fantasma.</string>
     <string name="desktop_no_device_present">Nenhum fone conectado</string>
-    <string name="desktop_prediction_learned">Previsão aprendida do teu uso</string>
+    <string name="desktop_prediction_learned">Previsão aprendida dos últimos 7 dias</string>
     <string name="desktop_prediction_remaining">≈ %1$s restantes</string>
     <string name="desktop_game_multipoint_note">Latência baixa, com multipoint junto</string>
     <string name="desktop_multipoint_note">PC e celular ao mesmo tempo</string>
@@ -3047,8 +3047,8 @@
     <string name="battery_forecast_hours">%1$d h</string>
     <string name="battery_forecast_hours_minutes">%1$d h %2$d min</string>
     <string name="battery_forecast_learning">Aprendendo seu uso</string>
-    <string name="battery_forecast_empty_short">Cerca de %1$s restantes</string>
-    <string name="battery_forecast_full_short">Cerca de %1$s para encher</string>
+    <string name="battery_forecast_empty_short">≈ %1$s restantes</string>
+    <string name="battery_forecast_full_short">≈ %1$s para encher</string>
     <string name="battery_monthly_title">Verificação mensal do desgaste</string>
     <string name="battery_monthly_drain">%1$s descarrega cerca de %2$s%% por hora neste mês</string>
     <string name="battery_monthly_charge">%1$s carrega cerca de %2$s%% por hora neste mês</string>
@@ -4018,4 +4018,22 @@
     <string name="phone_eq_custom">Curva personalizada</string>
     <string name="phone_eq_save">Salvar curva</string>
     <string name="phone_eq_band">Banda %1$s</string>
+    <string name="preview_anc_title">Cancelamento de ruído</string>
+    <string name="preview_anc_adaptive">Adaptativo, relido do fone</string>
+    <string name="preview_anc_transparency">Transparência</string>
+    <string name="preview_anc_off">Desligado</string>
+    <string name="preview_game_note">Latência baixa, com multipoint junto</string>
+    <string name="preview_game_note_solo">Latência baixa</string>
+    <string name="preview_multipoint_note">Celular e PC ao mesmo tempo</string>
+    <string name="preview_multipoint_note_desktop">PC e celular ao mesmo tempo</string>
+    <string name="preview_multipoint_meta">multipoint com o celular</string>
+    <string name="tab_switch">Trocar</string>
+    <string name="profile_switch_title">Trocar de perfil</string>
+    <string name="profile_switch_body">O fone pode reiniciar e reconectar. O Sonin reaplica o perfil depois da reconexão.</string>
+    <string name="profiles_sound_title">Perfis e som</string>
+    <string name="profiles_sound_subtitle">%1$s · reaplica ao reconectar</string>
+    <string name="automation_edit_name">Nome da automação</string>
+    <string name="automation_default_name_game">%1$s ao abrir um jogo</string>
+    <string name="automation_default_name_time">%1$s por horário</string>
+    <string name="automation_default_name_place">%1$s por lugar</string>
 </resources>

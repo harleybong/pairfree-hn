@@ -70,9 +70,13 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
     val context = LocalContext.current
     var tick by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf<AutomationRule?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    // The rule being created is made once, when the button is tapped, and kept in state.
+    // Making it during composition gave it a fresh id on every recomposition of this
+    // screen, and the editor, keyed by that id, reset its draft (the typed name first)
+    // each time the parent recomposed.
+    var creating by remember { mutableStateOf<AutomationRule?>(null) }
     // Back leaves the rule editor first, then the automation screen itself.
-    BackHandler(enabled = creating || editing != null) { creating = false; editing = null }
+    BackHandler(enabled = creating != null || editing != null) { creating = null; editing = null }
     val rules = remember(tick) { Automation.store(context).rules() }
     LifecycleStartEffect(Unit) {
         Automation.rescheduleAll(context)
@@ -100,13 +104,14 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
                 )
             }
         }
-        if (creating || editing != null) {
+        val editorRule = editing ?: creating
+        if (editorRule != null) {
             RuleEditor(
                 paired = paired,
-                initial = editing ?: newRule(paired, startAddress),
-                onCancel = { creating = false; editing = null },
-                onSaved = { creating = false; editing = null; tick++ },
-                onDeleted = { creating = false; editing = null; tick++ },
+                initial = editorRule,
+                onCancel = { creating = null; editing = null },
+                onSaved = { creating = null; editing = null; tick++ },
+                onDeleted = { creating = null; editing = null; tick++ },
             )
         } else {
             if (rules.isEmpty()) {
@@ -128,7 +133,7 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
             }
             AppButton(
                 stringResource(if (rules.isEmpty()) R.string.automation_create else R.string.automation_new),
-                { creating = true },
+                { creating = newRule(paired, startAddress) },
                 Modifier.fillMaxWidth(),
                 primary = true,
                 enabled = paired.isNotEmpty(),
@@ -161,7 +166,7 @@ private fun RuleRow(rule: AutomationRule, onToggle: (Boolean) -> Unit, onEdit: (
     val resources = LocalResources.current
     Panel {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(rule.name.ifBlank { rule.deviceName }, style = Look.type.heading)
+            Text(rule.name.trim().ifBlank { rule.deviceName }, style = Look.type.heading)
             SwitchMark(rule.enabled)
         }
         Text(ruleLine(rule), color = Look.colors.secondaryText)
@@ -276,7 +281,26 @@ private fun RuleEditor(
     var locationForPlace by remember { mutableStateOf(false) }
 
     fun finishSave() {
-        Automation.store(context).save(draft)
+        // The typed name, trimmed, or a sensible localized default for this trigger and
+        // profile when the field was left blank, so the list and notifications name it.
+        val profileName = resources.getString(
+            when (draft.profile) {
+                UseProfile.GAME -> R.string.profile_game
+                UseProfile.MUSIC -> R.string.profile_music
+                UseProfile.STREET -> R.string.profile_street
+            },
+        )
+        val defaultName = resources.getString(
+            when (draft.trigger) {
+                AutomationTrigger.GAME -> R.string.automation_default_name_game
+                AutomationTrigger.SCHEDULE -> R.string.automation_default_name_time
+                AutomationTrigger.PLACE -> R.string.automation_default_name_place
+            },
+            profileName,
+        )
+        val toSave = draft.savedCopy(defaultName)
+        draft = toSave
+        Automation.store(context).save(toSave)
         Automation.rescheduleAll(context)
         onSaved()
     }
@@ -354,10 +378,13 @@ private fun RuleEditor(
 
     Panel {
         Text(
-            stringResource(if (initial.name.isEmpty() && initial.lastRunMs == null) R.string.automation_new else R.string.automation_title),
+            stringResource(
+                if (Automation.store(context).rule(initial.id) == null) R.string.automation_new
+                else R.string.automation_edit,
+            ),
             style = Look.type.heading,
         )
-        Label(stringResource(R.string.automation_rule_name))
+        Label(stringResource(R.string.automation_edit_name))
         NameField(draft.name, stringResource(R.string.automation_rule_name_hint)) { draft = draft.copy(name = it) }
         ValueRow(stringResource(R.string.automation_device), draft.deviceName, { pickingDevice = true })
         Segmented(

@@ -109,7 +109,7 @@
     <string name="desktop_update_sidebar">Actualización disponible</string>
     <string name="desktop_sidebar_footer">Solo el dispositivo conectado aparece en el menú. Cerrar va a la bandeja, sin marco fantasma.</string>
     <string name="desktop_no_device_present">Ningún auricular conectado</string>
-    <string name="desktop_prediction_learned">Predicción aprendida de tu uso</string>
+    <string name="desktop_prediction_learned">Predicción aprendida de los últimos 7 días</string>
     <string name="desktop_prediction_remaining">≈ %1$s restantes</string>
     <string name="desktop_game_multipoint_note">Latencia baja, con multipoint a la vez</string>
     <string name="desktop_multipoint_note">Ordenador y teléfono al mismo tiempo</string>
@@ -277,8 +277,8 @@
     <string name="battery_forecast_hours">%1$d h</string>
     <string name="battery_forecast_hours_minutes">%1$d h %2$d min</string>
     <string name="battery_forecast_learning">Aprendiendo tu ritmo</string>
-    <string name="battery_forecast_empty_short">Quedan unas %1$s</string>
-    <string name="battery_forecast_full_short">Unas %1$s para llenarse</string>
+    <string name="battery_forecast_empty_short">≈ %1$s restantes</string>
+    <string name="battery_forecast_full_short">≈ %1$s para llenarse</string>
     <string name="battery_monthly_title">Revisión mensual del desgaste</string>
     <string name="battery_monthly_drain">%1$s se descarga unas %2$s%% por hora este mes</string>
     <string name="battery_monthly_charge">%1$s se carga unas %2$s%% por hora este mes</string>
@@ -4028,4 +4028,22 @@
     <string name="phone_eq_custom">Curva personalizada</string>
     <string name="phone_eq_save">Guardar curva</string>
     <string name="phone_eq_band">Banda %1$s</string>
+    <string name="preview_anc_title">Cancelación de ruido</string>
+    <string name="preview_anc_adaptive">Adaptativo, releído de los auriculares</string>
+    <string name="preview_anc_transparency">Transparencia</string>
+    <string name="preview_anc_off">Desactivado</string>
+    <string name="preview_game_note">Latencia baja, con multipoint a la vez</string>
+    <string name="preview_game_note_solo">Latencia baja</string>
+    <string name="preview_multipoint_note">Teléfono y PC al mismo tiempo</string>
+    <string name="preview_multipoint_note_desktop">PC y teléfono al mismo tiempo</string>
+    <string name="preview_multipoint_meta">multipoint con el teléfono</string>
+    <string name="tab_switch">Cambiar</string>
+    <string name="profile_switch_title">Cambiar de perfil</string>
+    <string name="profile_switch_body">Los auriculares pueden reiniciarse y volver a conectarse. Sonin reaplica el perfil después de la reconexión.</string>
+    <string name="profiles_sound_title">Perfiles y sonido</string>
+    <string name="profiles_sound_subtitle">%1$s · se reaplica al reconectar</string>
+    <string name="automation_edit_name">Nombre de la automatización</string>
+    <string name="automation_default_name_game">%1$s al abrir un juego</string>
+    <string name="automation_default_name_time">%1$s por horario</string>
+    <string name="automation_default_name_place">%1$s por lugar</string>
 </resources>

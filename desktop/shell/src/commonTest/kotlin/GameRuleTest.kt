@@ -79,4 +79,24 @@ class GameRuleTest {
         assertEquals(true, music.multipoint)
         assertNull(music.ldac)
     }
+
+    @Test
+    fun ruleNameSurvivesSavingAndOldRulesLoadUnnamed() {
+        val memory = MemoryStore()
+        val store = GameRuleStore(memory)
+        // Separators and a percent in the name survive the escaped sixth field.
+        val rule = GameRule(enabled = true, executables = setOf("Hades.exe"), name = "Jogo | 100%; noite")
+        store.save("AA:BB", rule)
+        assertEquals(rule, store.load("AA:BB"))
+        // A rule saved before the name existed has five fields and loads unnamed.
+        memory.texts["game_rule_cc:dd"] = "1|MUSIC|-|0|Hades.exe"
+        val old = store.load("CC:DD")
+        assertEquals("", old.name)
+        assertEquals(setOf("Hades.exe"), old.executables)
+        assertTrue(old.enabled)
+        // Saving trims the name and caps it at 60 characters.
+        store.save("EE:FF", GameRule(name = "  " + "x".repeat(70) + "  "))
+        assertEquals("x".repeat(60), store.load("EE:FF").name)
+    }
+
 }

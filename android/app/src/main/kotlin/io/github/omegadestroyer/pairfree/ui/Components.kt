@@ -60,6 +60,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
@@ -81,6 +83,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,8 +123,9 @@ fun Text(
     style: TextStyle = Look.type.body,
     color: Color = Look.colors.text,
     textAlign: TextAlign? = null,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
-    BasicText(text, modifier, style.copy(color = color, textAlign = textAlign ?: style.textAlign))
+    BasicText(text, modifier, style.copy(color = color, textAlign = textAlign ?: style.textAlign), maxLines = maxLines)
 }
 
 /** A small label, in capitals where the look sets its labels so (Studio's are, in Plex Mono). */
@@ -199,14 +203,14 @@ fun AppButton(
             .padding(horizontal = 16.dp, vertical = if (preview) 16.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Look.type.heading, color = ink, textAlign = TextAlign.Center)
+        Text(text, style = if (preview) Look.type.heading.copy(fontWeight = FontWeight.Bold) else Look.type.heading, color = ink, textAlign = TextAlign.Center)
     }
 }
 
 /** A level bar: hairline track, amber fill. Empty when the level is unknown. */
 @Composable
 fun LevelBar(percent: Int?, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(2.dp)
+    val shape = RoundedCornerShape(if (Look.newInterface) 3.dp else 2.dp)
     Box(
         modifier
             .fillMaxWidth()
@@ -302,7 +306,11 @@ fun <T> Segmented(
             ) {
                 Text(
                     label(option),
-                    style = Look.type.body.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
+                    style = if (preview) {
+                        Look.type.body.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Look.type.body.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    },
                     color = when {
                         on && (primary || preview) -> c.onAccent
                         on && Look.shape.selectedFill -> c.text
@@ -452,7 +460,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     val shape = if (preview) RoundedCornerShape(20.dp) else Look.shape.control
     Box(
         Modifier
-            .heightIn(min = Look.shape.touch)
+            .heightIn(min = if (preview) 36.dp else Look.shape.touch)
             .then(
                 when {
                     preview && selected -> Modifier.surface(shape, c.accent, c.accent)
@@ -467,7 +475,11 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text,
-            style = Look.type.body.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            style = if (preview) {
+                Look.type.body.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+            } else {
+                Look.type.body.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            },
             color = when {
                 preview && selected -> c.onAccent
                 selected && Look.shape.selectedFill -> c.text
@@ -834,38 +846,123 @@ fun LookButton(modifier: Modifier = Modifier) {
     }
 }
 
+/** The preview's earbuds mark, its exact 24-unit paths, in [color]. */
+@Composable
+internal fun PreviewEarbudsMark(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val u = size.width / 24f
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f * u, cap = StrokeCap.Round)
+        for (left in listOf(4f, 12f)) {
+            val path = Path().apply {
+                moveTo((left + 4f) * u, 6f * u)
+                arcTo(Rect(left * u, 6f * u, (left + 8f) * u, 14f * u), -90f, 90f, false)
+                lineTo((left + 8f) * u, 15f * u)
+                arcTo(Rect(left * u, 11f * u, (left + 8f) * u, 19f * u), 0f, 180f, false)
+                lineTo(left * u, 10f * u)
+                arcTo(Rect(left * u, 6f * u, (left + 8f) * u, 14f * u), 180f, 90f, false)
+            }
+            drawPath(path, color, style = stroke)
+        }
+    }
+}
+
+/** The preview's row icons, one distinct mark per row, never one generic glyph. */
+internal enum class PreviewRowIconKind { ANC, GAME, MULTIPOINT, SETTINGS }
+
+/** A preview row's 38dp raised icon square (radius 12) with its soft-orange mark. */
+@Composable
+internal fun PreviewRowIcon(kind: PreviewRowIconKind) {
+    val c = Look.colors
+    Box(
+        Modifier.size(38.dp).surface(RoundedCornerShape(12.dp), c.raised, null),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val u = size.width / 24f
+            val ink = c.softAccent
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f * u, cap = StrokeCap.Round)
+            fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+                drawLine(ink, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), 2f * u, StrokeCap.Round)
+            when (kind) {
+                PreviewRowIconKind.ANC -> {
+                    drawArc(ink, 180f, 180f, false, topLeft = Offset(5f * u, 5f * u), size = Size(14f * u, 14f * u), style = stroke)
+                    drawArc(ink, 180f, 180f, false, topLeft = Offset(8.5f * u, 8.5f * u), size = Size(7f * u, 7f * u), style = stroke)
+                    drawCircle(ink, 1.6f * u, Offset(12f * u, 17f * u))
+                }
+                PreviewRowIconKind.GAME -> {
+                    line(6f, 4f, 6f, 10f); line(6f, 14f, 6f, 20f)
+                    line(12f, 4f, 12f, 7f); line(12f, 11f, 12f, 20f)
+                    line(18f, 4f, 18f, 13f); line(18f, 17f, 18f, 20f)
+                }
+                PreviewRowIconKind.MULTIPOINT -> {
+                    drawRoundRect(
+                        ink, Offset(3f * u, 6f * u), Size(13f * u, 12f * u),
+                        CornerRadius(3f * u, 3f * u), style = stroke,
+                    )
+                    val path = Path().apply {
+                        moveTo(16f * u, 10f * u); lineTo(21f * u, 7f * u)
+                        lineTo(21f * u, 17f * u); lineTo(16f * u, 14f * u)
+                    }
+                    drawPath(path, ink, style = stroke)
+                }
+                PreviewRowIconKind.SETTINGS -> {
+                    line(4f, 8f, 20f, 8f); line(4f, 16f, 20f, 16f)
+                    drawCircle(c.panel, 2.4f * u, Offset(9f * u, 8f * u))
+                    drawCircle(ink, 2.4f * u, Offset(9f * u, 8f * u), style = stroke)
+                    drawCircle(c.panel, 2.4f * u, Offset(15f * u, 16f * u))
+                    drawCircle(ink, 2.4f * u, Offset(15f * u, 16f * u), style = stroke)
+                }
+            }
+        }
+    }
+}
+
 /**
  * The header. In the new interface it is the preview's brand row: the orange
- * 40dp logo tile with the earbuds mark, Sonin at 21 and the state under it;
- * the look picker then lives in Settings alone. In the current interface it
- * keeps direction F's wordmark and theme button.
+ * 40dp logo tile (radius 13) with the earbuds mark, the title at 21 and the
+ * state under it at 12.5, a green presence dot with its halo when connected;
+ * the look picker then lives in Settings alone. [title] and [showLogo] serve
+ * the Profiles tab, whose preview header is words alone. In the current
+ * interface it keeps direction F's wordmark and theme button.
  */
 @Composable
-fun SoninHeader(modifier: Modifier = Modifier, subtitle: String? = null, connected: Boolean = false) {
+fun SoninHeader(
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    connected: Boolean = false,
+    title: String? = null,
+    showLogo: Boolean = true,
+) {
     val context = LocalContext.current
     var picking by remember { mutableStateOf(false) }
     val chosen by Looks.flow(context).collectAsStateWithLifecycle()
     val description = stringResource(R.string.app_look_title)
     if (Look.newInterface) {
-        Row(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Look.colors.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                val ink = Look.colors.onAccent
-                Canvas(Modifier.size(24.dp)) {
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                    for (cx in listOf(0.33f, 0.67f)) {
-                        drawCircle(ink, size.width * 0.15f, Offset(size.width * cx, size.height * 0.36f), style = stroke)
-                        drawLine(ink, Offset(size.width * cx, size.height * 0.51f), Offset(size.width * cx, size.height * 0.84f), stroke.width, StrokeCap.Round)
-                    }
+        Row(
+            modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (showLogo) {
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Look.colors.accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PreviewEarbudsMark(Look.colors.onAccent, Modifier.size(24.dp))
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.app_name), style = Look.type.title)
+                Text(title ?: stringResource(R.string.app_name), style = Look.type.title)
                 if (subtitle != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (connected) Box(Modifier.size(8.dp).clip(CircleShape).background(Look.colors.positive))
+                        if (connected) {
+                            val positive = Look.colors.positive
+                            Box(
+                                Modifier.size(8.dp).drawBehind {
+                                    drawCircle(positive.copy(alpha = 0.15f), size.minDimension)
+                                }.clip(CircleShape).background(positive),
+                            )
+                        }
                         Text(subtitle, style = Look.type.small, color = Look.colors.secondaryText)
                     }
                 }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -19,6 +20,7 @@ import io.github.omegadestroyer.pairfree.protocol.Form
 import io.github.omegadestroyer.pairfree.protocol.speakers.SpeakerCatalog
 import io.github.omegadestroyer.pairfree.protocol.speakers.SpeakerKind
 import io.github.omegadestroyer.pairfree.ui.theme.Look
+import io.github.omegadestroyer.pairfree.ui.theme.PreviewArt
 
 /**
  * The shape of the connected product, for its drawing (the Sonin 3.0 preview):
@@ -80,14 +82,27 @@ private val STEMLESS_BUDS = listOf(
 fun DeviceFormatDrawing(format: DeviceFormat, modifier: Modifier = Modifier) {
     val c = Look.colors
     Canvas(modifier) {
-        drawDeviceFormat(format, c.raised, c.outline, c.accent, c.panel, c.positive, c.secondaryText, c.background)
+        // The preview's drawing keeps its own graphite gradients and edge in
+        // both themes; only the live points take the look's accent and green.
+        drawDeviceFormat(
+            format, PreviewArt.body, PreviewArt.caseEdge, c.accent, c.panel, c.positive,
+            PreviewArt.shine, PreviewArt.inner,
+        )
     }
 }
+
+/** The preview's case gradient, top to bottom. */
+private fun caseBrush(top: Float, bottom: Float) =
+    Brush.verticalGradient(listOf(PreviewArt.caseTop, PreviewArt.caseBottom), startY = top, endY = bottom)
+
+/** The preview's bud gradient, corner to corner. */
+private fun budBrush(from: Offset, to: Offset) =
+    Brush.linearGradient(listOf(PreviewArt.budTop, PreviewArt.budBottom), start = from, end = to)
 
 private fun DrawScope.drawDeviceFormat(format: DeviceFormat, body: Color, edge: Color, accent: Color, panel: Color, positive: Color, shine: Color, inner: Color) {
     val w = size.width
     val h = size.height
-    val stroke = Stroke(width = (w * 0.006f).coerceAtLeast(1.2f), cap = StrokeCap.Round)
+    val stroke = Stroke(width = (w / 270f).coerceAtLeast(1f), cap = StrokeCap.Round)
     // The preview draws in a 270x168 box for the hero and 100x84 in the
     // notification; both are the same shapes scaled to the box given here.
     fun x(v: Float) = v / 270f * w
@@ -95,7 +110,7 @@ private fun DrawScope.drawDeviceFormat(format: DeviceFormat, body: Color, edge: 
     when (format) {
         DeviceFormat.STEM_BUDS, DeviceFormat.NEUTRAL -> {
             // The case behind the buds, its lid line and its charge light.
-            drawRoundRect(body, Offset(x(35f), y(52f)), Size(x(200f), y(104f)), androidx.compose.ui.geometry.CornerRadius(x(34f), y(34f)))
+            drawRoundRect(caseBrush(y(52f), y(156f)), Offset(x(35f), y(52f)), Size(x(200f), y(104f)), androidx.compose.ui.geometry.CornerRadius(x(34f), y(34f)))
             drawRoundRect(edge, Offset(x(35f), y(52f)), Size(x(200f), y(104f)), androidx.compose.ui.geometry.CornerRadius(x(34f), y(34f)), style = stroke)
             drawLine(edge, Offset(x(35f), y(86f)), Offset(x(235f), y(86f)), stroke.width)
             drawCircle(positive, x(5f), Offset(x(135f), y(122f)))
@@ -103,13 +118,13 @@ private fun DrawScope.drawDeviceFormat(format: DeviceFormat, body: Color, edge: 
                 drawStemBud(body, edge, accent, inner, shine, mirror = false)
                 drawStemBud(body, edge, accent, inner, shine, mirror = true)
             } else {
-                drawNeutralBud(body, edge, accent, cx = 82f)
-                drawNeutralBud(body, edge, accent, cx = 188f)
+                drawNeutralBud(body, edge, accent, inner, shine, cx = 82f)
+                drawNeutralBud(body, edge, accent, inner, shine, cx = 188f)
             }
         }
         DeviceFormat.STEMLESS_BUDS -> {
             for (cx in listOf(82f, 188f)) {
-                drawOval(body, Offset(x(cx - 42f), y(24f)), Size(x(84f), y(120f)))
+                drawOval(budBrush(Offset(x(cx - 42f), y(24f)), Offset(x(cx + 42f), y(144f))), Offset(x(cx - 42f), y(24f)), Size(x(84f), y(120f)))
                 drawOval(edge, Offset(x(cx - 42f), y(24f)), Size(x(84f), y(120f)), style = stroke)
                 drawCircle(accent, x(14f), Offset(x(cx), y(84f)))
                 drawArc(
@@ -125,13 +140,13 @@ private fun DrawScope.drawDeviceFormat(format: DeviceFormat, body: Color, edge: 
                 style = Stroke(width = x(16f), cap = StrokeCap.Round),
             )
             for (left in listOf(28f, 196f)) {
-                drawRoundRect(body, Offset(x(left), y(82f)), Size(x(46f), y(72f)), androidx.compose.ui.geometry.CornerRadius(x(20f), y(20f)))
+                drawRoundRect(budBrush(Offset(x(left), y(82f)), Offset(x(left + 46f), y(154f))), Offset(x(left), y(82f)), Size(x(46f), y(72f)), androidx.compose.ui.geometry.CornerRadius(x(20f), y(20f)))
                 drawRoundRect(edge, Offset(x(left), y(82f)), Size(x(46f), y(72f)), androidx.compose.ui.geometry.CornerRadius(x(20f), y(20f)), style = stroke)
                 drawCircle(accent, x(9f), Offset(x(left + 23f), y(118f)))
             }
         }
         DeviceFormat.SPEAKER -> {
-            drawRoundRect(body, Offset(x(75f), y(14f)), Size(x(120f), y(140f)), androidx.compose.ui.geometry.CornerRadius(x(30f), y(30f)))
+            drawRoundRect(caseBrush(y(14f), y(154f)), Offset(x(75f), y(14f)), Size(x(120f), y(140f)), androidx.compose.ui.geometry.CornerRadius(x(30f), y(30f)))
             drawRoundRect(edge, Offset(x(75f), y(14f)), Size(x(120f), y(140f)), androidx.compose.ui.geometry.CornerRadius(x(30f), y(30f)), style = stroke)
             drawCircle(edge, x(34f), Offset(x(135f), y(104f)), style = Stroke(width = x(5f)))
             drawCircle(accent, x(13f), Offset(x(135f), y(104f)))
@@ -141,14 +156,14 @@ private fun DrawScope.drawDeviceFormat(format: DeviceFormat, body: Color, edge: 
         DeviceFormat.SOUNDBAR -> {
             // The bar itself, wide and low, its two drivers and centre light,
             // and the wireless subwoofer standing beside it.
-            drawRoundRect(body, Offset(x(14f), y(58f)), Size(x(186f), y(52f)), androidx.compose.ui.geometry.CornerRadius(x(26f), y(26f)))
+            drawRoundRect(caseBrush(y(58f), y(110f)), Offset(x(14f), y(58f)), Size(x(186f), y(52f)), androidx.compose.ui.geometry.CornerRadius(x(26f), y(26f)))
             drawRoundRect(edge, Offset(x(14f), y(58f)), Size(x(186f), y(52f)), androidx.compose.ui.geometry.CornerRadius(x(26f), y(26f)), style = stroke)
             for (cx in listOf(52f, 162f)) {
                 drawCircle(edge, x(15f), Offset(x(cx), y(84f)), style = Stroke(width = x(4f)))
                 drawCircle(panel, x(6f), Offset(x(cx), y(84f)))
             }
             drawCircle(accent, x(5f), Offset(x(107f), y(84f)))
-            drawRoundRect(body, Offset(x(212f), y(34f)), Size(x(46f), y(104f)), androidx.compose.ui.geometry.CornerRadius(x(10f), y(10f)))
+            drawRoundRect(caseBrush(y(34f), y(138f)), Offset(x(212f), y(34f)), Size(x(46f), y(104f)), androidx.compose.ui.geometry.CornerRadius(x(10f), y(10f)))
             drawRoundRect(edge, Offset(x(212f), y(34f)), Size(x(46f), y(104f)), androidx.compose.ui.geometry.CornerRadius(x(10f), y(10f)), style = stroke)
             drawCircle(edge, x(14f), Offset(x(235f), y(96f)), style = Stroke(width = x(4f)))
             drawCircle(accent, x(5f), Offset(x(235f), y(96f)))
@@ -173,25 +188,31 @@ private fun DrawScope.drawStemBud(body: Color, edge: Color, accent: Color, inner
         cubicTo(x(54f), y(31f), x(66f), y(18f), x(82f), y(18f))
         close()
     }
-    drawPath(path, body)
-    drawPath(path, edge, style = Stroke(width = (w * 0.006f).coerceAtLeast(1.2f), cap = StrokeCap.Round))
+    drawPath(path, budBrush(Offset(x(54f), y(18f)), Offset(x(109f), y(112f))))
+    drawPath(path, PreviewArt.budEdge, style = Stroke(width = (w / 270f).coerceAtLeast(1f), cap = StrokeCap.Round))
     drawCircle(inner, (w * 10f / 270f).coerceAtLeast(3f), Offset(x(81f), y(50f)))
-    drawCircle(accent, (w * 10f / 270f).coerceAtLeast(3f), Offset(x(81f), y(50f)), style = Stroke(width = (w * 0.009f).coerceAtLeast(1.6f)))
+    drawCircle(accent, (w * 10f / 270f).coerceAtLeast(3f), Offset(x(81f), y(50f)), style = Stroke(width = (w * 2.4f / 270f).coerceAtLeast(1.6f)))
     val shinePath = Path().apply {
         moveTo(x(74f), y(34f))
         cubicTo(x(78f), y(29f), x(85f), y(27f), x(91f), y(30f))
     }
-    drawPath(shinePath, shine, style = Stroke(width = (w * 0.006f).coerceAtLeast(1.2f), cap = StrokeCap.Round))
+    drawPath(shinePath, shine, style = Stroke(width = (w / 270f).coerceAtLeast(1f), cap = StrokeCap.Round))
 }
 
-private fun DrawScope.drawNeutralBud(body: Color, edge: Color, accent: Color, cx: Float) {
+private fun DrawScope.drawNeutralBud(body: Color, edge: Color, accent: Color, inner: Color, shine: Color, cx: Float) {
     val w = size.width
     val h = size.height
     fun x(v: Float) = v / 270f * w
     fun y(v: Float) = v / 168f * h
-    drawCircle(body, x(30f), Offset(x(cx), y(52f)))
-    drawCircle(edge, x(30f), Offset(x(cx), y(52f)), style = Stroke(width = (w * 0.006f).coerceAtLeast(1.2f)))
-    drawCircle(accent, x(10f), Offset(x(cx), y(52f)))
+    drawCircle(budBrush(Offset(x(cx - 30f), y(22f)), Offset(x(cx + 30f), y(82f))), x(30f), Offset(x(cx), y(52f)))
+    drawCircle(PreviewArt.budEdge, x(30f), Offset(x(cx), y(52f)), style = Stroke(width = (w / 270f).coerceAtLeast(1f)))
+    drawCircle(inner, x(10f), Offset(x(cx), y(52f)))
+    drawCircle(accent, x(10f), Offset(x(cx), y(52f)), style = Stroke(width = (w * 2.4f / 270f).coerceAtLeast(1.6f)))
+    val shinePath = Path().apply {
+        moveTo(x(cx - 8f), y(36f))
+        cubicTo(x(cx - 4f), y(31f), x(cx + 3f), y(29f), x(cx + 9f), y(32f))
+    }
+    drawPath(shinePath, shine, style = Stroke(width = (w / 270f).coerceAtLeast(1f), cap = StrokeCap.Round))
 }
 
 /**

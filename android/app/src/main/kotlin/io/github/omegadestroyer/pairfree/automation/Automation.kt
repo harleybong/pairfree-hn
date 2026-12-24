@@ -57,6 +57,16 @@ data class AutomationRule(
 ) {
     val hasPlace: Boolean get() = latitude != null && longitude != null
 
+    /**
+     * The rule as it is saved: the name the user typed, trimmed, or [defaultName] (already
+     * localized for this rule's trigger and profile) when the field was left blank, so the
+     * list and the notifications always show a name. The place name is trimmed too.
+     */
+    fun savedCopy(defaultName: String): AutomationRule = copy(
+        name = name.trim().ifBlank { defaultName.trim() },
+        placeName = placeName.trim(),
+    )
+
     /** A game rule with nothing to watch for never fires, so it cannot be saved that way. */
     val hasGameApps: Boolean get() = gamePackages.isNotEmpty() || gameCategory
 }
