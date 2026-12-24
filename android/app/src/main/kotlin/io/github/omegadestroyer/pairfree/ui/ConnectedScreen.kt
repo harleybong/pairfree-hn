@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -472,6 +474,8 @@ internal fun ConnectedScreen(
                         onOpenAnc = { sub = EarbudsSub.ANC },
                         onSwitchEarbuds = actions::switchEarbuds,
                         actions = actions,
+                        eq = eq,
+                        eqActions = eqActions,
                     )
                     currentTab == Tab.DEVICES && devicesVisible -> TabContent {
                         SoninHeader()
@@ -732,6 +736,7 @@ private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable ()
 
 /** The Profiles tab: the three profiles, editing them and what happens on reconnect. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ProfilesTab(
     device: Paired,
     state: EarbudState,
@@ -750,6 +755,8 @@ private fun ProfilesTab(
     onOpenAnc: () -> Unit = {},
     onSwitchEarbuds: () -> Unit = {},
     actions: EarbudsActions? = null,
+    eq: EqState? = null,
+    eqActions: EqActions? = null,
 ) {
     if (Look.newInterface) {
         // The preview's Profiles and sound: words-only brand, the profile card
@@ -809,6 +816,20 @@ private fun ProfilesTab(
                         if (chips.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 chips.forEach { it() }
+                            }
+                        }
+                        // Every EQ preset the model offers, right here: dynamic
+                        // EQ is one switch in Sound, never the only option.
+                        // Bands and custom curves open in Sound below.
+                        if (eq != null && eqActions != null && eq.profiles.isNotEmpty()) {
+                            Label(stringResource(R.string.profile_eq))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (preset in eq.profiles) {
+                                    Chip(profileName(preset), eq.selected == preset) { eqActions.select(preset) }
+                                }
+                                if (eq.target.hasCustom) {
+                                    Chip(stringResource(R.string.eq_new), selected = false) { eqActions.startNew(); onOpenSound() }
+                                }
                             }
                         }
                       }

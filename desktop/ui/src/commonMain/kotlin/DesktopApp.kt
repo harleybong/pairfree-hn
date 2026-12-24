@@ -1285,6 +1285,11 @@ class DesktopApp(
                     act { setReapply(current.address, next) }
                     invalidate()
                 },
+                // The full equalizer in Profiles and sound, as on Android:
+                // every preset the model offers plus bands and custom
+                // curves, never dynamic EQ alone.
+                Label(s.text("tab_sound"), theme.heading),
+                SoundScreen(equalizer.state.value, eqActions, eqBand, eqMessage, s, theme, soundCallbacks, hearingOpener(current), eqAboutQ).build(),
                 Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText),
                 automationDevicesButtons(),
             ),

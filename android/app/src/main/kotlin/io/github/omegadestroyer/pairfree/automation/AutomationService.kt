@@ -89,7 +89,7 @@ class AutomationService : Service() {
         // channel to earbuds that are on the other device. A game rule has no window:
         // the moment passed, so it is skipped and said, never applied hours later.
         if (!onIt && !connectedForSound(device.address)) {
-            if (action == ACTION_APPLY) {
+            if (action == ACTION_APPLY && rule.usesPendingWindow) {
                 val pending = PendingAutomation(rule.id, System.currentTimeMillis() + AutomationStore.PENDING_WINDOW_MS)
                 Automation.store(this).addPending(pending)
                 Automation.rescheduleAll(this)
@@ -208,14 +208,15 @@ class AutomationService : Service() {
                 ContextCompat.startForegroundService(context, intent)
                 true
             } catch (_: IllegalStateException) {
-                if (action == ACTION_APPLY) {
+                val rule = Automation.store(context).rule(ruleId)
+                if (action == ACTION_APPLY && rule?.usesPendingWindow == true) {
                     // Android refused: the rule waits in its pending window for the next connection.
                     val pending = PendingAutomation(ruleId, System.currentTimeMillis() + AutomationStore.PENDING_WINDOW_MS)
                     Automation.store(context).addPending(pending)
                     Automation.rescheduleAll(context)
                 } else {
                     // A game moment refused is skipped and said, not queued for later.
-                    Automation.store(context).rule(ruleId)?.let { rule ->
+                    rule?.let { rule ->
                         Automation.notifySkipped(
                             context, rule,
                             context.getString(R.string.automation_game_skipped_body, rule.deviceName),

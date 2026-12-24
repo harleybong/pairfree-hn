@@ -69,7 +69,18 @@ data class AutomationRule(
 
     /** A game rule with nothing to watch for never fires, so it cannot be saved that way. */
     val hasGameApps: Boolean get() = gamePackages.isNotEmpty() || gameCategory
+
+    /**
+     * Only time and place rules wait in the pending window. A game rule is a moment:
+     * the foreground app opened or closed, so it never waits, never expires and never
+     * applies hours later when the earbuds happen to connect.
+     */
+    val usesPendingWindow: Boolean get() = trigger != AutomationTrigger.GAME
 }
+
+/** Pending entries that may stay: only time and place rules, never a game rule. */
+internal fun pendingToKeep(rules: List<AutomationRule>, pending: List<PendingAutomation>): List<PendingAutomation> =
+    pending.filter { entry -> rules.firstOrNull { it.id == entry.ruleId }?.usesPendingWindow == true }
 
 /** A rule that fired while its earbuds were not connected, waiting up to [deadlineMs] for them. */
 data class PendingAutomation(val ruleId: Long, val deadlineMs: Long)
@@ -107,6 +118,10 @@ class AutomationStore(private val prefs: SharedPreferences) {
     fun addPending(pending: PendingAutomation) {
         val all = pending().filter { it.ruleId != pending.ruleId } + pending
         prefs.edit { putString(KEY_PENDING, all.joinToString("\n") { "${it.ruleId}|${it.deadlineMs}" }) }
+    }
+
+    fun replacePending(pending: List<PendingAutomation>) {
+        prefs.edit { putString(KEY_PENDING, pending.joinToString("\n") { "${it.ruleId}|${it.deadlineMs}" }) }
     }
 
     fun clearPending(ruleId: Long) {

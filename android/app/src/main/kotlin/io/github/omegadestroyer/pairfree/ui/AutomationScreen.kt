@@ -131,6 +131,23 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
                     onEdit = { editing = rule },
                 )
             }
+            // One create button per trigger, so time, place and game are
+            // all visible without opening the editor first.
+            Label(stringResource(R.string.automation_create))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (trigger in AutomationTrigger.entries) {
+                    Chip(
+                        stringResource(
+                            when (trigger) {
+                                AutomationTrigger.SCHEDULE -> R.string.automation_trigger_time
+                                AutomationTrigger.PLACE -> R.string.automation_trigger_place
+                                AutomationTrigger.GAME -> R.string.automation_trigger_game
+                            },
+                        ),
+                        selected = false,
+                    ) { if (paired.isNotEmpty()) creating = newRule(paired, startAddress, trigger) }
+                }
+            }
             AppButton(
                 stringResource(if (rules.isEmpty()) R.string.automation_create else R.string.automation_new),
                 { creating = newRule(paired, startAddress) },
@@ -144,14 +161,15 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
     }
 }
 
-private fun newRule(paired: List<Paired>, startAddress: String?): AutomationRule {
+private fun newRule(paired: List<Paired>, startAddress: String?, trigger: AutomationTrigger = AutomationTrigger.SCHEDULE): AutomationRule {
     val device = paired.firstOrNull { it.address == startAddress } ?: paired.firstOrNull()
     return AutomationRule(
         id = System.currentTimeMillis(),
         name = "",
         address = device?.address.orEmpty(),
         deviceName = device?.shownName.orEmpty(),
-        profile = UseProfile.STREET,
+        trigger = trigger,
+        profile = if (trigger == AutomationTrigger.GAME) UseProfile.GAME else UseProfile.STREET,
     )
 }
 

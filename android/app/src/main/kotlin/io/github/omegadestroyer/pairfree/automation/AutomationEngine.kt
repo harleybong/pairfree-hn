@@ -51,7 +51,11 @@ object Automation {
         val rules = store.rules()
         for (rule in rules) scheduleRule(context, rule)
         scheduleLocation(context, rules)
-        for (pending in store.pending()) scheduleExpiry(context, pending)
+        // A pending entry left by an earlier trigger, or by an older build, must not
+        // turn a game rule into a timed one: purge it instead of arming its expiry.
+        val kept = pendingToKeep(rules, store.pending())
+        if (kept.size != store.pending().size) store.replacePending(kept)
+        for (pending in kept) scheduleExpiry(context, pending)
         GameWatcherService.refresh(context)
     }
 
@@ -140,7 +144,9 @@ object Automation {
 
     /** A rule fired: apply now where its earbuds are here, else wait in the pending window. */
     fun fire(context: Context, rule: AutomationRule) {
-        if (!rule.enabled) return
+        // Time and place only. A stale alarm for a rule since edited into a game rule
+        // lands here and must do nothing: games fire from the foreground watcher alone.
+        if (!rule.enabled || !rule.usesPendingWindow) return
         scheduleRule(context, rule)
         if (earbudsHere(context, rule)) {
             store(context).clearPending(rule.id)
@@ -161,7 +167,7 @@ object Automation {
             val rule = store.rule(pending.ruleId) ?: continue
             if (rule.address != address) continue
             store.clearPending(rule.id)
-            if (!rule.enabled) continue
+            if (!rule.enabled || !rule.usesPendingWindow) continue
             if (now <= pending.deadlineMs) AutomationService.apply(context, rule.id)
             else notifySkipped(context, rule)
         }
@@ -173,7 +179,7 @@ object Automation {
         val pending = store.pending().firstOrNull { it.ruleId == ruleId } ?: return
         if (System.currentTimeMillis() < pending.deadlineMs) return
         store.clearPending(ruleId)
-        store.rule(ruleId)?.takeIf { it.enabled }?.let { notifySkipped(context, it) }
+        store.rule(ruleId)?.takeIf { it.enabled && it.usesPendingWindow }?.let { notifySkipped(context, it) }
     }
 
     /** A fresh location: each place rule checks its edge and fires on its moment. */
@@ -213,10 +219,14 @@ object Automation {
     }
 
     fun notifySkipped(context: Context, rule: AutomationRule) {
+        // The window wording belongs to time and place. A game rule reaching here by
+        // any path gets the game reason, never a period it never had.
+        val body = if (rule.usesPendingWindow) R.string.automation_skipped_body
+        else R.string.automation_game_skipped_body
         notify(
             context, rule,
             context.getString(R.string.automation_skipped_title, rule.name.ifBlank { rule.deviceName }),
-            context.getString(R.string.automation_skipped_body, rule.deviceName),
+            context.getString(body, rule.deviceName),
         )
     }
 

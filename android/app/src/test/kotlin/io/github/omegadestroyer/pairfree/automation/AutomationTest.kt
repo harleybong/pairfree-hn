@@ -116,6 +116,31 @@ class AutomationTest {
     }
 
     @Test
+    fun `only time and place rules use the pending window`() {
+        assertTrue(rule(trigger = AutomationTrigger.SCHEDULE).usesPendingWindow)
+        assertTrue(rule(trigger = AutomationTrigger.PLACE).usesPendingWindow)
+        assertFalse(rule(trigger = AutomationTrigger.GAME).usesPendingWindow)
+        assertNull(nextOccurrence(rule(trigger = AutomationTrigger.GAME), at(2026, 12, 16, 7, 0)))
+    }
+
+    @Test
+    fun `a pending entry for a game rule is purged, time and place stay`() {
+        val game = rule(trigger = AutomationTrigger.GAME)
+        val schedule = rule().copy(id = 8)
+        val place = rule(trigger = AutomationTrigger.PLACE).copy(id = 9)
+        val pending = listOf(
+            PendingAutomation(game.id, 100),
+            PendingAutomation(schedule.id, 200),
+            PendingAutomation(place.id, 300),
+            PendingAutomation(404, 400),
+        )
+        assertEquals(
+            listOf(PendingAutomation(8, 200), PendingAutomation(9, 300)),
+            pendingToKeep(listOf(game, schedule, place), pending),
+        )
+    }
+
+    @Test
     fun `a rule survives encoding with separators in its name`() {
         val original = rule()
         assertEquals(original, decodeRule(encodeRule(original)))
