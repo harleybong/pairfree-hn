@@ -1,7 +1,7 @@
 name: Windows EXE
 
 # A Windows build of the fork: the raw Sonin.exe (plus the same program as PairFree.exe, so a copy from before the rename still updates) and the Inno Setup installer (sonin-v<version>-setup.exe), for testing on a real PC.
-# Triggered by a push to main or on demand. On a v* tag push, the exes are uploaded to the release only when the release has neither Sonin.exe nor Sonin.exe.sig yet, and without --clobber, so a rerun can never overwrite the signed exes (with their .sig files) produced for the release. The installer may be refreshed with --clobber.
+# Triggered by a push to main or on demand. On a v* tag push, the exes are uploaded to the release only when the release has neither Sonin.exe nor Sonin.exe.sig yet, and without --clobber, so a rerun can never overwrite the signed exes (with their .sig files) produced for the release. The installer is uploaded only when the release has no signed installer yet, so a rerun can never replace the signed setup bytes an all-users update verifies.
 on:
   push:
     branches: [main]
@@ -66,6 +66,17 @@ jobs:
         with:
           name: sonin-windows-installer
           path: desktop/dist/sonin-v*-setup.exe
+      # The unsigned Microsoft Store package, as a workflow artifact only: it is
+      # never uploaded to a release, and Partner Center signs the accepted
+      # package. WACK cannot run on it here because it installs the package and
+      # Windows refuses an unsigned one; certification runs it after submission.
+      - name: Build unsigned Microsoft Store MSIX
+        shell: powershell
+        run: .\desktop\store\build-msix.ps1 -Exe desktop\dist\Sonin.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonin-msix-unsigned
+          path: desktop/dist/Sonin-*-x64.msix
       - name: Upload the Windows files to the release
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
         env:
@@ -80,5 +91,10 @@ jobs:
             gh release upload "$env:TAG_NAME" desktop/dist/Sonin.exe desktop/dist/PairFree.exe --repo harleybong/pairfree-hn
             if ($LASTEXITCODE -ne 0) { throw "the exe upload failed" }
           }
-          gh release upload "$env:TAG_NAME" desktop/dist/sonin-v*-setup.exe --clobber --repo harleybong/pairfree-hn
-          if ($LASTEXITCODE -ne 0) { throw "the installer upload failed" }
+          $setupAssets = @($assets | Where-Object { $_ -like 'sonin-v*-setup.exe*' })
+          if ($setupAssets.Count -gt 0) {
+            Write-Host "Signed installer already on the release; keeping it so a rerun never overwrites it."
+          } else {
+            gh release upload "$env:TAG_NAME" desktop/dist/sonin-v*-setup.exe --repo harleybong/pairfree-hn
+            if ($LASTEXITCODE -ne 0) { throw "the installer upload failed" }
+          }
