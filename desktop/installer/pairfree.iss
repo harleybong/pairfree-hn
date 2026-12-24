@@ -150,7 +150,7 @@ begin
     Result := False;
     Exit;
   end;
-  if WizardSilent and (Pos('/SONINRELAUNCH', Uppercase(GetCmdLine)) > 0) then
+  if WizardSilent and (Pos('/SONINRELAUNCH', Uppercase(GetCmdTail)) > 0) then
   begin
     Waited := 0;
     while CheckForMutexes('Local\PairFree-single-instance') and (Waited < 40) do
@@ -216,7 +216,7 @@ begin
       RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin');
   end;
   if (CurStep = ssDone) and WizardSilent
-     and (Pos('/SONINRELAUNCH', Uppercase(GetCmdLine)) > 0) then
+     and (Pos('/SONINRELAUNCH', Uppercase(GetCmdTail)) > 0) then
     ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExeName}'), '--restarted', '',
       SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
