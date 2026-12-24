@@ -76,7 +76,17 @@ try {
     foreach ($exact in @('Name="HarleyBong.Sonin"', 'Publisher="CN=F5A3D2FC-5764-4FCB-A507-BCA4C1215B5A"', "<PublisherDisplayName>HarleyBong</PublisherDisplayName>")) {
         if (-not $manifest.Contains($exact)) { throw "AppxManifest.xml lost its reserved Store identity: $exact" }
     }
-    $manifest = $manifest -replace 'Version="\d+\.\d+\.\d+\.\d+"', "Version=`"$version`""
+    # Rewrite only the Identity version. A bare Version="..." pattern also
+    # matches inside MinVersion="10.0.19041.0" and once turned the Windows
+    # floor into the app version, which Partner Center refused.
+    $identityVersion = [regex]::new('(?s)(<Identity\b[^>]*?\bVersion=")\d+\.\d+\.\d+\.\d+(")')
+    if ($identityVersion.Matches($manifest).Count -ne 1) { throw "AppxManifest.xml must have exactly one Identity Version" }
+    $minVersion = [regex]::Match($manifest, '\bMinVersion="([^"]+)"')
+    if (-not $minVersion.Success) { throw "AppxManifest.xml lost its TargetDeviceFamily MinVersion" }
+    $manifest = $identityVersion.Replace($manifest, "`${1}$version`${2}", 1)
+    if (-not $manifest.Contains("MinVersion=`"$($minVersion.Groups[1].Value)`"")) {
+        throw "rewriting the Identity version changed MinVersion"
+    }
     Set-Content -Path (Join-Path $stage "AppxManifest.xml") -Value $manifest -Encoding UTF8
 
     $outputPath = [IO.Path]::GetFullPath($Output)

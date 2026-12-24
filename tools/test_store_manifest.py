@@ -1,3 +1,4 @@
+import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -46,6 +47,29 @@ class StoreManifestTest(unittest.TestCase):
         self.assertEqual(app.get(q("uap10", "RuntimeBehavior")), "packagedClassicApp")
         self.assertEqual(app.get(q("uap10", "TrustLevel")), "mediumIL")
         self.assertIn("uap10", self.root.get("IgnorableNamespaces").split())
+
+    def test_version_rewrite_touches_identity_only(self):
+        # Regression: the pack script once rewrote every Version="x.y.z.w",
+        # which also matched inside MinVersion="10.0.19041.0" and shipped a
+        # package whose Windows floor was the app version (3.0.3.0).
+        script = (ROOT / "desktop/store/build-msix.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("-replace 'Version=", script)
+        pattern = re.search(r"\[regex\]::new\('([^']+)'\)", script)
+        self.assertIsNotNone(pattern)
+        self.assertIn("<Identity", pattern.group(1))
+        self.assertIn(".Replace($manifest,", script)
+        self.assertIn(", 1)", script)
+
+        manifest = (ROOT / "desktop/store/AppxManifest.xml").read_text(encoding="utf-8")
+        rewritten, count = re.subn(
+            pattern.group(1), r"\g<1>9.8.7.0\g<2>", manifest, count=1
+        )
+        self.assertEqual(count, 1)
+        root = ET.fromstring(rewritten)
+        self.assertEqual(root.find("f:Identity", NS).get("Version"), "9.8.7.0")
+        family = root.find("f:Dependencies/f:TargetDeviceFamily", NS)
+        self.assertEqual(family.get("MinVersion"), "10.0.19041.0")
+        self.assertEqual(family.get("MaxVersionTested"), "10.0.26100.0")
 
 
 if __name__ == "__main__":
