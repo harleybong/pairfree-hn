@@ -102,7 +102,7 @@ class Label(
                 // A single word wider than the label (a path, a long compound in
                 // another language) breaks by characters instead of cutting off.
                 var rest = word
-                while (rest.isNotEmpty() && ctx.canvas.textWidth(rest, f) > width && width > 0f) {
+                while (rest.isNotEmpty() && width > 0f && rest.length * f.size * 0.3f > width && ctx.canvas.textWidth(rest, f) > width) {
                     var cut = rest.length
                     while (cut > 1 && ctx.canvas.textWidth(rest.substring(0, cut), f) > width) cut--
                     if (line.isNotEmpty()) {
