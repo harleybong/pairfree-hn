@@ -212,7 +212,7 @@ begin
         '"' + ExpandConstant('{app}') + '\{#MyAppExeName}"');
       RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree');
     end
-    else if not WizardIsTaskSelected('startup') then
+    else if not IsTaskSelected('startup') then
       RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin');
   end;
   if (CurStep = ssDone) and WizardSilent
