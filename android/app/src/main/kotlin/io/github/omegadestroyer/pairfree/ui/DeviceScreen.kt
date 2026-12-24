@@ -274,6 +274,8 @@ internal fun DeviceScreen(
             }
         }
 
+        InterfaceChoiceSection(Modifier.fillMaxWidth())
+
         KofiPanel()
 
         Text(

@@ -37,8 +37,9 @@ internal abstract class Page(protected val s: DesktopStrings, protected val them
         onClose()
     }
 
+    /** Every overlay page carries its visible X, fixed width so no title in any language squeezes it. */
     protected fun head(titleKey: String): Widget =
-        Split(Label(s.text(titleKey), theme.title), Button(s.text("capture_close"), "page_close") { close() }, 90f)
+        Split(Label(s.text(titleKey), theme.title), Button("✕", "page_close") { close() }, 44f)
 
     protected fun note(text: String, color: Int = theme.secondaryText) = Label(text, theme.small, color)
 }

@@ -7,7 +7,7 @@
 Sonin is a fork of the original PairFree, kept in sync with it every week. The protocols, the brand support and most screens come from the original, and credit for that work stays with its authors. What Sonin adds or changes is this:
 
 - **Look and navigation.** A graphite and orange interface, a smart bottom bar that shows only what fits the current state and animates when the context changes, a tablet layout from 600dp, and a Windows program that mirrors the Android screens.
-- **Quick access.** Quick shortcuts on the home screen, with noise cancelling (ANC) and game mode right on Home, plus profiles, Android automation, home screen widgets and a status notification.
+- **Quick access.** Quick shortcuts on the home screen, with noise cancelling (ANC) and game mode right on Home, plus profiles, automation by time and place on Android and when a game opens on Android and Windows, home screen widgets and a status notification.
 - **Battery forecast.** A learned estimate of the time left and the time to full charge, based on real use of each device, not a fixed factor.
 - **QCY firmware panel.** A Firmware panel for QCY earbuds that checks the official QCY source when you tap it and sends you to the official app to update. Sonin does not flash firmware itself.
 - **Three languages from the fork.** Brazilian Portuguese, English and Spanish, following the system language with a manual choice in Settings. The other translations from the original stay available too, including French, which the original completed in v0.31.0.
@@ -67,7 +67,7 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | **Windows** 10 or 11, 64-bit | `sonin-v<version>-setup.exe` (installer) or portable `Sonin.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v2.0.9. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v3.0.0. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 

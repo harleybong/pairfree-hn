@@ -2,6 +2,8 @@ package io.github.omegadestroyer.pairfree.automation
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
+import android.os.Process
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,11 +27,13 @@ import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.hub
 
 /**
- * Automation by time and place (the approved preview, section 5). Android only: it depends on
- * the phone's permissions and sensors, and the desktop declares that exception instead of
- * showing a broken feature. A rule applies a use profile; creating the rule is the restart
- * confirmation, so applying asks nothing. The QCY channel is opened only to apply and let go
- * after, never held in the background waiting.
+ * Automation by time, place and opening a game (the approved preview, section 5). Time
+ * and place stay on Android, which has the phone's permissions and sensors; the game
+ * rule also exists on Windows, watching the foreground window there. A rule applies a
+ * use profile; creating the rule is the restart confirmation, so applying asks nothing.
+ * The QCY channel is opened only to apply and let go after, never held in the
+ * background waiting. The game watcher ([GameWatcherService]) runs only while a game
+ * rule is on and its earbuds are connected for sound or control.
  */
 object Automation {
     const val ACTION_FIRE = "io.github.omegadestroyer.pairfree.automation.FIRE"
@@ -41,13 +45,36 @@ object Automation {
 
     fun store(context: Context): AutomationStore = AutomationStore(context.hub.prefs)
 
-    /** Schedules every enabled rule again: time alarms, place updates and pending deadlines. */
+    /** Schedules every enabled rule again: time alarms, place updates, pending deadlines and the game watcher. */
     fun rescheduleAll(context: Context) {
         val store = store(context)
         val rules = store.rules()
         for (rule in rules) scheduleRule(context, rule)
         scheduleLocation(context, rules)
         for (pending in store.pending()) scheduleExpiry(context, pending)
+        GameWatcherService.refresh(context)
+    }
+
+    /**
+     * True where the user allowed usage access, the Android permission that lets Sonin
+     * see which app is in front for a game rule. It is not a runtime permission: the
+     * user grants it on Android's usage access screen, after the explanation in Sonin.
+     */
+    fun hasUsageAccess(context: Context): Boolean {
+        val ops = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = try {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        } catch (_: RuntimeException) {
+            return false
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    /** True where [rule]'s earbuds are here: connected for sound, or the control channel is open to them. */
+    fun earbudsHere(context: Context, rule: AutomationRule): Boolean {
+        val hub = context.hub
+        val channelHere = (hub.connection.status.value as? LinkStatus.Connected)?.device?.address == rule.address
+        return channelHere || hub.audio.connected(rule.address) == true
     }
 
     /** Schedules or cancels one rule's time alarm; place rules ride the shared location updates. */
@@ -115,10 +142,7 @@ object Automation {
     fun fire(context: Context, rule: AutomationRule) {
         if (!rule.enabled) return
         scheduleRule(context, rule)
-        val hub = context.hub
-        val channelHere = (hub.connection.status.value as? LinkStatus.Connected)?.device?.address == rule.address
-        val audioHere = hub.audio.connected(rule.address) == true
-        if (channelHere || audioHere) {
+        if (earbudsHere(context, rule)) {
             store(context).clearPending(rule.id)
             AutomationService.apply(context, rule.id)
         } else {
@@ -128,8 +152,9 @@ object Automation {
         }
     }
 
-    /** Earbuds connected for sound: a pending rule for them applies, an expired one is skipped. */
+    /** Earbuds connected: the game watcher may start, and a pending rule for them applies. */
     fun onEarbudsConnected(context: Context, address: String) {
+        GameWatcherService.refresh(context)
         val store = store(context)
         val now = System.currentTimeMillis()
         for (pending in store.pending()) {
@@ -167,27 +192,40 @@ object Automation {
         store(context).save(rule.copy(lastRunMs = System.currentTimeMillis()))
     }
 
-    fun notifyApplied(context: Context, rule: AutomationRule) {
+    fun notifyApplied(context: Context, rule: AutomationRule) =
+        notifyApplied(context, rule, profileName(context, rule.profile))
+
+    /** Applied, naming what was applied: a profile, or game mode off alone on a game exit. */
+    fun notifyApplied(context: Context, rule: AutomationRule, appliedName: String) {
         notify(
             context, rule,
-            context.getString(R.string.automation_applied_title, rule.name),
-            context.getString(R.string.automation_applied_body, profileName(context, rule.profile), rule.deviceName),
+            context.getString(R.string.automation_applied_title, rule.name.ifBlank { rule.deviceName }),
+            context.getString(R.string.automation_applied_body, appliedName, rule.deviceName),
         )
     }
 
     fun notifyFailed(context: Context, rule: AutomationRule) {
         notify(
             context, rule,
-            context.getString(R.string.automation_failed_title, rule.name),
+            context.getString(R.string.automation_failed_title, rule.name.ifBlank { rule.deviceName }),
             context.getString(R.string.automation_failed_body, rule.deviceName),
         )
     }
 
-    private fun notifySkipped(context: Context, rule: AutomationRule) {
+    fun notifySkipped(context: Context, rule: AutomationRule) {
         notify(
             context, rule,
-            context.getString(R.string.automation_skipped_title, rule.name),
+            context.getString(R.string.automation_skipped_title, rule.name.ifBlank { rule.deviceName }),
             context.getString(R.string.automation_skipped_body, rule.deviceName),
+        )
+    }
+
+    /** Skipped with its reason said: a game rule whose earbuds or usage access went away. */
+    fun notifySkipped(context: Context, rule: AutomationRule, reason: String) {
+        notify(
+            context, rule,
+            context.getString(R.string.automation_skipped_title, rule.name.ifBlank { rule.deviceName }),
+            reason,
         )
     }
 

@@ -1,6 +1,8 @@
 package io.github.omegadestroyer.pairfree.ui
 
 import io.github.omegadestroyer.pairfree.Languages
+import io.github.omegadestroyer.pairfree.look.InterfaceChoice
+import io.github.omegadestroyer.pairfree.look.InterfaceChoices
 import io.github.omegadestroyer.pairfree.look.Looks
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -132,12 +134,13 @@ fun Label(text: String, modifier: Modifier = Modifier, color: Color = Look.color
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = Look.shape.panel
+    val preview = Look.newInterface
     Column(
         modifier
             .fillMaxWidth()
             .surface(shape, Look.colors.panel, if (Look.shape.panelBorder) Look.colors.outline else null)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(if (preview) 20.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (preview) 16.dp else 12.dp),
         content = content,
     )
 }
@@ -168,9 +171,15 @@ fun AppButton(
     enabled: Boolean = true,
 ) {
     val c = Look.colors
-    val shape = Look.shape.control
-    val fill = if (primary && enabled) c.accent else restingFill
+    val preview = Look.newInterface
+    val shape = if (preview) RoundedCornerShape(16.dp) else Look.shape.control
+    val fill = when {
+        primary && enabled -> c.accent
+        preview -> c.raised
+        else -> restingFill
+    }
     val edge = when {
+        preview && !destructive -> null
         !enabled -> c.hairline
         destructive -> c.destructive
         else -> c.accent
@@ -179,6 +188,7 @@ fun AppButton(
         !enabled -> c.label
         primary -> c.onAccent
         destructive -> c.destructive
+        preview -> c.text
         else -> c.accent
     }
     Box(
@@ -186,7 +196,7 @@ fun AppButton(
             .heightIn(min = Look.shape.touch)
             .surface(shape, fill, edge, raised = enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = if (preview) 16.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = Look.type.heading, color = ink, textAlign = TextAlign.Center)
@@ -200,7 +210,7 @@ fun LevelBar(percent: Int?, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .height(4.dp)
+            .height(if (Look.newInterface) 5.dp else 4.dp)
             .clip(shape)
             .background(Look.colors.hairline),
     ) {
@@ -251,16 +261,19 @@ fun <T> Segmented(
     primary: Boolean = true,
 ) {
     val c = Look.colors
+    val preview = Look.newInterface
     val shape = Look.shape.control
     Row(
         modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .surface(shape, restingFill, c.outline)
+            .surface(shape, if (preview) c.raised else restingFill, if (preview) null else c.outline)
+            .then(if (preview) Modifier.padding(4.dp) else Modifier)
             .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (preview) 4.dp else 0.dp),
     ) {
         options.forEachIndexed { i, option ->
-            if (i > 0) {
+            if (i > 0 && !preview) {
                 Box(
                     Modifier
                         .width(Look.shape.hairline)
@@ -269,15 +282,15 @@ fun <T> Segmented(
                 )
             }
             val on = option == selected
-            val inner = Look.shape.control
+            val inner = if (preview) RoundedCornerShape(10.dp) else Look.shape.control
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .heightIn(min = Look.shape.touch)
+                    .heightIn(min = if (preview) 40.dp else Look.shape.touch)
                     .then(
                         when {
-                            on && primary -> Modifier.background(c.accent)
+                            on && (primary || preview) -> Modifier.clip(inner).background(c.accent)
                             on && Look.shape.selectedFill -> Modifier.background(c.highlight)
                             on -> Modifier.border(1.5.dp, c.accent, inner)
                             else -> Modifier
@@ -291,7 +304,7 @@ fun <T> Segmented(
                     label(option),
                     style = Look.type.body.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
                     color = when {
-                        on && primary -> c.onAccent
+                        on && (primary || preview) -> c.onAccent
                         on && Look.shape.selectedFill -> c.text
                         on -> c.accent
                         else -> c.secondaryText
@@ -307,6 +320,20 @@ fun <T> Segmented(
 @Composable
 fun SwitchMark(on: Boolean, enabled: Boolean = true) {
     val c = Look.colors
+    if (Look.newInterface) {
+        // The preview's switch: 50x30, white 24 knob, orange track when on.
+        Box(
+            Modifier
+                .size(width = 50.dp, height = 30.dp)
+                .clip(CircleShape)
+                .background(if (on && enabled) c.accent else c.hairline)
+                .padding(3.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(24.dp).clip(CircleShape).background(if (enabled) Color.White else c.label))
+        }
+        return
+    }
     val track = if (on && enabled) c.accent else Color.Transparent
     val edge = when {
         !enabled -> c.hairline
@@ -421,22 +448,28 @@ fun ValueRow(title: String, value: String, onClick: () -> Unit, modifier: Modifi
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     val c = Look.colors
-    val shape = Look.shape.control
+    val preview = Look.newInterface
+    val shape = if (preview) RoundedCornerShape(20.dp) else Look.shape.control
     Box(
         Modifier
             .heightIn(min = Look.shape.touch)
             .then(
-                if (Look.shape.selectedFill) Modifier.surface(shape, if (selected) c.highlight else restingFill, c.outline, raised = selected)
-                else Modifier.surface(shape, Color.Transparent, if (selected) c.accent else c.outline, width = if (selected) 1.5.dp else Look.shape.hairline),
+                when {
+                    preview && selected -> Modifier.surface(shape, c.accent, c.accent)
+                    preview -> Modifier.surface(shape, Color.Transparent, c.outline)
+                    Look.shape.selectedFill -> Modifier.surface(shape, if (selected) c.highlight else restingFill, c.outline, raised = selected)
+                    else -> Modifier.surface(shape, Color.Transparent, if (selected) c.accent else c.outline, width = if (selected) 1.5.dp else Look.shape.hairline)
+                },
             )
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = if (preview) 8.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = Look.type.body.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             color = when {
+                preview && selected -> c.onAccent
                 selected && Look.shape.selectedFill -> c.text
                 selected -> c.accent
                 else -> c.secondaryText
@@ -552,16 +585,36 @@ fun StepButton(plus: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
 @Composable
 fun AppDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = Look.colors
-    val shape = Look.shape.panel
+    val preview = Look.newInterface
+    val shape = if (preview) RoundedCornerShape(28.dp) else Look.shape.panel
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .surface(shape, c.raised, c.outline)
-                .padding(20.dp),
+                .widthIn(max = 560.dp)
+                .surface(shape, if (preview) c.panel else c.raised, c.outline)
+                .padding(if (preview) 22.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(title, style = Look.type.title)
+            // Every overlay carries a visible X, never only back or tapping outside.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = Look.type.title)
+                val close = stringResource(R.string.close)
+                Box(
+                    Modifier
+                        .size(if (preview) 34.dp else 40.dp)
+                        .then(if (preview) Modifier.surface(CircleShape, c.raised, null) else Modifier)
+                        .clickable(role = Role.Button, onClick = onDismiss)
+                        .semantics { contentDescription = close },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(16.dp)) {
+                        val w = 2.dp.toPx()
+                        drawLine(c.text, Offset(0f, 0f), Offset(size.width, size.height), w, StrokeCap.Round)
+                        drawLine(c.text, Offset(size.width, 0f), Offset(0f, size.height), w, StrokeCap.Round)
+                    }
+                }
+            }
             content()
         }
     }
@@ -781,13 +834,45 @@ fun LookButton(modifier: Modifier = Modifier) {
     }
 }
 
-/** Direction F header: Sonin with its orange point and the look picker as a compact theme button. */
+/**
+ * The header. In the new interface it is the preview's brand row: the orange
+ * 40dp logo tile with the earbuds mark, Sonin at 21 and the state under it;
+ * the look picker then lives in Settings alone. In the current interface it
+ * keeps direction F's wordmark and theme button.
+ */
 @Composable
-fun SoninHeader(modifier: Modifier = Modifier) {
+fun SoninHeader(modifier: Modifier = Modifier, subtitle: String? = null, connected: Boolean = false) {
     val context = LocalContext.current
     var picking by remember { mutableStateOf(false) }
     val chosen by Looks.flow(context).collectAsStateWithLifecycle()
     val description = stringResource(R.string.app_look_title)
+    if (Look.newInterface) {
+        Row(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Look.colors.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                val ink = Look.colors.onAccent
+                Canvas(Modifier.size(24.dp)) {
+                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    for (cx in listOf(0.33f, 0.67f)) {
+                        drawCircle(ink, size.width * 0.15f, Offset(size.width * cx, size.height * 0.36f), style = stroke)
+                        drawLine(ink, Offset(size.width * cx, size.height * 0.51f), Offset(size.width * cx, size.height * 0.84f), stroke.width, StrokeCap.Round)
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.app_name), style = Look.type.title)
+                if (subtitle != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (connected) Box(Modifier.size(8.dp).clip(CircleShape).background(Look.colors.positive))
+                        Text(subtitle, style = Look.type.small, color = Look.colors.secondaryText)
+                    }
+                }
+            }
+        }
+        return
+    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.app_name), style = Look.type.title.copy(fontWeight = FontWeight.SemiBold))
         Box(Modifier.padding(start = 3.dp, top = 10.dp).size(7.dp).clip(CircleShape).background(Look.colors.accent))
@@ -815,6 +900,26 @@ fun SoninHeader(modifier: Modifier = Modifier) {
             onPick = { Looks.choose(context, it) },
             onDismiss = { picking = false },
         )
+    }
+}
+
+/**
+ * Settings' interface choice (Sonin 3.0): the new preview interface or the
+ * current one, applied at once to every screen and to the notifications.
+ */
+@Composable
+fun InterfaceChoiceSection(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val choice by InterfaceChoices.flow(context).collectAsStateWithLifecycle()
+    Panel(modifier) {
+        Text(stringResource(R.string.interface_title), style = Look.type.heading)
+        Segmented(
+            options = InterfaceChoice.entries,
+            selected = choice,
+            label = { stringResource(if (it == InterfaceChoice.NEW) R.string.interface_new else R.string.interface_current) },
+            onSelect = { InterfaceChoices.choose(context, it) },
+        )
+        Text(stringResource(R.string.interface_note), style = Look.type.small, color = Look.colors.secondaryText)
     }
 }
 

@@ -4,6 +4,11 @@
 
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- The phone-side equalizer for recognised speakers and soundbars (Sonin 3.0): Android's
+         audiofx Equalizer on the phone's own output, only while the speaker is the phone's
+         Bluetooth output. It shapes no other route, HDMI ARC included. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
     <!-- JBL and QCY only (docs/DESIGN.md, Permissions): most JBL models are controlled over
          Bluetooth LE, and when their LE side does not answer on the paired address, Sonin looks
          for its advert; QCY's always need their advert, which names the model and the LE side.
@@ -37,6 +42,22 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Automation when a game opens: usage access lets Sonin see which app is in front,
+         only while a game rule is on and its earbuds are connected. It is granted on
+         Android's usage access screen after an explanation in Sonin, never silently,
+         and the app in front never leaves the phone. The queries below let the rule
+         editor list launchable apps (games and emulators) to pick from, without a
+         broad package permission. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <!-- The in-app update check and APK download, only when the user asks for them. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -160,6 +181,13 @@
              location updates and boot rescheduling land on. -->
         <service
             android:name=".automation.AutomationService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- The game watcher: runs only while a game rule is on, usage access is allowed
+             and its earbuds are connected for sound or control. -->
+        <service
+            android:name=".automation.GameWatcherService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 

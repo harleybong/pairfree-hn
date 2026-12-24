@@ -16,7 +16,7 @@ class BatteryPartsTest {
             BatteryParts.of(Form.EARBUDS),
         )
         assertEquals(
-            listOf("L" to Command.BATTERY_LEFT, "R" to Command.BATTERY_RIGHT, "C" to Command.BATTERY_CASE),
+            listOf("left" to Command.BATTERY_LEFT, "right" to Command.BATTERY_RIGHT, "case_label" to Command.BATTERY_CASE),
             batteryLineParts(Form.EARBUDS),
         )
     }
@@ -26,7 +26,7 @@ class BatteryPartsTest {
         // Headphones such as the Edifier W820NB Plus, and a speaker: one battery, no sides and no case.
         for (form in listOf(Form.HEADPHONES, Form.SPEAKER)) {
             assertEquals(listOf(BatteryPart.LEFT), BatteryParts.of(form))
-            assertEquals(listOf("" to Command.BATTERY_LEFT), batteryLineParts(form))
+            assertEquals(listOf(null to Command.BATTERY_LEFT), batteryLineParts(form))
         }
     }
 }

@@ -10,7 +10,7 @@
 #define MyAppName "Sonin"
 #define MyAppExeName "Sonin.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.9"
+  #define MyAppVersion "3.0.0"
 #endif
 #define MyAppPublisher "Sonin"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"
@@ -60,7 +60,8 @@ Name: "startup"; Description: "{cm:StartWithWindows}"; Flags: unchecked
 Source: "..\dist\Sonin.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+; The AppUserModelID is Sonin's toast identity: Windows reads the toast's name and icon from this shortcut.
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "HarleyNascimento.Sonin"
 Name: "{group}\Sonin - Fones e Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"
 Name: "{group}\Sonin - Perfis dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"
 Name: "{group}\Sonin - Automação dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"

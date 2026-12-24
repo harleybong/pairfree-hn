@@ -491,6 +491,21 @@ class EarbudsConnection(
     fun applyProfile(profile: UseProfile, onDone: ((ProfileResult) -> Unit)? = null): ProfileResult {
         val device = currentDevice()
         val settings = device?.let { profileStore(it.address)?.load(profile) } ?: Profiles.defaults(profile)
+        return applyProfileSettings(profile, settings, onDone)
+    }
+
+    /**
+     * [applyProfile] with the values given instead of the profile's kept ones, for an
+     * automation that asks for part of a profile (leaving a game turning only game mode
+     * off). [profile] still names the result. The same one-at-a-time guard, write order
+     * and restart waits apply.
+     */
+    fun applyProfileSettings(
+        profile: UseProfile,
+        settings: ProfileSettings,
+        onDone: ((ProfileResult) -> Unit)? = null,
+    ): ProfileResult {
+        val device = currentDevice()
         if (device == null || session == null || _status.value !is LinkStatus.Connected || applyingProfile != null) {
             val refused = ProfileResult(profile, applied = 0, skipped = 0, failed = settings.asked)
             onDone?.invoke(refused)

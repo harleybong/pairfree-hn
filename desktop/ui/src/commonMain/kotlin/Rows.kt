@@ -49,7 +49,7 @@ internal fun choiceRow(
 
 /** A whole row with a switch at its end. */
 internal fun switchRow(key: String, title: Widget, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit): Widget =
-    Tappable(Split(title, SwitchMark(on, enabled), 44f), "row_$key", enabled) { onChange(!on) }
+    Tappable(Split(title, SwitchMark(on, enabled), 50f), "row_$key", enabled) { onChange(!on) }
 
 /** What the rows ask the app for. */
 internal class RowCallbacks(
@@ -134,7 +134,7 @@ internal class SettingRows(
 
     private fun row(setting: Setting): Widget = when (setting) {
         is Setting.Toggle -> Tappable(
-            Split(titleWithNote(setting.key, if (setting.enabled) null else theme.secondaryText), SwitchMark(setting.on, setting.enabled), 44f),
+            Split(titleWithNote(setting.key, if (setting.enabled) null else theme.secondaryText), SwitchMark(setting.on, setting.enabled), 50f),
             "row_${setting.key}", setting.enabled,
         ) { call.change(SettingChange.Toggle(setting.key, !setting.on)) }
         is Setting.Choice -> choice(setting)

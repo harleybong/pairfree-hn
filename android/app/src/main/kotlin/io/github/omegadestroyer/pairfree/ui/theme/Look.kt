@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.omegadestroyer.pairfree.R
+import io.github.omegadestroyer.pairfree.look.InterfaceChoice
+import io.github.omegadestroyer.pairfree.look.InterfaceChoices
 import io.github.omegadestroyer.pairfree.look.LookSpec
 import io.github.omegadestroyer.pairfree.look.Looks
 import io.github.omegadestroyer.pairfree.look.Palette
@@ -48,6 +50,10 @@ data class LookColors(
     val accent: Color,
     val onAccent: Color,
     val destructive: Color,
+    /** The live, connected state: the presence dot and the case's charge light. */
+    val positive: Color,
+    /** The accent softened for a glyph on a raised tile, where the full accent would shout. */
+    val softAccent: Color,
     val outline: Color,
     val shadow: Color,
     val highlight: Color,
@@ -183,6 +189,8 @@ private fun colors(palette: Palette, dark: Boolean, resolve: (io.github.omegades
     accent = Color(resolve(palette.accent)),
     onAccent = Color(resolve(palette.onAccent)),
     destructive = Color(resolve(palette.destructive)),
+    positive = POSITIVE,
+    softAccent = SOFT_ACCENT,
     outline = Color(resolve(palette.outline)),
     shadow = Color(resolve(palette.shadow)),
     highlight = Color(resolve(palette.highlight)),
@@ -202,6 +210,7 @@ private val LocalLookColors = staticCompositionLocalOf<LookColors> { error("No l
 private val LocalLookType = staticCompositionLocalOf { type(STUDIO) }
 private val LocalLookShape = staticCompositionLocalOf { shape(STUDIO) }
 private val LocalLookArt = staticCompositionLocalOf { art(STUDIO) }
+private val LocalNewInterface = staticCompositionLocalOf { false }
 
 /** The look the screen is drawn in. */
 object Look {
@@ -213,7 +222,63 @@ object Look {
         @Composable @ReadOnlyComposable get() = LocalLookShape.current
     val art: LookArt
         @Composable @ReadOnlyComposable get() = LocalLookArt.current
+
+    /** Whether the Sonin 3.0 preview interface is the one being drawn. */
+    val newInterface: Boolean
+        @Composable @ReadOnlyComposable get() = LocalNewInterface.current
 }
+
+/** The presence green and the softened accent, the same in every form of the preview and in the classic looks. */
+private val POSITIVE = Color(0xFF3DDC97)
+private val SOFT_ACCENT = Color(0xFFFFB37A)
+
+/**
+ * The approved Sonin 3.0 preview, as colours: graphite surfaces, orange only on
+ * the live state, in its dark, light and pure-black OLED forms. The OLED form
+ * keeps every secondary text and outline readable on black.
+ */
+private fun previewColors(dark: Boolean, oled: Boolean): LookColors = when {
+    oled -> LookColors(
+        background = Color(0xFF000000), panel = Color(0xFF0A0A0C), raised = Color(0xFF121216),
+        hairline = Color(0xFF26262C), text = Color(0xFFF2F3F5), secondaryText = Color(0xFFA7ADB8),
+        label = Color(0xFFA7ADB8), accent = Color(0xFFFF7A1A), onAccent = Color(0xFF1A0E02),
+        destructive = Color(0xFFFF5A5A), positive = POSITIVE, softAccent = SOFT_ACCENT, outline = Color(0xFF34343C), shadow = Color(0xFF000000),
+        highlight = Color(0xFF121216), artFill = Color(0xFF242830), artAccent = Color(0xFFFF7A1A),
+        dark = true,
+    )
+    dark -> LookColors(
+        background = Color(0xFF14161A), panel = Color(0xFF1D2026), raised = Color(0xFF242830),
+        hairline = Color(0xFF31363F), text = Color(0xFFF2F3F5), secondaryText = Color(0xFFA7ADB8),
+        label = Color(0xFFA7ADB8), accent = Color(0xFFFF7A1A), onAccent = Color(0xFF1A0E02),
+        destructive = Color(0xFFFF5A5A), positive = POSITIVE, softAccent = SOFT_ACCENT, outline = Color(0xFF31363F), shadow = Color(0xFF0E0F12),
+        highlight = Color(0xFF242830), artFill = Color(0xFF242830), artAccent = Color(0xFFFF7A1A),
+        dark = true,
+    )
+    else -> LookColors(
+        background = Color(0xFFF4F4F6), panel = Color(0xFFFFFFFF), raised = Color(0xFFECEEF2),
+        hairline = Color(0xFFDDE0E6), text = Color(0xFF17191D), secondaryText = Color(0xFF5C626D),
+        label = Color(0xFF5C626D), accent = Color(0xFFFF7A1A), onAccent = Color(0xFF1A0E02),
+        destructive = Color(0xFFC62F2F), positive = POSITIVE, softAccent = SOFT_ACCENT, outline = Color(0xFFDDE0E6), shadow = Color(0xFFD8DAE0),
+        highlight = Color(0xFFECEEF2), artFill = Color(0xFFECEEF2), artAccent = Color(0xFFFF7A1A),
+        dark = false,
+    )
+}
+
+/** The preview's shapes: card radius 20, control radius 14, touch target 48. */
+private val PREVIEW_SHAPE = LookShape(
+    hairline = 1.dp, corner = 20.dp, smallCorner = 14.dp, panelBorder = true,
+    selectedFill = true, touch = 48.dp,
+)
+
+/** The preview's type over the chosen look's fonts: title 21, heading 15, battery number 26. */
+private fun previewType(base: LookType): LookType = base.copy(
+    title = base.title.copy(fontSize = 21.sp, lineHeight = 26.sp),
+    heading = base.heading.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    body = base.body.copy(fontSize = 15.sp, lineHeight = 21.sp),
+    small = base.small.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+    bigNumber = base.bigNumber.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
+    labelCaps = false,
+)
 
 /**
  * Draws [content] in the look the user chose, or in [look] (previews). A look with a dark and a light palette follows the
@@ -229,11 +294,21 @@ fun LookTheme(look: LookSpec? = null, content: @Composable () -> Unit) {
     // The configuration is a key: a new wallpaper or dark mode changes the system colours without changing the look.
     val configuration = LocalConfiguration.current
     val colors = remember(spec, night, configuration) { colors(spec.palette(night), spec.isDark(night)) { it.resolve(context) } }
+    // The Sonin 3.0 choice: the preview's own palette, shapes and type over the
+    // chosen look's fonts, or the interface exactly as it was. A look whose id
+    // names OLED keeps pure black; a light look keeps the preview's light form.
+    val choice by InterfaceChoices.flow(context).collectAsStateWithLifecycle()
+    val newInterface = look == null && choice == InterfaceChoice.NEW
+    val dark = spec.isDark(night)
     CompositionLocalProvider(
-        LocalLookColors provides colors,
-        LocalLookType provides remember(spec, configuration) { type(spec, configuration.locales[0].language) },
-        LocalLookShape provides remember(spec) { shape(spec) },
+        LocalLookColors provides if (newInterface) previewColors(dark, oled = "oled" in spec.id) else colors,
+        LocalLookType provides remember(spec, configuration, newInterface) {
+            val base = type(spec, configuration.locales[0].language)
+            if (newInterface) previewType(base) else base
+        },
+        LocalLookShape provides remember(spec, newInterface) { if (newInterface) PREVIEW_SHAPE else shape(spec) },
         LocalLookArt provides remember(spec) { art(spec) },
+        LocalNewInterface provides newInterface,
         content = content,
     )
 }

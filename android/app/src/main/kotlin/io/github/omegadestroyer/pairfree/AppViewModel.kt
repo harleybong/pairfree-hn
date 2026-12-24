@@ -21,6 +21,10 @@ import io.github.omegadestroyer.pairfree.brands.SoundcoreDriver
 import io.github.omegadestroyer.pairfree.brands.SoundpeatsDriver
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.SoundLink
+import io.github.omegadestroyer.pairfree.bluetooth.SpeakerDevice
+import io.github.omegadestroyer.pairfree.eq.PhoneEqProfile
+import io.github.omegadestroyer.pairfree.eq.PhoneEqSetting
 import io.github.omegadestroyer.pairfree.capture.BugReport
 import io.github.omegadestroyer.pairfree.capture.Capture
 import io.github.omegadestroyer.pairfree.capture.CaptureResult
@@ -257,6 +261,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
      */
     val soundOnly: StateFlow<Map<String, SoundOnly>> = _soundOnly.asStateFlow()
 
+    private val _speakers = MutableStateFlow<List<SpeakerDevice>>(emptyList())
+
+    /** Paired speakers and soundbars Sonin recognises but does not control, by name. */
+    val speakers: StateFlow<List<SpeakerDevice>> = _speakers.asStateFlow()
+
+    private val _speakerSound = MutableStateFlow<Map<String, SoundLink>>(emptyMap())
+
+    /** Where the phone's sound stands with each recognised speaker, by address. */
+    val speakerSound: StateFlow<Map<String, SoundLink>> = _speakerSound.asStateFlow()
+
+    /** Which speaker's phone EQ curve is on the phone's audio now, or why none is. */
+    val phoneEqRuntime = hub.phoneEq.runtime
+
+    fun phoneEqSetting(device: SpeakerDevice): PhoneEqSetting = hub.phoneEq.setting(device)
+
+    fun phoneEqProfiles(device: SpeakerDevice): List<PhoneEqProfile> = hub.phoneEq.profiles(device)
+
+    fun savePhoneEqSetting(device: SpeakerDevice, setting: PhoneEqSetting) = hub.phoneEq.saveSetting(device, setting)
+
+    fun savePhoneEqProfile(device: SpeakerDevice, profile: PhoneEqProfile): PhoneEqProfile =
+        hub.phoneEq.saveProfile(device, profile)
+
+    fun deletePhoneEqProfile(device: SpeakerDevice, id: String) = hub.phoneEq.deleteProfile(device, id)
+
     /** Re-reads which paired earbuds are connected for sound without control here. */
     fun refreshSoundOnly() {
         val controlHere = when (val status = connection.status.value) {
@@ -279,6 +307,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
                 device.address to SoundOnly(lastBattery(device.address))
             }
         }.toMap()
+        // The recognised speakers' route, and the phone EQ that follows it: a curve is only on
+        // while its speaker is the phone's active Bluetooth output.
+        _speakerSound.value = _speakers.value.associate { it.address to hub.audio.sound(it.address) }
+        hub.phoneEq.refresh()
     }
 
     /** The newest battery reading kept for [address]: the saved snapshot or the history. */
@@ -613,6 +645,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         if (!checkPermission()) return
         _bluetoothOn.value = adapter?.isEnabled == true
         _paired.value = hub.pairedEarbuds()
+        // A device Sonin controls is never also listed as a recognised speaker.
+        val controlled = _paired.value.map { it.address }.toSet()
+        _speakers.value = hub.speakerDevices().filterNot { it.address in controlled }
         refreshSoundOnly()
     }
 

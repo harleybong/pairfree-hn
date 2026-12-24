@@ -19,14 +19,15 @@ import kotlin.time.Clock
 
 /**
  * The one line parts for the sidebar and the tray, from the shared classification ([BatteryParts.of], the same
- * the Android screens use): L, R and C for earbuds, the single battery with no letter for headphones and speakers.
+ * the Android screens use): the left, right and case name keys for earbuds (the tray reads them in full, in
+ * this language), and no name for the single battery of headphones and speakers.
  */
-internal fun batteryLineParts(form: Form): List<Pair<String, Command>> =
+internal fun batteryLineParts(form: Form): List<Pair<String?, Command>> =
     BatteryParts.of(form).map { part ->
         when (part) {
-            BatteryPart.LEFT -> (if (form == Form.EARBUDS) "L" else "") to Command.BATTERY_LEFT
-            BatteryPart.RIGHT -> "R" to Command.BATTERY_RIGHT
-            BatteryPart.CASE -> "C" to Command.BATTERY_CASE
+            BatteryPart.LEFT -> (if (form == Form.EARBUDS) "left" else null) to Command.BATTERY_LEFT
+            BatteryPart.RIGHT -> "right" to Command.BATTERY_RIGHT
+            BatteryPart.CASE -> "case_label" to Command.BATTERY_CASE
         }
     }
 
@@ -69,8 +70,8 @@ internal class BatteryPage(
                     ),
                     2f,
                 ),
-                Button(s.text("close"), "battery_close") { close() },
-                110f,
+                Button("✕", "battery_close") { close() },
+                44f,
             ),
         )
 

@@ -14,7 +14,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +51,8 @@ import io.github.omegadestroyer.pairfree.automation.DAYS_MASK_WEEKDAYS
 import io.github.omegadestroyer.pairfree.automation.DAYS_MASK_WEEKENDS
 import io.github.omegadestroyer.pairfree.automation.AutomationTrigger
 import io.github.omegadestroyer.pairfree.automation.PlaceMoment
+import io.github.omegadestroyer.pairfree.automation.launchableApps
+import io.github.omegadestroyer.pairfree.bluetooth.GameExitChoice
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.ui.theme.Look
@@ -53,9 +60,10 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Automation by time and place (the approved preview, section 5), Android only. No permission
- * is asked for on opening: each is explained inside PairFree first, and asked only when a rule
- * that needs it is saved.
+ * Automation by time, place and opening a game (the approved preview, section 5). Time
+ * and place are Android's; the game rule also exists on Windows. No permission is asked
+ * for on opening: each is explained inside Sonin first, and asked only when a rule that
+ * needs it is saved.
  */
 @Composable
 internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClose: () -> Unit) {
@@ -70,8 +78,12 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
         Automation.rescheduleAll(context)
         onStopOrDispose { }
     }
+    // On a tablet the column keeps a readable measure instead of stretching edge to
+    // edge; the floating bar and side rail around it are the shell's.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val side = if (maxWidth >= 600.dp) ((maxWidth - 760.dp) / 2).coerceAtLeast(16.dp) else 16.dp
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = side, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SoninHeader()
@@ -124,6 +136,7 @@ internal fun AutomationScreen(paired: List<Paired>, startAddress: String?, onClo
             AppButton(stringResource(R.string.close), onClose, Modifier.fillMaxWidth())
         }
     }
+    }
 }
 
 private fun newRule(paired: List<Paired>, startAddress: String?): AutomationRule {
@@ -164,6 +177,14 @@ private fun RuleRow(rule: AutomationRule, onToggle: (Boolean) -> Unit, onEdit: (
         if (rule.trigger == AutomationTrigger.SCHEDULE && rule.approximate) {
             Text(stringResource(R.string.automation_approximate), style = Look.type.small, color = Look.colors.secondaryText)
         }
+        if (rule.trigger == AutomationTrigger.GAME && rule.enabled && !Automation.hasUsageAccess(context)) {
+            Text(stringResource(R.string.automation_usage_needed), style = Look.type.small, color = Look.colors.destructive)
+            AppButton(
+                stringResource(R.string.automation_review_permission),
+                { openUsageAccess(context) },
+                Modifier.fillMaxWidth(),
+            )
+        }
         if (rule.trigger == AutomationTrigger.PLACE && rule.enabled && !Automation.hasBackgroundLocation(context)) {
             Text(resources.getString(R.string.automation_location_needed), style = Look.type.small, color = Look.colors.destructive)
             AppButton(
@@ -203,6 +224,11 @@ private fun ruleLine(rule: AutomationRule): String {
             if (rule.moment == PlaceMoment.ARRIVE) R.string.automation_place_line_arrive else R.string.automation_place_line_leave,
             rule.placeName.ifBlank { rule.deviceName }, profile,
         )
+        AutomationTrigger.GAME -> stringResource(
+            R.string.automation_game_line,
+            stringResource(R.string.profile_game),
+            exitLabel(rule.gameExit),
+        )
     }
 }
 
@@ -220,7 +246,18 @@ private fun daysLabel(mask: Int): String = when (mask) {
         .joinToString(" ")
 }
 
-private enum class PermissionStep { NOTIFICATIONS, EXACT, LOCATION, BACKGROUND }
+@Composable
+private fun exitLabel(choice: GameExitChoice): String = stringResource(
+    when (choice) {
+        GameExitChoice.GAME -> R.string.profile_game
+        GameExitChoice.MUSIC -> R.string.profile_music
+        GameExitChoice.STREET -> R.string.profile_street
+        GameExitChoice.PREVIOUS -> R.string.automation_exit_previous
+        GameExitChoice.GAME_OFF -> R.string.automation_exit_game_off
+    },
+)
+
+private enum class PermissionStep { NOTIFICATIONS, EXACT, LOCATION, BACKGROUND, USAGE }
 
 @Composable
 private fun RuleEditor(
@@ -277,6 +314,13 @@ private fun RuleEditor(
                 if (draft.trigger == AutomationTrigger.PLACE && !Automation.hasBackgroundLocation(context)) {
                     permissionStep = PermissionStep.BACKGROUND
                 } else {
+                    saveFlow(PermissionStep.USAGE)
+                }
+            }
+            PermissionStep.USAGE -> {
+                if (draft.trigger == AutomationTrigger.GAME && !Automation.hasUsageAccess(context)) {
+                    permissionStep = PermissionStep.USAGE
+                } else {
                     finishSave()
                 }
             }
@@ -304,8 +348,9 @@ private fun RuleEditor(
     }
     val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionStep = null
-        finishSave()
+        saveFlow(PermissionStep.USAGE)
     }
+    var pickingGames by remember { mutableStateOf(false) }
 
     Panel {
         Text(
@@ -318,8 +363,17 @@ private fun RuleEditor(
         Segmented(
             options = AutomationTrigger.entries,
             selected = draft.trigger,
-            label = { stringResource(if (it == AutomationTrigger.SCHEDULE) R.string.automation_trigger_time else R.string.automation_trigger_place) },
-            onSelect = { draft = draft.copy(trigger = it) },
+            label = {
+                stringResource(
+                    when (it) {
+                        AutomationTrigger.SCHEDULE -> R.string.automation_trigger_time
+                        AutomationTrigger.PLACE -> R.string.automation_trigger_place
+                        AutomationTrigger.GAME -> R.string.automation_trigger_game
+                    },
+                )
+            },
+            // A game rule always enters the Game profile; the choice is what leaving does.
+            onSelect = { draft = draft.copy(trigger = it, profile = if (it == AutomationTrigger.GAME) UseProfile.GAME else draft.profile) },
         )
         if (draft.trigger == AutomationTrigger.SCHEDULE) {
             ValueRow(
@@ -348,6 +402,12 @@ private fun RuleEditor(
                 Chip(stringResource(R.string.automation_weekends), draft.daysMask == DAYS_MASK_WEEKENDS) { draft = draft.copy(daysMask = DAYS_MASK_WEEKENDS) }
             }
             Text(stringResource(R.string.automation_exact_note), style = Look.type.small, color = Look.colors.secondaryText)
+        } else if (draft.trigger == AutomationTrigger.GAME) {
+            GameRuleFields(
+                draft = draft,
+                onDraft = { draft = it },
+                onPickGames = { pickingGames = true },
+            )
         } else {
             Label(stringResource(R.string.automation_place_name))
             NameField(draft.placeName, stringResource(R.string.automation_place_name_hint)) { draft = draft.copy(placeName = it) }
@@ -389,6 +449,7 @@ private fun RuleEditor(
                 Text(stringResource(R.string.automation_place_missing), style = Look.type.small, color = Look.colors.destructive)
             }
         }
+        if (draft.trigger != AutomationTrigger.GAME) {
         Label(stringResource(R.string.automation_apply_profile))
         Segmented(
             options = UseProfile.entries,
@@ -404,6 +465,7 @@ private fun RuleEditor(
             },
             onSelect = { draft = draft.copy(profile = it) },
         )
+        }
         Text(stringResource(R.string.automation_restart_warning), style = Look.type.small, color = Look.colors.secondaryText)
         SwitchRow(stringResource(R.string.automation_rule_on), draft.enabled, { draft = draft.copy(enabled = it) })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -413,7 +475,11 @@ private fun RuleEditor(
                 { saveFlow(null) },
                 Modifier.weight(1f),
                 primary = true,
-                enabled = draft.address.isNotEmpty() && (draft.trigger == AutomationTrigger.SCHEDULE || draft.hasPlace),
+                enabled = draft.address.isNotEmpty() && when (draft.trigger) {
+                    AutomationTrigger.SCHEDULE -> true
+                    AutomationTrigger.PLACE -> draft.hasPlace
+                    AutomationTrigger.GAME -> draft.hasGameApps
+                },
             )
         }
         if (Automation.store(context).rule(initial.id) != null) {
@@ -438,6 +504,18 @@ private fun RuleEditor(
             label = { it.shownName },
             onPick = { draft = draft.copy(address = it.address, deviceName = it.shownName) },
             onDismiss = { pickingDevice = false },
+        )
+    }
+
+    if (pickingGames) {
+        GamePickerDialog(
+            selected = draft.gamePackages,
+            onToggle = { pkg ->
+                draft = draft.copy(
+                    gamePackages = if (pkg in draft.gamePackages) draft.gamePackages - pkg else draft.gamePackages + pkg,
+                )
+            },
+            onDismiss = { pickingGames = false },
         )
     }
 
@@ -506,7 +584,107 @@ private fun RuleEditor(
                 )
             }
         }
+        PermissionStep.USAGE -> AppDialog(stringResource(R.string.automation_usage_title), { permissionStep = null; finishSave() }) {
+            Text(stringResource(R.string.automation_usage_body), color = Look.colors.secondaryText)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppButton(stringResource(R.string.automation_not_now), { permissionStep = null; finishSave() }, Modifier.weight(1f))
+                AppButton(
+                    stringResource(R.string.automation_continue),
+                    {
+                        permissionStep = null
+                        openUsageAccess(context)
+                        finishSave()
+                    },
+                    Modifier.weight(1f),
+                    primary = true,
+                )
+            }
+        }
         null -> Unit
+    }
+}
+
+/** The game fields of the editor: chosen games, the category choice, the exit choice and the A30 warning. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GameRuleFields(draft: AutomationRule, onDraft: (AutomationRule) -> Unit, onPickGames: () -> Unit) {
+    Label(stringResource(R.string.automation_game_apps))
+    AppButton(stringResource(R.string.automation_game_pick), onPickGames, Modifier.fillMaxWidth())
+    Text(
+        if (draft.gamePackages.isEmpty()) stringResource(R.string.automation_game_none_picked)
+        else stringResource(R.string.automation_game_picked, draft.gamePackages.size),
+        style = Look.type.small,
+        color = Look.colors.secondaryText,
+    )
+    SwitchRow(
+        stringResource(R.string.automation_game_category),
+        draft.gameCategory,
+        { onDraft(draft.copy(gameCategory = it)) },
+    )
+    Text(stringResource(R.string.automation_game_category_note), style = Look.type.small, color = Look.colors.secondaryText)
+    if (!draft.hasGameApps) {
+        Text(stringResource(R.string.automation_game_missing), style = Look.type.small, color = Look.colors.destructive)
+    }
+    Label(stringResource(R.string.automation_game_exit))
+    // Five choices wrap instead of squeezing into one row, in every language.
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (choice in GameExitChoice.entries) {
+            Chip(exitLabel(choice), draft.gameExit == choice) { onDraft(draft.copy(gameExit = choice)) }
+        }
+    }
+    Text(stringResource(R.string.automation_game_exit_note), style = Look.type.small, color = Look.colors.secondaryText)
+    Text(stringResource(R.string.automation_game_a30_warning), style = Look.type.small, color = Look.colors.secondaryText)
+}
+
+/** Picks the games by hand from every launchable app, emulators included, with search. */
+@Composable
+private fun GamePickerDialog(selected: Set<String>, onToggle: (String) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val apps = remember { launchableApps(context) }
+    var query by remember { mutableStateOf("") }
+    val shown = apps.filter {
+        query.isBlank() || it.label.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true)
+    }
+    AppDialog(stringResource(R.string.automation_game_pick), onDismiss) {
+        NameField(query, stringResource(R.string.automation_game_search)) { query = it }
+        Column(
+            Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            for (app in shown) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { onToggle(app.packageName) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(app.label)
+                        if (app.androidClassesItGame) {
+                            Text(
+                                stringResource(R.string.automation_game_is_game),
+                                style = Look.type.small,
+                                color = Look.colors.secondaryText,
+                            )
+                        }
+                    }
+                    SwitchMark(app.packageName in selected)
+                }
+            }
+        }
+        AppButton(stringResource(R.string.close), onDismiss, Modifier.fillMaxWidth(), primary = true)
+    }
+}
+
+/** Android's usage access screen, where the user allows Sonin after the explanation. */
+private fun openUsageAccess(context: Context) {
+    try {
+        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    } catch (_: RuntimeException) {
+        openAppSettings(context)
     }
 }
 

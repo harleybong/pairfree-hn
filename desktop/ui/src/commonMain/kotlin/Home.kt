@@ -6,6 +6,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.BatteryLevel
 import io.github.omegadestroyer.pairfree.protocol.Command
@@ -15,6 +16,7 @@ import io.github.omegadestroyer.pairfree.protocol.blockedByLdac
 import io.github.omegadestroyer.pairfree.shell.ArtDrawing
 import io.github.omegadestroyer.pairfree.shell.DesktopStrings
 import io.github.omegadestroyer.pairfree.shell.deviceArt
+import io.github.omegadestroyer.pairfree.shell.deviceFormat
 
 /** The Home screen: what the earbuds report and the settings used most, as two columns when the window is wide enough (docs/DESKTOP.md). */
 internal class HomeScreen(
@@ -29,6 +31,11 @@ internal class HomeScreen(
     private val batteryHistory: BatteryHistoryStore? = null,
     private val nowSeconds: Long = 0,
     private val currentMonth: Int = 0,
+    /** The Sonin 3.0 preview's home (hero card and card grid); false keeps the classic home. */
+    private val preview: Boolean = false,
+    private val activeProfile: UseProfile? = null,
+    private val applyingProfile: UseProfile? = null,
+    private val onProfile: (UseProfile) -> Unit = {},
 ) {
     private val model = modelOf(device, state)
     private val form = model?.form ?: Form.EARBUDS
@@ -39,6 +46,7 @@ internal class HomeScreen(
     private fun mode(name: String): Int = Command.ANC_MODE.labels.entries.first { it.value == name }.key
 
     fun build(wide: Boolean, extra: List<Widget> = emptyList(), top: List<Widget> = emptyList()): Widget {
+        if (preview) return previewBuild(wide, extra, top)
         val header = header()
         val battery = battery()
         // Noise control and the quick switches stay visible on the home screen, mirroring Android.
@@ -51,6 +59,219 @@ internal class HomeScreen(
         }
         // Profiles and automation live in their own sections, never duplicated on home.
         return Column(listOf(header) + top + listOf(body) + listOfNotNull(if (left.isEmpty() && right.isEmpty()) Label(s.text("reading"), color = theme.secondaryText) else null), 16f)
+    }
+
+
+    /**
+     * The preview's Windows home: the wide hero card (name, meta, the format
+     * drawing, battery by side and case, the learned prediction), then the
+     * two-card grid (noise, game and multipoint rows; the active profile with
+     * its LDAC and find chips). What the preview does not show but the app has
+     * (noise levels, in-ear detection) stays below the grid, never dropped.
+     */
+    private fun previewBuild(wide: Boolean, extra: List<Widget>, top: List<Widget>): Widget {
+        val parts = mutableListOf<Widget>()
+        parts += top
+        parts += hero()
+        val left = switchesCard()
+        val right = profileCard()
+        parts += if (wide && left != null) {
+            Row(listOf(left, right), 16f, weights = listOf(1f, 1f))
+        } else {
+            Column(listOfNotNull(left, right), 16f)
+        }
+        if (state.supports(Command.ANC_MODE)) noiseLevels()?.let { parts += it }
+        quickSwitches(listOf(Command.IN_EAR_DETECTION))?.let { parts += it }
+        parts += extra
+        return Column(parts, 16f)
+    }
+
+    private fun hero(): Widget {
+        val meta = listOfNotNull(
+            state.firmware?.let { s.text("firmware", it.version) },
+            s.text("ldac").takeIf { state.switch(Command.LDAC) == true },
+            s.text("two_devices").takeIf { state.switch(Command.MULTIPOINT) == true },
+            s.text(if (live) "connected" else "reconnecting").takeIf { state.firmware == null },
+        ).joinToString("  ·  ")
+        val rows = mutableListOf<Widget>(
+            Label(device.name, theme.heading, align = Align.CENTER),
+            Label(meta, theme.small, theme.secondaryText, Align.CENTER),
+            FormatArt(deviceFormat(form, device.name), 150f),
+        )
+        batteryTiles()?.let { rows += it }
+        predictionLine()?.let { rows += it }
+        lastReading?.let { rows += Label(it, theme.small, theme.secondaryText, Align.CENTER) }
+        return Tappable(Panel(Column(rows, 12f), 20f), "battery_card") { onBattery() }
+    }
+
+    /** Battery by side and case as the preview's tiles: big number, name, orange bar. */
+    private fun batteryTiles(): Widget? {
+        val items = when (form) {
+            Form.EARBUDS -> listOfNotNull(
+                Battery(s.text("left"), state.battery(Command.BATTERY_LEFT), null, false, BatteryPart.LEFT).takeIf { state.supports(Command.BATTERY_LEFT) },
+                Battery(s.text("right"), state.battery(Command.BATTERY_RIGHT), null, true, BatteryPart.RIGHT).takeIf { state.supports(Command.BATTERY_RIGHT) },
+                Battery(s.text("case_label"), state.battery(Command.BATTERY_CASE), null, false, BatteryPart.CASE).takeIf { state.supports(Command.BATTERY_CASE) },
+            )
+            Form.HEADPHONES, Form.SPEAKER -> listOfNotNull(
+                Battery(s.text(if (form == Form.SPEAKER) "speaker" else "headphones"), state.battery(Command.BATTERY_LEFT), null, false, BatteryPart.LEFT).takeIf { state.supports(Command.BATTERY_LEFT) },
+            )
+        }
+        if (items.isEmpty()) return null
+        return Row(items.map { b ->
+            val percent = b.reading?.percent
+            Tile(
+                Column(
+                    listOfNotNull(
+                        Label(percent?.let { s.text("percent", it) } ?: s.text("unknown"), theme.bigNumber, align = Align.CENTER),
+                        Label(b.label, theme.small, theme.secondaryText, Align.CENTER),
+                        Label("⚡ " + s.text("battery_charging"), theme.small, theme.accent, Align.CENTER).takeIf { b.reading?.charging == true },
+                        LevelBar(percent?.let { it / 100f }, warnWhenLow = true),
+                    ),
+                    6f,
+                ),
+                14f,
+            ) as Widget
+        }, 12f)
+    }
+
+    /** The learned prediction under the tiles: the shortest side decides, charging reads to full. */
+    private fun predictionLine(): Widget? {
+        val history = batteryHistory ?: return null
+        val month = if (currentMonth != 0) currentMonth else BatteryMonths.utcKey(nowSeconds)
+        val samples = history.samples(nowSeconds)
+        val summaries = history.monthlySummaries()
+        val parts = if (form == Form.EARBUDS) listOf(BatteryPart.LEFT, BatteryPart.RIGHT) else listOf(BatteryPart.LEFT)
+        val minutes = parts.mapNotNull { part ->
+            val forecast = BatteryEstimates.forecast(samples, part, nowSeconds, summaries, month)
+            val charging = state.battery(if (part == BatteryPart.RIGHT) Command.BATTERY_RIGHT else Command.BATTERY_LEFT)?.charging == true
+            if (charging) forecast?.minutesToFull else forecast?.minutesToEmpty
+        }.minOrNull()
+        val value = if (minutes == null) {
+            s.text("battery_forecast_learning")
+        } else {
+            val duration = when {
+                minutes < 60 -> s.text("battery_forecast_minutes", minutes)
+                minutes % 60 == 0 -> s.text("battery_forecast_hours", minutes / 60)
+                else -> s.text("battery_forecast_hours_minutes", minutes / 60, minutes % 60)
+            }
+            s.text("desktop_prediction_remaining", duration)
+        }
+        return Split(
+            Label(s.text("desktop_prediction_learned"), theme.small, theme.secondaryText),
+            Label(value, Font(13f, bold = true), align = Align.END),
+            180f,
+        )
+    }
+
+    /** The preview's left grid card: noise, game mode and multipoint rows with switches. */
+    private fun switchesCard(): Widget? {
+        val rows = mutableListOf<Widget>()
+        if (state.supports(Command.ANC_MODE)) {
+            val on = state.number(Command.ANC_MODE)?.let { it != mode("off") } == true
+            val sceneName = when (state.number(Command.ANC_MODE)) {
+                mode("anc") -> s.text("anc_cancelling")
+                mode("transparency") -> s.text("anc_transparency")
+                else -> s.text("anc_off")
+            }
+            rows += switchRow(
+                "preview_anc",
+                Row(
+                    listOf(
+                        IconTile("anc"),
+                        Column(listOf(Label(s.text("noise_control"), Font(15f, bold = true)), Label(sceneName, theme.small, theme.secondaryText)), 2f),
+                    ),
+                    14f,
+                    weights = listOf(1f, 6f),
+                ),
+                on,
+            ) { next -> act { set(Command.ANC_MODE, mode(if (next) "anc" else "off")) } }
+        }
+        for ((command, titleKey, noteKey, icon) in listOf(
+            PreviewSwitch(Command.GAME_MODE, "game_mode", "desktop_game_multipoint_note", "game"),
+            PreviewSwitch(Command.MULTIPOINT, "two_devices", "desktop_multipoint_note", "multipoint"),
+        )) {
+            if (!state.supports(command)) continue
+            val on = state.switch(command) == true
+            val blocked = state.blockedByLdac(command, model)
+            rows += switchRow(
+                "preview_${command.name}",
+                Row(
+                    listOf(
+                        IconTile(icon),
+                        Column(listOf(Label(s.text(titleKey), Font(15f, bold = true)), Label(s.text(noteKey), theme.small, theme.secondaryText)), 2f),
+                    ),
+                    14f,
+                    weights = listOf(1f, 6f),
+                ),
+                on,
+                enabled = !blocked,
+            ) { next -> act { set(command, if (next) 1 else 0) } }
+        }
+        if (rows.isEmpty()) return null
+        val divided = mutableListOf<Widget>()
+        rows.forEachIndexed { i, row ->
+            if (i > 0) divided += Divider()
+            divided += row
+        }
+        return Panel(Column(divided, 6f), 20f)
+    }
+
+    private data class PreviewSwitch(val command: Command, val titleKey: String, val noteKey: String, val icon: String)
+
+    /** The preview's right grid card: the active profile, its note and the LDAC and find chips. */
+    private fun profileCard(): Widget {
+        val chips = mutableListOf<Widget>()
+        if (state.supports(Command.LDAC)) {
+            val on = state.switch(Command.LDAC) == true
+            chips += Button(s.text("ldac"), "chip_ldac", primary = on) { act { set(Command.LDAC, if (on) 0 else 1) } }
+        }
+        val finds = listOf(Command.FIND_LEFT, Command.FIND_RIGHT).filter { state.supports(it) }
+        if (finds.isNotEmpty()) {
+            val beeping = finds.any { state.switch(it) == true }
+            chips += Button(s.text("find_earbuds"), "chip_find", primary = beeping) {
+                act {
+                    for (command in finds) {
+                        set(command, command.labels.entries.first { it.value == (if (beeping) "stop" else "beep") }.key)
+                    }
+                }
+            }
+        }
+        val parts = mutableListOf<Widget>(
+            Label(s.text("desktop_profile_active"), Font(15f, bold = true)),
+            segmented(
+                "preview_profile_",
+                UseProfile.entries.map { s.text(profileNameKey(it)) },
+                selected = activeProfile?.ordinal,
+            ) { index -> if (applyingProfile == null) onProfile(UseProfile.entries[index]) },
+            Label(s.text("desktop_profile_quick_note"), theme.small, theme.secondaryText),
+        )
+        if (applyingProfile != null) parts += Label(s.text("profile_applying"), theme.small, theme.accent)
+        if (chips.isNotEmpty()) parts += Row(chips + if (chips.size == 1) listOf(Spacer(0f)) else emptyList(), 8f)
+        return Panel(Column(parts, 12f), 20f)
+    }
+
+    /** Noise levels alone, below the grid: the modes themselves are the switch row above. */
+    private fun noiseLevels(): Widget? {
+        val current = state.number(Command.ANC_MODE)
+        val levels = when (current) {
+            mode("anc") -> Command.ANC_LEVEL
+            mode("transparency") -> Command.TRANSPARENCY_LEVEL
+            else -> null
+        } ?: return null
+        val choices = state.levels(levels)
+        if (choices.isEmpty()) return null
+        return Panel(
+            Column(
+                listOf(
+                    label(s.text(if (levels == Command.ANC_LEVEL) "scene" else "transparency_level")),
+                    segmented(
+                        "level", choices.map { if (levels == Command.ANC_LEVEL) scene(it.code) else transparency(it.code) },
+                        choices.indexOfFirst { it.active }.takeIf { it >= 0 }, primary = false, perRow = 3,
+                    ) { act { set(levels, choices[it].code) } },
+                ),
+                10f,
+            ),
+        )
     }
 
     private fun header(): Widget {
@@ -170,10 +391,10 @@ internal class HomeScreen(
         else -> code(code)
     }
 
-    private fun quickSwitches(): Widget? {
+    private fun quickSwitches(only: List<Command>? = null): Widget? {
         val switches = listOf(
             Command.GAME_MODE to "game_mode", Command.MULTIPOINT to "two_devices", Command.IN_EAR_DETECTION to "in_ear_detection", Command.LDAC to "ldac",
-        ).filter { state.supports(it.first) }
+        ).filter { state.supports(it.first) && (only == null || it.first in only) }
         if (switches.isEmpty()) return null
         val rows = switches.chunked(2).map { row ->
             Row(row.map { (command, title) -> switchTile(command, s.text(title)) } + if (row.size == 1) listOf(Spacer(0f)) else emptyList(), 8f)

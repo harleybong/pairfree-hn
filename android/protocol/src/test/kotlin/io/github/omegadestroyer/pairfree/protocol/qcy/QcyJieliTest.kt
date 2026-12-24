@@ -40,10 +40,9 @@ class QcyJieliTest {
         // Ask for the battery attribute: command with an answer wanted, opcode C1, length 5, sn 0, mask 1.
         // While no EQ has been reported, the EQ read goes with each battery read (issue #75).
         val polled = QcyJieliSession(t13).batteryRequests()
-        assertEquals(3, polled.size)
+        assertEquals(2, polled.size)
         val battery = polled.first()
         assertEquals(JieliWire.GET_SYS_INFO, RcspParser().feed(GattEnvelope.out(polled[1])!!.value).single().opcode)
-        assertEquals("00000100", hex(frame(polled.last()).payload), "in-ear detection is retried until it answers")
         assertEquals("fedcbac0c1000500" + "00000001" + "ef", hex(GattEnvelope.out(battery)!!.value))
         // An answer: status, then sn, then the payload; split across notifications and after stray bytes.
         val bytes = RcspFrame(command = false, wantsAnswer = false, opcode = JieliWire.ADV_GET, sn = 7, payload = "0400bc602b".hexBytes()).bytes()
@@ -71,8 +70,9 @@ class QcyJieliTest {
         val adv = start.last()
         assertEquals(JieliWire.ADV_GET, adv.opcode)
         // On this model the touch controls (attribute 2) and the noise mode (attribute 11) are JieLi's too.
+        // No in-ear attribute: this panel does not declare it, and undeclared switches are not probed for.
         val mask = (1 shl JieliWire.ADV_BATTERY) or (1 shl JieliWire.ADV_WORK_MODE) or (1 shl JieliWire.ADV_SLEEP_MODE) or (1 shl JieliWire.ADV_BALANCE) or
-            (1 shl JieliWire.ADV_KEY_SETTINGS) or (1 shl JieliWire.ADV_NOISE_MODE) or (1 shl JieliWire.ADV_IN_EAR)
+            (1 shl JieliWire.ADV_KEY_SETTINGS) or (1 shl JieliWire.ADV_NOISE_MODE)
         assertEquals(mask, hex(adv.payload).toInt(16))
         assertTrue(start.all { s.allowed(GattEnvelope.write(JieliWire.WRITE_SHORT, it.bytes())) })
         // The answer: left 60 % charging, right 96 %, case 43 %; game mode on (work mode 2), sleep on, balance centred.
@@ -170,7 +170,7 @@ class QcyJieliTest {
         val adv = start.single { it.opcode == JieliWire.ADV_GET }
         assertEquals((1 shl JieliWire.ADV_BALANCE), hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_BALANCE))
         assertEquals(0, hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_BATTERY))
-        assertEquals(listOf("fe012f", "00000100"), s.batteryRequests().map { hex(frame(it).payload) })
+        assertEquals(listOf("fe012f"), s.batteryRequests().map { hex(frame(it).payload) })
         // The answers: left 60 % charging, right 96 %, case 43 %; firmware 1.2.3 on the left, 1.2.4 on the right.
         s.receive(answer(JieliWire.CUSTOM, "2f03bc602b".hexBytes()))
         assertEquals(listOf(60, 96, 43), listOf(s.state.batteryLeft, s.state.batteryRight, s.state.batteryCase))
@@ -278,46 +278,90 @@ class QcyJieliTest {
     }
 
     @Test
-    fun theMeloBudsA30InEarDetectionIsAttribute8EvenUndeclared() {
-        // The A30 panel does not declare in-ear detection and attribute 8 went unanswered on the
-        // owner's earbuds, so opening also asks QCY's custom items 06 and 2C, read-only. The switch
-        // shows only on a 01 or 02 answer, and turning it writes nothing while probing.
+    fun theMeloBudsA30IsNotProbedForInEarDetection() {
+        // Sonin 3.0: the A30 panel declares no in-ear detection and the diagnostic asks (QCY items
+        // 06 and 2C, JieLi attribute 8) went unanswered on the owner's earbuds, so neither opening
+        // nor the open-channel poll asks for them, on either A30 vendor id. The declared LDAC retry
+        // stays, and no in-ear switch is invented.
         for (vendorId in listOf(32886, 32893)) {
             val s = QcyJieliSession(QcyModels.of(vendorId))
             val opening = s.start().map(::frame)
-            val adv = opening.single { it.opcode == JieliWire.ADV_GET }
-            assertTrue(hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_IN_EAR) != 0, "opening asks attribute 8")
-            assertTrue(opening.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0106" }, "opening asks item 06")
-            assertTrue(opening.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe012c" }, "opening asks item 2C")
+            assertFalse(opening.any { hex(it.payload) in setOf("fe0106", "fe012c") }, "opening asks no in-ear item")
+            assertFalse(
+                opening.any { it.opcode == JieliWire.ADV_GET && hex(it.payload).toInt(16) and (1 shl JieliWire.ADV_IN_EAR) != 0 },
+                "opening asks no attribute 8",
+            )
             assertFalse(s.state.supports(Command.IN_EAR_DETECTION))
-            // While unanswered, the open-channel poll retries every in-ear path and the declared LDAC.
             val poll = s.batteryRequests().map(::frame)
-            assertTrue(poll.any { it.opcode == JieliWire.ADV_GET && hex(it.payload) == "00000100" })
-            assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0106" })
-            assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe012c" })
-            assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0123" })
-            // Answers outside 01 and 02 invent nothing, on any path.
-            s.receive(answer(JieliWire.ADV_GET, RcspFrame.ltv(JieliWire.ADV_IN_EAR, byteArrayOf(0))))
-            s.receive(answer(JieliWire.CUSTOM, "060100".hexBytes(), sn = 91))
-            s.receive(answer(JieliWire.CUSTOM, "2c03000000".hexBytes(), sn = 92))
-            assertFalse(s.state.supports(Command.IN_EAR_DETECTION))
-            // A 01 on item 06 is the proof: the switch shows, read-only.
-            s.receive(answer(JieliWire.CUSTOM, "060101".hexBytes(), sn = 93))
-            assertEquals(true, s.state.switch(Command.IN_EAR_DETECTION))
-            assertNull(s.set(Command.IN_EAR_DETECTION, 0), "the probe writes nothing")
-            assertEquals(true, s.state.switch(Command.IN_EAR_DETECTION))
-            // Once answered, the poll stops retrying in-ear detection and LDAC.
-            s.receive(answer(JieliWire.CUSTOM, "230102".hexBytes(), sn = 94))
-            val settled = s.batteryRequests().map(::frame)
-            assertFalse(settled.any { it.opcode == JieliWire.ADV_GET && hex(it.payload) == "00000100" })
-            assertFalse(settled.any { hex(it.payload) in setOf("fe0106", "fe012c", "fe0123") })
+            assertFalse(poll.any { hex(it.payload) in setOf("fe0106", "fe012c", "00000100") }, "poll retries no in-ear path")
+            assertTrue(poll.any { it.opcode == JieliWire.CUSTOM && hex(it.payload) == "fe0123" }, "declared LDAC is still retried")
+            assertNull(s.set(Command.IN_EAR_DETECTION, 1), "no switch to write")
         }
-        // Item 2C answering 02 shows the switch off, also read-only.
-        val wearing = QcyJieliSession(QcyModels.of(32886))
-        wearing.start()
-        wearing.receive(answer(JieliWire.CUSTOM, "2c03020101".hexBytes(), sn = 91))
-        assertEquals(false, wearing.state.switch(Command.IN_EAR_DETECTION))
-        assertNull(wearing.set(Command.IN_EAR_DETECTION, 1))
+    }
+
+    @Test
+    fun aDeclaredInEarSwitchStillUsesAttribute8() {
+        // The QCY T7 panel declares in-ear detection (item 2C): on JieLi it is attribute 8, asked on
+        // opening, retried while unanswered, shown on a 01 answer and written as attribute 8.
+        val s = QcyJieliSession(QcyModels.of(19060))
+        val opening = s.start().map(::frame)
+        assertTrue(
+            opening.any { it.opcode == JieliWire.ADV_GET && hex(it.payload).toInt(16) and (1 shl JieliWire.ADV_IN_EAR) != 0 },
+            "opening asks attribute 8",
+        )
+        assertTrue(s.batteryRequests().map(::frame).any { it.opcode == JieliWire.ADV_GET && hex(it.payload) == "00000100" })
+        s.receive(answer(JieliWire.ADV_GET, RcspFrame.ltv(JieliWire.ADV_IN_EAR, byteArrayOf(1))))
+        assertEquals(true, s.state.switch(Command.IN_EAR_DETECTION))
+        val off = frame(s.set(Command.IN_EAR_DETECTION, 0)!!.single())
+        assertEquals(JieliWire.ADV_SET, off.opcode)
+        assertEquals("020802", hex(off.payload))
+        assertFalse(s.batteryRequests().map(::frame).any { hex(it.payload) == "00000100" }, "answered: no retry")
+    }
+
+    @Test
+    fun theH3sPanelIsAskedAndWrittenAsDeclared() {
+        // QCY H3S (vendor 417C, older JieLi): the panel in data/qcy/devices.json declares LDAC (23),
+        // two devices (24), music mode (2E: 01 music, 03 gaming, 04 movie), balance, the timed power
+        // off, turn off after disconnecting (1F) and a parametric EQ; LDAC and two devices exclude
+        // each other and both write 00 for off (`zero_off`). Nothing beyond the panel is asked.
+        val model = QcyModels.of(16764)!!
+        assertEquals("QCY H3S", model.name)
+        assertEquals(QcyProtocol.JIELI, model.protocol)
+        val s = QcyJieliSession(model)
+        val opening = s.start().map(::frame)
+        val asked = opening.filter { it.opcode == JieliWire.CUSTOM }.map { hex(it.payload) }
+        for (item in listOf("fe0123", "fe0124", "fe012e")) {
+            assertTrue(item in asked, "opening asks $item")
+        }
+        assertFalse(asked.any { it in setOf("fe0106", "fe012c") }, "no in-ear probe on headphones")
+        assertTrue(opening.any { it.opcode == JieliWire.GET_SYS_INFO }, "JieLi EQ setting is read")
+        val adv = opening.single { it.opcode == JieliWire.ADV_GET }
+        val mask = hex(adv.payload).toInt(16)
+        assertTrue(mask and (1 shl JieliWire.ADV_BATTERY) != 0 && mask and (1 shl JieliWire.ADV_BALANCE) != 0)
+        assertEquals(0, mask and (1 shl JieliWire.ADV_IN_EAR))
+        // The headphones answer: LDAC on, two devices off (00), music mode, cancelling indoors.
+        s.receive(answer(JieliWire.CUSTOM, "230101".hexBytes(), sn = 91))
+        s.receive(answer(JieliWire.CUSTOM, "240100".hexBytes(), sn = 92))
+        s.receive(answer(JieliWire.CUSTOM, "2e0101".hexBytes(), sn = 93))
+        s.receive(answer(JieliWire.CUSTOM, "1703010102".hexBytes(), sn = 94))
+        assertEquals(true, s.state.switch(Command.LDAC))
+        assertEquals(false, s.state.switch(Command.MULTIPOINT))
+        val music = s.groups.flatMap { it.settings }.filterIsInstance<Setting.Choice>().first { it.key == "qcy_music_mode" }
+        assertEquals(listOf("music", "gaming", "movie"), music.options)
+        // Gaming mode is the panel's 03; turning two devices on shows LDAC off at once (they exclude
+        // each other) and writes only the switch turned, as QCY's app does.
+        val gaming = s.change(SettingChange.Choice("qcy_music_mode", "gaming"))!!.map { hex(frame(it).payload) }
+        assertEquals(listOf("2e0103"), gaming)
+        val two = s.set(Command.MULTIPOINT, 1)!!.map { hex(frame(it).payload) }
+        assertEquals(listOf("240101"), two)
+        assertEquals(false, s.state.switch(Command.LDAC))
+        // Off is 00 on this panel, not QCY's usual 02.
+        val ldacOff = s.set(Command.LDAC, 0)!!.map { hex(frame(it).payload) }
+        assertEquals(listOf("230100"), ldacOff)
+        // One battery for headphones, from the battery attribute's first level.
+        s.receive(answer(JieliWire.ADV_GET, RcspFrame.ltv(JieliWire.ADV_BATTERY, "500000".hexBytes())))
+        assertEquals(80, s.state.batteryLeft)
+        assertNull(s.state.batteryRight)
     }
 
     @Test

@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,10 +51,14 @@ import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.bluetooth.SoundLink
 import io.github.omegadestroyer.pairfree.bluetooth.SoundOnly
+import io.github.omegadestroyer.pairfree.bluetooth.SpeakerDevice
+import io.github.omegadestroyer.pairfree.protocol.speakers.SpeakerKind
 import io.github.omegadestroyer.pairfree.capture.Capture
 import io.github.omegadestroyer.pairfree.status.StatusChoice
 import io.github.omegadestroyer.pairfree.ui.theme.Look
+import androidx.compose.animation.core.animateFloat
 
 @Composable
 internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = null, onRequestedTabDone: () -> Unit = {}) {
@@ -67,6 +73,8 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
     var automationFor by remember { mutableStateOf<String?>(null) }
     var automationOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
+    // A recognised speaker or soundbar open on its own screen, by address.
+    var speakerOpen by rememberSaveable { mutableStateOf<String?>(null) }
     // A shortcut asked for a tab: automation and settings open even with nothing connected;
     // earbuds and profiles land on the connected screen's tab, or on the list to connect from.
     LaunchedEffect(requestedTab) {
@@ -79,9 +87,12 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
         }
     }
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
+    // Back from a speaker returns to the list before it can close the app.
+    BackHandler(enabled = speakerOpen != null && !settingsOpen && !automationOpen) { speakerOpen = null }
     // Back closes automation and returns to the screen under it before it can close the app.
     BackHandler(enabled = automationOpen) { automationOpen = false }
     val pairedForAutomation by vm.paired.collectAsStateWithLifecycle()
+    val speakers by vm.speakers.collectAsStateWithLifecycle()
     Box(
         Modifier
             .fillMaxSize()
@@ -109,7 +120,7 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
         fun disconnectedBar(selected: Tab): @Composable () -> Unit = {
             FloatingTabBar(selected, Modifier.align(Alignment.BottomCenter), profilesVisible = false) { tab ->
                 when (tab) {
-                    Tab.EARBUDS -> { settingsOpen = false; automationOpen = false }
+                    Tab.EARBUDS -> { settingsOpen = false; automationOpen = false; speakerOpen = null }
                     Tab.AUTOMATION -> { settingsOpen = false; automationFor = null; automationOpen = true }
                     Tab.SETTINGS -> { automationOpen = false; settingsOpen = true }
                     else -> Unit
@@ -138,9 +149,20 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
                 onAutomation = { automationFor = shown.address; automationOpen = true },
                 requestedTab = requestedTab, onRequestedTabDone = onRequestedTabDone,
             )
+            speakerOpen != null && speakers.any { it.address == speakerOpen } -> Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
+                    SpeakerScreen(vm, speakers.first { it.address == speakerOpen }) { speakerOpen = null }
+                }
+                disconnectedBar(Tab.EARBUDS)()
+            }
             else -> Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().padding(bottom = 88.dp)) {
-                    NotConnectedScreen(vm, current) { automationFor = null; automationOpen = true }
+                    NotConnectedScreen(
+                        vm, current,
+                        onAutomation = { automationFor = null; automationOpen = true },
+                        onSettings = { settingsOpen = true },
+                        onSpeaker = { speakerOpen = it },
+                    )
                 }
                 disconnectedBar(Tab.EARBUDS)()
             }
@@ -187,8 +209,16 @@ private fun PermissionScreen(onResult: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomation: () -> Unit = {}) {
+private fun NotConnectedScreen(
+    vm: AppViewModel,
+    status: LinkStatus,
+    onAutomation: () -> Unit = {},
+    onSettings: () -> Unit = {},
+    onSpeaker: (String) -> Unit = {},
+) {
     val paired by vm.paired.collectAsStateWithLifecycle()
+    val speakers by vm.speakers.collectAsStateWithLifecycle()
+    val speakerSound by vm.speakerSound.collectAsStateWithLifecycle()
     val soundOnly by vm.soundOnly.collectAsStateWithLifecycle()
     val bluetoothOn by vm.bluetoothOn.collectAsStateWithLifecycle()
     // The sound profiles answer a moment after the screen opens, and earbuds can
@@ -216,16 +246,36 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomatio
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        SoninHeader()
-        Image(
-            deviceArtPainter(R.drawable.device_h3_case),
-            contentDescription = null,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .size(width = 150.dp, height = 120.dp),
-        )
-        Text(stringResource(R.string.connect_title), style = Look.type.title)
-        Text(stringResource(R.string.connect_hint), style = Look.type.small, color = Look.colors.secondaryText)
+        if (Look.newInterface) {
+            SoninHeader(subtitle = stringResource(R.string.header_no_earbuds))
+            Panel {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    SearchingRing()
+                    Text(stringResource(R.string.searching_title), style = Look.type.heading.copy(fontSize = 18.sp), textAlign = TextAlign.Center)
+                    Text(
+                        stringResource(R.string.searching_hint),
+                        style = Look.type.small,
+                        color = Look.colors.secondaryText,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        } else {
+            SoninHeader()
+            Image(
+                deviceArtPainter(R.drawable.device_h3_case),
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 150.dp, height = 120.dp),
+            )
+            Text(stringResource(R.string.connect_title), style = Look.type.title)
+            Text(stringResource(R.string.connect_hint), style = Look.type.small, color = Look.colors.secondaryText)
+        }
         failure(status)?.let { message ->
             Panel {
                 Text(message, color = Look.colors.destructive)
@@ -247,7 +297,8 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomatio
         }
         when {
             !bluetoothOn -> Text(stringResource(R.string.bluetooth_off))
-            paired.isEmpty() -> Text(stringResource(R.string.no_paired))
+            paired.isEmpty() && speakers.isEmpty() -> Text(stringResource(R.string.no_paired))
+            paired.isEmpty() -> Unit
             else -> Panel {
                 for (device in paired) {
                     PairedRow(
@@ -267,7 +318,29 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus, onAutomatio
                 }
             }
         }
+        // Recognised speakers and soundbars: basic support and the phone equalizer, no control
+        // channel to open, so the row opens their screen instead of connecting.
+        if (bluetoothOn && speakers.isNotEmpty()) Panel {
+            for (speaker in speakers) {
+                SpeakerRow(speaker, speakerSound[speaker.address]) { onSpeaker(speaker.address) }
+            }
+        }
         if (bluetoothOn) MissingDevice(vm)
+        if (Look.newInterface) {
+            Panel {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onSettings),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.tab_settings), style = Look.type.heading)
+                        Text(stringResource(R.string.settings_card_hint), style = Look.type.small, color = Look.colors.secondaryText)
+                    }
+                    Chevron()
+                }
+            }
+        }
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())
         Text(
@@ -387,6 +460,43 @@ private fun PairedRow(device: Paired, connecting: Boolean, soundOnly: SoundOnly?
     }
 }
 
+/** A recognised speaker in the list: its drawing, its model and route, opening its screen. */
+@Composable
+private fun SpeakerRow(speaker: SpeakerDevice, sound: SoundLink?, onOpen: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        DeviceFormatDrawing(speakerFormat(speaker.model.kind), Modifier.size(width = 72.dp, height = 48.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(speaker.shownName, style = Look.type.heading)
+            Text(
+                listOf(
+                    speaker.model.name,
+                    stringResource(
+                        when (speaker.model.kind) {
+                            SpeakerKind.SOUNDBAR -> R.string.speaker_soundbar
+                            SpeakerKind.PORTABLE -> R.string.speaker_portable
+                        },
+                    ),
+                ).distinct().joinToString("  ·  "),
+                style = Look.type.small,
+                color = Look.colors.secondaryText,
+            )
+            Text(
+                stringResource(
+                    when (sound) {
+                        SoundLink.ACTIVE -> R.string.speaker_route_active
+                        SoundLink.CONNECTED -> R.string.speaker_route_connected
+                        SoundLink.NOT_CONNECTED -> R.string.speaker_route_not_connected
+                        SoundLink.UNKNOWN, null -> R.string.speaker_route_unknown
+                    },
+                ),
+                style = Look.type.small,
+                color = if (sound == SoundLink.ACTIVE) Look.colors.accent else Look.colors.secondaryText,
+            )
+        }
+        AppButton(stringResource(R.string.speaker_open), onOpen)
+    }
+}
+
 /** How often the list re-reads the sound connection while it is on view. */
 private const val SOUND_ONLY_REFRESH_MS = 3_000L
 
@@ -470,6 +580,7 @@ private fun SettingsScreen(vm: AppViewModel) {
     ) {
         SoninHeader()
         Text(stringResource(R.string.tab_settings), style = Look.type.title)
+        InterfaceChoiceSection(Modifier.fillMaxWidth())
         NotificationSettingsSection(vm)
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())
@@ -488,5 +599,52 @@ private fun SettingsScreen(vm: AppViewModel) {
             color = Look.colors.label,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+/**
+ * The preview's searching ring: a hairline circle with the earbuds drawing
+ * inside and two orange pulses expanding out of it, 2.2s each, half a cycle
+ * apart. Still when the phone's animator scale is off.
+ */
+@Composable
+private fun SearchingRing() {
+    val c = Look.colors
+    val context = LocalContext.current
+    val reduceMotion = remember {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+        ) == 0f
+    }
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "searching")
+    val pulse = if (reduceMotion) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    } else {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(2_200, easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+            ),
+            label = "pulse",
+        )
+    }
+    Box(Modifier.size(150.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            drawCircle(c.hairline, r - 1f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+            for (offset in listOf(0f, 0.5f)) {
+                val t = (pulse.value + offset) % 1f
+                val scale = 0.62f + t * 0.63f
+                drawCircle(
+                    c.accent.copy(alpha = (1f - t) * 0.5f),
+                    r * scale,
+                    center,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                )
+            }
+        }
+        DeviceFormatDrawing(DeviceFormat.STEM_BUDS, Modifier.size(width = 96.dp, height = 72.dp))
     }
 }

@@ -31,4 +31,16 @@
     <string name="battery_alert_notification_body">Time to charge the case. Click to see the battery.</string>
     <string name="desktop_qcy_sound_only">Connected for sound, control released</string>
     <string name="desktop_qcy_sound_only_body">These earbuds are connected to this computer for sound, but Sonin is not holding their control channel, so the phone can use it. The battery below is the last reading this computer received. Connect the control to change their settings here.</string>
+    <string name="desktop_sidebar_footer">Only the connected device shows in the menu. Close goes to the tray, with no ghost frame.</string>
+    <string name="desktop_no_device_present">No earbuds connected</string>
+    <string name="desktop_prediction_learned">Prediction learned from your use</string>
+    <string name="desktop_prediction_remaining">≈ %1$s remaining</string>
+    <string name="desktop_game_multipoint_note">Low latency, with multipoint together</string>
+    <string name="desktop_multipoint_note">Computer and phone at the same time</string>
+    <string name="desktop_profile_active">Active profile</string>
+    <string name="desktop_profile_quick_note">Quick shortcuts on the home screen, like on the phone. Equalizer and ANC one click away, no hidden screen.</string>
+    <string name="desktop_toast_change_profile">Change profile</string>
+    <string name="desktop_toast_open">Open Sonin</string>
+    <string name="desktop_toast_game_mode">Game mode: %1$s</string>
+    <string name="desktop_present">%1$s present</string>
 </resources>

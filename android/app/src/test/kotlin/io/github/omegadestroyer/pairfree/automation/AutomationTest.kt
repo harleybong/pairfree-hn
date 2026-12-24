@@ -1,5 +1,6 @@
 package io.github.omegadestroyer.pairfree.automation
 
+import io.github.omegadestroyer.pairfree.bluetooth.GameExitChoice
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -80,6 +81,38 @@ class AutomationTest {
         assertEquals(true to false, placeReading(leave, true, 230.0))
         assertEquals(false to true, placeReading(leave, true, 300.0))
         assertFalse(placeReading(leave, false, 300.0).second)
+    }
+
+    @Test
+    fun `a game rule survives encoding with its apps and exit choice`() {
+        val original = rule(trigger = AutomationTrigger.GAME).copy(
+            profile = UseProfile.GAME,
+            gamePackages = setOf("com.example.game", "org.retroarch"),
+            gameCategory = true,
+            gameExit = GameExitChoice.PREVIOUS,
+        )
+        assertEquals(original, decodeRule(encodeRule(original)))
+        assertTrue(original.hasGameApps)
+        assertFalse(rule(trigger = AutomationTrigger.GAME).hasGameApps)
+    }
+
+    @Test
+    fun `a rule written before game fields decodes with defaults`() {
+        val legacy = encodeRule(rule()).split("|").take(17).joinToString("|")
+        val decoded = decodeRule(legacy)
+        assertEquals(emptySet<String>(), decoded?.gamePackages)
+        assertEquals(false, decoded?.gameCategory)
+        assertEquals(GameExitChoice.MUSIC, decoded?.gameExit)
+    }
+
+    @Test
+    fun `a game app is picked by hand or classed a game where allowed`() {
+        val picked = rule(trigger = AutomationTrigger.GAME).copy(gamePackages = setOf("org.retroarch"))
+        assertTrue(isGameApp(picked, "org.retroarch", androidClassesItGame = false))
+        assertFalse(isGameApp(picked, "com.example.game", androidClassesItGame = true))
+        val category = picked.copy(gameCategory = true)
+        assertTrue(isGameApp(category, "com.example.game", androidClassesItGame = true))
+        assertFalse(isGameApp(category, "com.example.chat", androidClassesItGame = false))
     }
 
     @Test

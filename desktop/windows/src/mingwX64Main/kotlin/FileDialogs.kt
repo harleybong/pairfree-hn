@@ -88,6 +88,11 @@ internal object FileDialogs {
         }
     }
 
+    /** A game executable the user picks: its file name alone, or null. The file is not read. */
+    fun pickExecutable(owner: HWND?): String? =
+        ask(owner, false, "", "*.exe")?.substringAfterLast('\\')?.substringAfterLast('/')
+            ?.takeIf { it.isNotEmpty() }
+
     fun saveText(owner: HWND?, name: String, text: String): Boolean {
         val path = ask(owner, true, name) ?: return false
         return try {

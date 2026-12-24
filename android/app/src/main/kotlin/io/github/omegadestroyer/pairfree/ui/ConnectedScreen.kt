@@ -390,12 +390,13 @@ internal fun ConnectedScreen(
             val reduceMotion = androidx.compose.ui.platform.LocalContext.current.contentResolver.let {
                 android.provider.Settings.Global.getFloat(it, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
             }
+            val tabMs = if (Look.newInterface) 320 else 180
             AnimatedContent(
                 targetState = sub to tab,
                 transitionSpec = {
                     if (reduceMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    else (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 24 }) togetherWith
-                        (fadeOut(tween(120)) + slideOutHorizontally(tween(120)) { -it / 24 })
+                    else (fadeIn(tween(tabMs)) + slideInHorizontally(tween(tabMs)) { it / 12 }) togetherWith
+                        (fadeOut(tween(tabMs * 2 / 3)) + slideOutHorizontally(tween(tabMs * 2 / 3)) { -it / 12 })
                 },
                 label = "tabTransition",
             ) { (currentSub, currentTab) ->
@@ -680,6 +681,31 @@ private fun HomeScreen(
             }
         }
     val reportOnly = model?.reportOnly == true || Brands[device.brand].reportOnlyWhenUnknown && model == null
+    if (Look.newInterface) {
+        BlocksContent(
+            listOf(
+                { SoninHeader(subtitle = stringResource(if (live) R.string.header_connected_now else R.string.reconnecting), connected = live) },
+                {
+                    NewHeroPanel(device, state, model, live, batteries, connection, onOpenBattery)
+                },
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (live) SoundLinkCard(device.address)
+                        if (reportOnly) {
+                            Panel {
+                                Text(stringResource(R.string.report_only_title), style = Look.type.heading)
+                                Text(stringResource(R.string.report_only_note), style = Look.type.small, color = Look.colors.secondaryText)
+                            }
+                        }
+                        ActionTiles(state, model, actions, eq, onOpenSound, onOpenAnc)
+                        AppButton(stringResource(R.string.tab_controls), onOpenControls, Modifier.fillMaxWidth())
+                        AppButton(stringResource(R.string.other_earbuds), actions::switchEarbuds, Modifier.fillMaxWidth())
+                    }
+                },
+            ),
+        )
+        return
+    }
     // Direction F, block by block: hero with the earbuds and their batteries, the four actions,
     // then the detailed controls. Profiles, automation and other devices live in their own tabs
     // or in the device picker, never duplicated on the connected home. Two columns on a tablet.
@@ -761,6 +787,118 @@ private fun HomeScreen(
 }
 
 /**
+ * The preview's hero: the device name and state centred, the drawing of its
+ * format (stem buds in front of the case, stemless buds, headset, speaker),
+ * battery cards with the big number and bar, and the learned forecast row.
+ */
+@Composable
+private fun NewHeroPanel(
+    device: Paired,
+    state: EarbudState,
+    model: Model?,
+    live: Boolean,
+    batteries: List<Battery>,
+    connection: EarbudsConnection?,
+    onOpenBattery: () -> Unit,
+) {
+    val c = Look.colors
+    Panel {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(device.shownName, style = Look.type.heading.copy(fontSize = 17.sp, lineHeight = 22.sp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            val meta = listOfNotNull(
+                state.firmware?.let { stringResource(R.string.firmware, it.version) },
+                stringResource(if (live) R.string.connected else R.string.reconnecting),
+                if (state.switch(Command.LDAC) == true) stringResource(R.string.ldac) else null,
+            ).joinToString("  ·  ")
+            Text(meta, style = Look.type.small, color = c.secondaryText, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        DeviceFormatDrawing(
+            deviceFormat(model?.form, device.name),
+            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth().height(168.dp),
+        )
+        if (batteries.isEmpty()) {
+            Text(stringResource(R.string.reading), style = Look.type.small, color = c.secondaryText, modifier = Modifier.align(Alignment.CenterHorizontally))
+        } else {
+            var now by remember(device.address) { mutableStateOf(System.currentTimeMillis() / 1000) }
+            LaunchedEffect(device.address) {
+                while (true) {
+                    delay(30_000L)
+                    now = System.currentTimeMillis() / 1000
+                }
+            }
+            val history = remember(device.address) { connection?.batteryHistory(device.address) }
+            Column(
+                Modifier.clickable(role = Role.Button, onClick = onOpenBattery),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Physical {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (b in batteries) NewBatteryCard(b, Modifier.weight(1f))
+                    }
+                }
+                // One forecast row, from the part that runs out first (or fills
+                // last while charging), learned from this phone's readings.
+                val forecast = remember(history, batteries, now) {
+                    val today = java.time.LocalDate.now()
+                    batteries.mapNotNull { b ->
+                        val f = history?.let {
+                            BatteryEstimates.forecast(
+                                it.samples(now), b.part, now, it.monthlySummaries(),
+                                BatteryMonths.key(today.year, today.monthValue),
+                            )
+                        }
+                        val minutes = if (b.reading?.charging == true) f?.minutesToFull else f?.minutesToEmpty
+                        minutes?.let { it to (b.reading?.charging == true) }
+                    }.minByOrNull { it.first }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.battery_forecast_learned), style = Look.type.small, color = c.secondaryText)
+                    Text(
+                        forecast?.let {
+                            stringResource(
+                                if (it.second) R.string.battery_forecast_full_short else R.string.battery_forecast_empty_short,
+                                forecastDurationText(it.first),
+                            )
+                        } ?: stringResource(R.string.battery_forecast_learning),
+                        style = Look.type.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One preview battery card: raised, radius 16, number 26, label, orange bar. */
+@Composable
+private fun NewBatteryCard(battery: Battery, modifier: Modifier = Modifier) = Reading {
+    val c = Look.colors
+    Column(
+        modifier
+            .surface(RoundedCornerShape(16.dp), c.raised, null)
+            .padding(horizontal = 8.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        val reading = battery.reading
+        val percent = reading?.takeIf { it.isPercent }?.percent
+        Text(
+            when {
+                percent != null -> stringResource(R.string.percent, percent)
+                reading?.level != null -> "${reading.level}/${reading.levels}"
+                else -> stringResource(R.string.unknown)
+            },
+            style = Look.type.bigNumber,
+        )
+        Text(stringResource(battery.label), style = Look.type.small, color = c.secondaryText)
+        if (reading?.charging == true) {
+            Text(stringResource(R.string.battery_charging), style = Look.type.small, color = c.accent)
+        }
+        Spacer(Modifier.height(7.dp))
+        LevelBar(percent)
+    }
+}
+
+/**
  * The actions of direction F: game mode, multipoint, in-ear detection and LDAC as switches, ANC
  * and EQ opening their screens inside the Earbuds tab. A tile the earbuds did not answer for is
  * left out, so in-ear detection and LDAC only show when the earbuds report them.
@@ -776,6 +914,43 @@ private fun ActionTiles(
 ) {
     var ldacDialog by remember { mutableStateOf(false) }
     if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
+    if (Look.newInterface) {
+        // The preview's action list: one card, icon square, title and state,
+        // the switch at the end; ANC and EQ open their screens.
+        Panel {
+            Column {
+                val rows = buildList<@Composable () -> Unit> {
+                    if (state.supports(Command.ANC_MODE)) add {
+                        NewActionRow(stringResource(R.string.noise_control), ancModeName(state), onClick = onOpenAnc)
+                    }
+                    if (state.supports(Command.GAME_MODE)) add {
+                        NewSwitchRow(Command.GAME_MODE, stringResource(R.string.game_mode), state, model, actions)
+                    }
+                    if (state.supports(Command.MULTIPOINT)) add {
+                        NewSwitchRow(Command.MULTIPOINT, stringResource(R.string.profile_multipoint), state, model, actions)
+                    }
+                    if (state.supports(Command.IN_EAR_DETECTION)) add {
+                        NewSwitchRow(Command.IN_EAR_DETECTION, stringResource(R.string.in_ear_detection), state, model, actions)
+                    }
+                    if (state.supports(Command.LDAC)) add {
+                        NewSwitchRow(Command.LDAC, stringResource(R.string.ldac), state, model, actions) { ldacDialog = true }
+                    }
+                    add {
+                        NewActionRow(
+                            stringResource(R.string.profile_eq),
+                            eq?.let { currentProfileName(it) } ?: stringResource(R.string.tab_sound),
+                            onClick = onOpenSound,
+                        )
+                    }
+                }
+                rows.forEachIndexed { i, row ->
+                    if (i > 0) Divider()
+                    row()
+                }
+            }
+        }
+        return
+    }
     val tiles = buildList<@Composable (Modifier) -> Unit> {
         if (state.supports(Command.GAME_MODE)) add { m ->
             SwitchTile(Command.GAME_MODE, stringResource(R.string.game_mode), state, model, actions, m)
@@ -815,6 +990,83 @@ private fun ancModeName(state: EarbudState): String {
         "transparency" -> stringResource(R.string.anc_transparency)
         "off" -> stringResource(R.string.anc_off)
         else -> stringResource(R.string.unknown)
+    }
+}
+
+/** One preview action row: 38dp icon square, title, state under it, chevron. */
+@Composable
+private fun NewActionRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val c = Look.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 15.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        NewRowIcon()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Look.type.heading)
+            Text(subtitle, style = Look.type.small, color = c.secondaryText)
+        }
+        Chevron()
+    }
+}
+
+/** A preview switch row, with the state in words and the LDAC block named. */
+@Composable
+private fun NewSwitchRow(
+    command: Command,
+    title: String,
+    state: EarbudState,
+    model: Model?,
+    actions: EarbudsActions,
+    onTurnedOn: () -> Unit = {},
+) {
+    val c = Look.colors
+    val on = state.switch(command) == true
+    val blocked = state.blockedByLdac(command, model)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = on, enabled = !blocked, role = Role.Switch) {
+                actions.set(command, if (it) 1 else 0)
+                if (it) onTurnedOn()
+            }
+            .padding(vertical = 15.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        NewRowIcon()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Look.type.heading, color = if (blocked) c.secondaryText else c.text)
+            Text(
+                when {
+                    blocked -> stringResource(R.string.needs_ldac_off)
+                    on -> stringResource(R.string.on)
+                    else -> stringResource(R.string.off)
+                },
+                style = Look.type.small,
+                color = c.secondaryText,
+            )
+        }
+        SwitchMark(on, enabled = !blocked)
+    }
+}
+
+/** The preview's 38dp raised icon square with an orange mark. */
+@Composable
+private fun NewRowIcon() {
+    val c = Look.colors
+    Box(
+        Modifier.size(38.dp).surface(RoundedCornerShape(12.dp), c.raised, null),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            val ink = c.softAccent
+            drawArc(ink, 180f, 180f, false, topLeft = Offset(size.width * 0.14f, size.height * 0.18f), size = Size(size.width * 0.72f, size.height * 0.64f), style = stroke)
+            drawCircle(ink, size.width * 0.07f, Offset(size.width * 0.5f, size.height * 0.78f))
+        }
     }
 }
 
@@ -1044,14 +1296,19 @@ private fun SwitchTile(
 @Composable
 internal fun FloatingTabBar(selected: Tab, modifier: Modifier = Modifier, profilesVisible: Boolean = true, devicesVisible: Boolean = false, onSelect: (Tab) -> Unit) {
     val c = Look.colors
+    val preview = Look.newInterface
     Row(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .surface(Look.shape.panel, c.panel, c.outline)
+            .padding(horizontal = if (preview) 18.dp else 16.dp, vertical = if (preview) 18.dp else 12.dp)
+            .surface(
+                if (preview) RoundedCornerShape(26.dp) else Look.shape.panel,
+                if (preview) c.panel.copy(alpha = 0.88f) else c.panel,
+                c.outline,
+            )
             .animateContentSize()
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(if (preview) 10.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (preview) 6.dp else 4.dp),
     ) {
         for (tab in Tab.entries) {
             if (tab == Tab.PROFILES || tab == Tab.DEVICES) {
@@ -1100,16 +1357,29 @@ private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSelect: (T
 @Composable
 private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) {
     val c = Look.colors
+    val preview = Look.newInterface
     Column(
         modifier
             .heightIn(min = 56.dp)
-            .surface(Look.shape.control, if (on) c.highlight else Color.Transparent, if (on) c.accent else null)
+            .surface(
+                if (preview) RoundedCornerShape(18.dp) else Look.shape.control,
+                when {
+                    on && preview -> c.accent
+                    on -> c.highlight
+                    else -> Color.Transparent
+                },
+                if (on && !preview) c.accent else null,
+            )
             .selectable(selected = on, role = Role.Tab) { onSelect() }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = if (preview) 10.dp else 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(if (preview) 5.dp else 4.dp),
     ) {
-        TabMark(tab, if (on) c.accent else c.secondaryText)
+        TabMark(tab, when {
+            on && preview -> c.onAccent
+            on -> c.accent
+            else -> c.secondaryText
+        })
         // Five tabs in three languages: the long names shrink instead of wrapping or cutting.
         val label = stringResource(tab.title)
         val labelSize = when {
@@ -1121,7 +1391,11 @@ private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSele
         Text(
             label,
             style = Look.type.small.copy(fontSize = labelSize, lineHeight = labelSize * 1.2f),
-            color = if (on) c.text else c.secondaryText,
+            color = when {
+                on && preview -> c.onAccent
+                on -> c.text
+                else -> c.secondaryText
+            },
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }

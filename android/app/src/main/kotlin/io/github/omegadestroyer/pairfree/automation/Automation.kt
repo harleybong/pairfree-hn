@@ -2,6 +2,7 @@ package io.github.omegadestroyer.pairfree.automation
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import io.github.omegadestroyer.pairfree.bluetooth.GameExitChoice
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -13,7 +14,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What starts an automation rule (the approved preview, section 5). Android only. */
-enum class AutomationTrigger { SCHEDULE, PLACE }
+enum class AutomationTrigger { SCHEDULE, PLACE, GAME }
 
 /** Day masks for a schedule rule: bit 0 is Monday and bit 6 is Sunday. */
 const val DAYS_MASK_ALL = 127
@@ -47,8 +48,17 @@ data class AutomationRule(
     val lastRunMs: Long? = null,
     /** The user chose the approximate time instead of the exact alarm permission. */
     val approximate: Boolean = false,
+    /** For a game rule: the packages the user picked by hand (emulators included). */
+    val gamePackages: Set<String> = emptySet(),
+    /** For a game rule: also count every app Android classes as a game. */
+    val gameCategory: Boolean = false,
+    /** For a game rule: what happens when the game closes. */
+    val gameExit: GameExitChoice = GameExitChoice.MUSIC,
 ) {
     val hasPlace: Boolean get() = latitude != null && longitude != null
+
+    /** A game rule with nothing to watch for never fires, so it cannot be saved that way. */
+    val hasGameApps: Boolean get() = gamePackages.isNotEmpty() || gameCategory
 }
 
 /** A rule that fired while its earbuds were not connected, waiting up to [deadlineMs] for them. */
@@ -70,6 +80,8 @@ class AutomationStore(private val prefs: SharedPreferences) {
         prefs.edit {
             putString(KEY_RULES, rules().filter { it.id != id }.joinToString("\n") { encodeRule(it) })
             remove(insideKey(id))
+            remove(previousKey(id))
+            remove(inGameKey(id))
         }
         clearPending(id)
     }
@@ -104,7 +116,33 @@ class AutomationStore(private val prefs: SharedPreferences) {
         prefs.edit { putString(insideKey(ruleId), if (inside) "1" else "0") }
     }
 
+    /**
+     * The profile a game rule's earbuds were in before the game opened, captured as the
+     * Game profile was applied; null where it could not be read (the exit then falls
+     * back to Music). Kept on the phone so leaving the game still knows it after
+     * Sonin's process was restarted mid-game.
+     */
+    fun previousProfile(ruleId: Long): UseProfile? =
+        prefs.getString(previousKey(ruleId), null)?.let { name ->
+            UseProfile.entries.firstOrNull { it.name == name }
+        }
+
+    fun setPreviousProfile(ruleId: Long, profile: UseProfile?) {
+        prefs.edit {
+            if (profile == null) remove(previousKey(ruleId)) else putString(previousKey(ruleId), profile.name)
+        }
+    }
+
+    /** Whether a game rule is inside a game right now, kept across process restarts. */
+    fun inGame(ruleId: Long): Boolean = prefs.getBoolean(inGameKey(ruleId), false)
+
+    fun setInGame(ruleId: Long, inGame: Boolean) {
+        prefs.edit { putBoolean(inGameKey(ruleId), inGame) }
+    }
+
     private fun insideKey(id: Long) = "automation_inside_$id"
+    private fun previousKey(id: Long) = "automation_previous_$id"
+    private fun inGameKey(id: Long) = "automation_ingame_$id"
 
     companion object {
         private const val KEY_RULES = "automation_rules_v1"
@@ -124,6 +162,11 @@ internal fun encodeRule(rule: AutomationRule): String = listOf(
     rule.daysMask.toString(), enc(rule.placeName), rule.latitude?.toString() ?: "-",
     rule.longitude?.toString() ?: "-", rule.radiusMeters.toString(), rule.moment.name,
     rule.lastRunMs?.toString() ?: "-", if (rule.approximate) "1" else "0",
+    // The game fields came later and sit at the end, so a rule written before them
+    // still decodes with the defaults. Packages are sorted and comma-joined; a package
+    // name holds neither a comma nor a separator once encoded.
+    rule.gamePackages.sorted().joinToString(",") { enc(it) },
+    if (rule.gameCategory) "1" else "0", rule.gameExit.name,
 ).joinToString("|")
 
 internal fun decodeRule(line: String): AutomationRule? {
@@ -140,6 +183,12 @@ internal fun decodeRule(line: String): AutomationRule? {
             radiusMeters = p[13].toInt().takeIf { it in listOf(100, 200, 500) } ?: 200,
             moment = PlaceMoment.valueOf(p[14]), lastRunMs = p[15].toLongOrNull(),
             approximate = p[16] == "1",
+            gamePackages = p.getOrNull(17)?.takeIf { it.isNotEmpty() }
+                ?.split(",")?.map { dec(it) }?.filter { it.isNotBlank() }?.toSet().orEmpty(),
+            gameCategory = p.getOrNull(18) == "1",
+            gameExit = p.getOrNull(19)?.let { name ->
+                GameExitChoice.entries.firstOrNull { it.name == name }
+            } ?: GameExitChoice.MUSIC,
         )
     } catch (_: IllegalArgumentException) {
         null
@@ -202,3 +251,7 @@ internal fun placeReading(rule: AutomationRule, wasInside: Boolean?, distance: D
     }
     return inside to fires
 }
+
+/** True when [packageName] is one of the rule's games: picked by hand, or classed a game by Android where the rule allows the category. */
+internal fun isGameApp(rule: AutomationRule, packageName: String, androidClassesItGame: Boolean): Boolean =
+    packageName in rule.gamePackages || (rule.gameCategory && androidClassesItGame)

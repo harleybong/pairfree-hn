@@ -19,17 +19,28 @@ val compileIcon = tasks.register<Exec>("compileIcon") {
     workingDir = projectDir
     doFirst {
         iconObject.get().asFile.parentFile.mkdirs()
-        val windres = File(System.getProperty("user.home"), ".konan/dependencies").listFiles().orEmpty()
+        // On a Linux build host the toolchain's windres.exe cannot run, so the system mingw windres
+        // comes first there; it compiles the same .rc (the Sonin 3.0 ZimaOS build).
+        val systemWindres = listOf("/usr/bin/x86_64-w64-mingw32-windres", "/usr/local/bin/x86_64-w64-mingw32-windres")
+            .map(::File).firstOrNull { it.exists() }
+        val toolchainWindres = File(System.getProperty("user.home"), ".konan/dependencies").listFiles().orEmpty()
             .filter { it.name.startsWith("msys2-mingw-w64") }
             .map { File(it, "bin/windres.exe") }
             .firstOrNull { it.exists() }
-            ?: error("windres not found under ~/.konan/dependencies (msys2-mingw-w64)")
+        val windres = (if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+            toolchainWindres ?: systemWindres
+        } else {
+            systemWindres ?: toolchainWindres
+        }) ?: error("windres not found under ~/.konan/dependencies (msys2-mingw-w64)")
         // windres preprocesses the .rc with a cpp it looks up on PATH; the cpp in the Kotlin/Native toolchain
         // cannot run on its own (its cc1 is not shipped), so that fails on a machine without a system cpp.
         // The .rc has no preprocessor directives, so on Windows `cmd /c type` is a preprocessor that works.
         val args = mutableListOf(windres.absolutePath, "-i", "PairFree.rc", "-O", "coff", "-o", iconObject.get().asFile.absolutePath)
         if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
             args.addAll(1, listOf("--preprocessor=cmd", "--preprocessor-arg=/c", "--preprocessor-arg=type"))
+        } else {
+            // The .rc has no directives, so cat is the whole preprocessor on a Linux host too.
+            args.addAll(1, listOf("--preprocessor=cat"))
         }
         commandLine(args)
     }

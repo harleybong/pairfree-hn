@@ -133,6 +133,14 @@ fun main(args: Array<String>) {
         }
         scope.launch { connection.status.collect { if (it is LinkStatus.Connected) equalizer.channelOpened(it.device.address) } }
         scope.launch { connection.batteryAlerts.collect { app.batteryAlert(it) } }
+        // The game rule's slow look at the window in front; it does nothing unless the
+        // rule is on and the earbuds' control is connected on this PC.
+        scope.launch {
+            while (true) {
+                delay(2_500)
+                app.pollGameAutomation()
+            }
+        }
         scope.launch { equalizer.state.collect { invalidate() } }
         // Refresh Bluetooth pairings and connected USB headsets while Sonin runs.
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {

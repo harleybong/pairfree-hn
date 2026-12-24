@@ -2,6 +2,8 @@ package io.github.omegadestroyer.pairfree.status
 
 import io.github.omegadestroyer.pairfree.Languages
 import io.github.omegadestroyer.pairfree.look.LookSpec
+import io.github.omegadestroyer.pairfree.look.InterfaceChoice
+import io.github.omegadestroyer.pairfree.look.InterfaceChoices
 import io.github.omegadestroyer.pairfree.look.Looks
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -31,6 +33,8 @@ import io.github.omegadestroyer.pairfree.Hub
 import io.github.omegadestroyer.pairfree.MainActivity
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryPart
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryEstimates
+import io.github.omegadestroyer.pairfree.bluetooth.BatteryMonths
 import io.github.omegadestroyer.pairfree.bluetooth.BatteryParts
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
@@ -52,6 +56,9 @@ import io.github.omegadestroyer.pairfree.protocol.SettingTab
 import io.github.omegadestroyer.pairfree.protocol.Value
 import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
 import io.github.omegadestroyer.pairfree.widget.WidgetLabels
+import io.github.omegadestroyer.pairfree.ui.DeviceFormat
+import io.github.omegadestroyer.pairfree.ui.deviceFormat
+import io.github.omegadestroyer.pairfree.ui.deviceFormatBitmap
 import io.github.omegadestroyer.pairfree.ui.numberOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -808,6 +815,11 @@ internal object StatusNotification {
         val address: String?,
         val channelReleased: Boolean,
         val lastReadingAt: Long,
+        /** The drawing of the connected format, and whether the new interface draws it. */
+        val format: DeviceFormat = DeviceFormat.NEUTRAL,
+        val newInterface: Boolean = false,
+        /** The learned forecast line of the expanded notification, when history allows one. */
+        val forecast: String? = null,
     ) {
         // The button kind and the address are part of what shows: a state change
         // that turns a direct profile apply into a restart, or another pair of
@@ -815,6 +827,7 @@ internal object StatusNotification {
         val key: String get() = listOf(
             title, line, details, noise, game, gameBlocked, look.id, first, second,
             firstOpensProfile, secondOpensProfile, firstOpensApp, secondOpensApp, address, channelReleased, lastReadingAt,
+            format, newInterface, forecast,
         ).joinToString("|")
     }
 
@@ -895,13 +908,42 @@ internal object StatusNotification {
             ldacLabel = getString(R.string.status_toggle_on, getString(R.string.ldac)),
             age = if (StatusNotificationText.showAge(channelReleased, ageMinutes)) lastReadingLine(lastReadingAt) else null,
         )
+        val format = deviceFormat(device?.let { modelOf(it, state)?.form }, device?.name ?: "")
+        val newInterface = InterfaceChoices.chosen(this) == InterfaceChoice.NEW
+        // The learned forecast of the part that runs out first, from this
+        // phone's own readings; null while the history is still learning.
+        val forecast = if (newInterface && device != null && connected) {
+            val now = System.currentTimeMillis() / 1000
+            val today = java.time.LocalDate.now()
+            val history = hub.connection.batteryHistory(device.address)
+            val minutes = history?.let { store ->
+                listOf(BatteryPart.LEFT, BatteryPart.RIGHT, BatteryPart.CASE).mapNotNull { part ->
+                    val f = BatteryEstimates.forecast(
+                        store.samples(now), part, now, store.monthlySummaries(),
+                        BatteryMonths.key(today.year, today.monthValue),
+                    )
+                    f.minutesToEmpty
+                }.minOrNull()
+            }
+            minutes?.let { getString(R.string.notification_forecast, forecastText(it)) }
+        } else {
+            null
+        }
         return Shows(
             title, line, details, noise, game, gameBlocked, Looks.chosen(this), first, second,
             opensProfile(first), opensProfile(second),
             channelReleased && first != StatusSettings.NONE && StatusSettings.profileOf(first) == null,
             channelReleased && second != StatusSettings.NONE && StatusSettings.profileOf(second) == null,
             device?.address, channelReleased, lastReadingAt,
+            format, newInterface, forecast,
         )
+    }
+
+    /** A learned duration in the battery screen's words. */
+    private fun Context.forecastText(minutes: Int): String = when {
+        minutes < 60 -> getString(R.string.battery_forecast_minutes, minutes)
+        minutes % 60 == 0 -> getString(R.string.battery_forecast_hours, minutes / 60)
+        else -> getString(R.string.battery_forecast_hours_minutes, minutes / 60, minutes % 60)
     }
 
     fun build(
@@ -924,37 +966,90 @@ internal object StatusNotification {
 
         fun RemoteViews.fill(bars: Boolean) {
             // The layouts hold no colours: the look tints every text, graphite and orange on the Sonin look.
-            val palette = look.palette(Looks.night(context))
+            val night = Looks.night(context)
+            val palette = look.palette(night)
             setTextColor(R.id.status_header, palette.accent.resolve(context))
             setTextColor(R.id.status_title, palette.text.resolve(context))
             setTextColor(R.id.status_battery, palette.secondaryText.resolve(context))
             setTextColor(R.id.status_battery_left, palette.text.resolve(context))
             setTextColor(R.id.status_battery_case, palette.text.resolve(context))
             setTextColor(R.id.status_battery_right, palette.text.resolve(context))
-            setTextColor(R.id.status_modes, palette.destructive.resolve(context))
+            setTextColor(R.id.status_modes, if (shows.newInterface) palette.secondaryText.resolve(context) else palette.destructive.resolve(context))
             setTextViewText(R.id.status_title, title)
             setTextViewText(R.id.status_battery, line)
-            fun part(row: Int, label: Int, bar: Int, command: Command, text: Int) {
+            if (shows.newInterface) {
+                // The preview surface follows the look: OLED black, light, or graphite.
+                val dark = look.isDark(night)
+                setInt(
+                    R.id.status_root, "setBackgroundResource",
+                    when {
+                        "oled" in look.id -> R.drawable.status_notification_bg_new_oled
+                        dark -> R.drawable.status_notification_bg_new
+                        else -> R.drawable.status_notification_bg_new_light
+                    },
+                )
+                val cell = if (dark) R.drawable.status_notification_cell_new else R.drawable.status_notification_cell_new_light
+                for (id in listOf(R.id.status_drawing, R.id.status_row_left, R.id.status_row_case, R.id.status_row_right)) {
+                    setInt(id, "setBackgroundResource", cell)
+                }
+                setImageViewBitmap(
+                    R.id.status_drawing,
+                    deviceFormatBitmap(
+                        shows.format, 172, 144,
+                        palette.raised.resolve(context), palette.outline.resolve(context),
+                        palette.accent.resolve(context),
+                    ),
+                )
+                // The pill carries the active modes, the preview's profile line.
+                setTextViewText(R.id.status_pill, details)
+                setTextColor(R.id.status_pill, palette.accent.resolve(context))
+                setViewVisibility(R.id.status_pill, if (details.isEmpty()) View.GONE else View.VISIBLE)
+                setTextViewText(R.id.status_forecast, shows.forecast ?: "")
+                setTextColor(R.id.status_forecast, palette.secondaryText.resolve(context))
+                setViewVisibility(R.id.status_forecast, if (shows.forecast == null) View.GONE else View.VISIBLE)
+            }
+            fun part(row: Int, label: Int, bar: Int, command: Command, text: Int, value: Int = 0, name: Int = 0, nameText: Int = 0) {
                 val level = state.battery(command)
                 val percent = level?.takeIf { it.isPercent }?.level
                 setViewVisibility(row, if (percent == null) View.GONE else View.VISIBLE)
                 if (percent != null) {
                     setTextViewText(label, getString(text, "$percent%"))
+                    if (value != 0) {
+                        setTextViewText(value, "$percent%")
+                        setTextColor(value, palette.text.resolve(context))
+                    }
+                    if (name != 0) {
+                        setTextViewText(name, getString(nameText))
+                        setTextColor(name, palette.secondaryText.resolve(context))
+                    }
                     setProgressBar(bar, 100, percent.coerceIn(0, 100), false)
                 }
             }
             // The compact layout has no bars: the collapsed shade cut the earbuds name with them.
             if (bars) {
-                part(R.id.status_row_left, R.id.status_battery_left, R.id.status_bar_left, Command.BATTERY_LEFT, R.string.status_battery_left)
-                part(R.id.status_row_case, R.id.status_battery_case, R.id.status_bar_case, Command.BATTERY_CASE, R.string.status_battery_case)
-                part(R.id.status_row_right, R.id.status_battery_right, R.id.status_bar_right, Command.BATTERY_RIGHT, R.string.status_battery_right)
+                if (shows.newInterface) {
+                    part(R.id.status_row_left, R.id.status_value_left, R.id.status_bar_left, Command.BATTERY_LEFT, R.string.status_battery_left, R.id.status_value_left, R.id.status_label_left, R.string.left)
+                    part(R.id.status_row_case, R.id.status_value_case, R.id.status_bar_case, Command.BATTERY_CASE, R.string.status_battery_case, R.id.status_value_case, R.id.status_label_case, R.string.case_label)
+                    part(R.id.status_row_right, R.id.status_value_right, R.id.status_bar_right, Command.BATTERY_RIGHT, R.string.status_battery_right, R.id.status_value_right, R.id.status_label_right, R.string.right)
+                } else {
+                    part(R.id.status_row_left, R.id.status_battery_left, R.id.status_bar_left, Command.BATTERY_LEFT, R.string.status_battery_left)
+                    part(R.id.status_row_case, R.id.status_battery_case, R.id.status_bar_case, Command.BATTERY_CASE, R.string.status_battery_case)
+                    part(R.id.status_row_right, R.id.status_battery_right, R.id.status_bar_right, Command.BATTERY_RIGHT, R.string.status_battery_right)
+                }
             }
         }
-        val small = RemoteViews(packageName, R.layout.status_notification).apply { fill(bars = false) }
-        val big = RemoteViews(packageName, R.layout.status_notification_big).apply {
+        val small = RemoteViews(
+            packageName,
+            if (shows.newInterface) R.layout.status_notification_new else R.layout.status_notification,
+        ).apply { fill(bars = false) }
+        val big = RemoteViews(
+            packageName,
+            if (shows.newInterface) R.layout.status_notification_big_new else R.layout.status_notification_big,
+        ).apply {
             fill(bars = true)
             setTextViewText(R.id.status_modes, details)
-            setViewVisibility(R.id.status_modes, if (details.isEmpty()) View.GONE else View.VISIBLE)
+            // In the new interface the modes already ride the pill.
+            setViewVisibility(R.id.status_modes, if (details.isEmpty() || shows.newInterface) View.GONE else View.VISIBLE)
         }
 
         val open = openApp

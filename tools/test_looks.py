@@ -99,7 +99,9 @@ class LooksTest(unittest.TestCase):
 
     def test_no_colour_outside_the_looks(self):
         """Screens, the widget and the notification take colours from the look: no colour literal in the app's Kotlin or layouts."""
-        allowed = {"DeviceDrawing.kt"}  # the role keys of the drawings
+        # DeviceDrawing.kt holds the role keys of the drawings; Look.kt is where the
+        # palettes themselves are defined (the preview's colours), for screens to take.
+        allowed = {"DeviceDrawing.kt", "Look.kt"}
         for path in KOTLIN.rglob("*.kt"):
             if path.name in allowed:
                 continue

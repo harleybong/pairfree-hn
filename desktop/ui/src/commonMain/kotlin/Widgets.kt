@@ -99,10 +99,24 @@ class Label(
         for (paragraph in shown.split('\n')) {
             var line = ""
             for (word in paragraph.split(' ')) {
-                val tryLine = if (line.isEmpty()) word else "$line $word"
+                // A single word wider than the label (a path, a long compound in
+                // another language) breaks by characters instead of cutting off.
+                var rest = word
+                while (rest.isNotEmpty() && ctx.canvas.textWidth(rest, f) > width && width > 0f) {
+                    var cut = rest.length
+                    while (cut > 1 && ctx.canvas.textWidth(rest.substring(0, cut), f) > width) cut--
+                    if (line.isNotEmpty()) {
+                        out += line
+                        line = ""
+                    }
+                    out += rest.substring(0, cut)
+                    rest = rest.substring(cut)
+                }
+                if (rest.isEmpty()) continue
+                val tryLine = if (line.isEmpty()) rest else "$line $rest"
                 if (line.isNotEmpty() && ctx.canvas.textWidth(tryLine, f) > width) {
                     out += line
-                    line = word
+                    line = rest
                 } else {
                     line = tryLine
                 }
@@ -282,7 +296,7 @@ class Beside(private val first: Widget, private val second: Widget, private val 
 }
 
 /** A raised area with the look's panel colour, its outline when the look has one, and [pad] inside. */
-class Panel(private val child: Widget, private val pad: Float = 16f) : Widget() {
+class Panel(private val child: Widget, private val pad: Float = 20f) : Widget() {
     override fun measure(ctx: Ctx, width: Float) = child.height(ctx, width - 2 * pad) + 2 * pad
 
     override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
@@ -343,8 +357,13 @@ class Button(
             primary -> t.onAccent
             else -> t.text
         }
-        val f = t.body
-        c.text(text, x + (w - c.textWidth(text, f)) / 2f, y + (h - c.lineHeight(f)) / 2f, f, color)
+        // A long label in another language shrinks to fit, never cuts off.
+        var f = t.body
+        val room = (w - 16f).coerceAtLeast(1f)
+        val full = c.textWidth(text, f)
+        if (full > room) f = f.copy(size = (f.size * room / full).coerceAtLeast(10f))
+        val shown = fitted(c, text, f, room)
+        c.text(shown, x + (w - c.textWidth(shown, f)) / 2f, y + (h - c.lineHeight(f)) / 2f, f, color)
     }
 }
 
@@ -597,15 +616,19 @@ class Split(private val left: Widget, private val right: Widget, private val rig
 
 /** A switch's pill: on is the accent colour with the knob at the end. */
 class SwitchMark(private val on: Boolean, private val enabled: Boolean = true) : Widget() {
-    override fun measure(ctx: Ctx, width: Float) = 22f
+    override fun measure(ctx: Ctx, width: Float) = 30f
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
         val c = ctx.canvas
-        val track = if (on) t.accent else t.raised
-        c.fillRoundRect(x + w - 40f, y, 40f, h, 11f, if (enabled) track else t.withAlpha(track, 0.4f))
-        if (!on) c.strokeRoundRect(x + w - 39.5f, y + 0.5f, 39f, h - 1f, 11f, t.outline, t.look.hairline)
-        c.fillCircle(x + w - (if (on) 11f else 29f), y + h / 2f, 7f, if (on) t.onAccent else t.label)
+        // The preview's switch: 50x30, orange when on, a white knob either way.
+        val track = if (on) t.accent else t.hairline
+        c.fillRoundRect(x + w - 50f, y, 50f, h, 15f, if (enabled) track else t.withAlpha(track, 0.4f))
+        c.fillCircle(x + w - (if (on) 15f else 35f), y + h / 2f, 12f, if (enabled) WHITE else t.label)
+    }
+
+    private companion object {
+        val WHITE = 0xFFFFFFFF.toInt()
     }
 }
 
@@ -642,4 +665,69 @@ class Divider : Widget() {
     override fun measure(ctx: Ctx, width: Float) = 1f
 
     override fun draw(ctx: Ctx) = ctx.canvas.line(x, y + 0.5f, x + w, y + 0.5f, ctx.theme.hairline, 1f)
+}
+
+/**
+ * A side-menu entry of the Sonin 3.0 preview: a glyph and a name, 42 tall,
+ * radius 12, orange with dark text when it is the section shown, raised on
+ * hover. The name shrinks to fit instead of cutting off.
+ */
+class NavItem(
+    private val text: String,
+    private val icon: String,
+    key: String,
+    private val selected: Boolean,
+    onClick: () -> Unit,
+) : Clickable(key, true, onClick) {
+    override fun measure(ctx: Ctx, width: Float) = 42f
+
+    override fun draw(ctx: Ctx) {
+        val t = ctx.theme
+        val c = ctx.canvas
+        val hot = ctx.hover == key
+        if (selected) c.fillRoundRect(x, y, w, h, 12f, t.accent)
+        else if (hot) c.fillRoundRect(x, y, w, h, 12f, t.raised)
+        val color = when {
+            selected -> t.onAccent
+            hot -> t.text
+            else -> t.secondaryText
+        }
+        val glyph = NavIcon(icon, color)
+        glyph.place(ctx, x + 12f, y + (h - 19f) / 2f, 19f)
+        glyph.draw(ctx)
+        var f = Font(14f, bold = true)
+        val room = (w - 12f - 19f - 12f - 8f).coerceAtLeast(1f)
+        val full = c.textWidth(text, f)
+        if (full > room) f = f.copy(size = (f.size * room / full).coerceAtLeast(10f))
+        val shown = fitted(c, text, f, room)
+        c.text(shown, x + 12f + 19f + 12f, y + (h - c.lineHeight(f)) / 2f, f, color)
+    }
+}
+
+/** A raised tile inside a card: the preview's battery cell (radius 16, padding 14). */
+class Tile(private val child: Widget, private val pad: Float = 14f) : Widget() {
+    override fun measure(ctx: Ctx, width: Float) = child.height(ctx, width - 2 * pad) + 2 * pad
+
+    override fun place(ctx: Ctx, x: Float, y: Float, width: Float) {
+        this.x = x
+        this.y = y
+        w = width
+        child.place(ctx, x + pad, y + pad, width - 2 * pad)
+        h = child.h + 2 * pad
+    }
+
+    override fun shift(dy: Float) {
+        super.shift(dy)
+        child.shift(dy)
+    }
+
+    override fun draw(ctx: Ctx) {
+        ctx.canvas.fillRoundRect(x, y, w, h, 16f, ctx.theme.raised)
+        child.draw(ctx)
+    }
+
+    override fun collect(into: MutableList<Clickable>) {
+        super.collect(into)
+        child.collect(into)
+    }
 }

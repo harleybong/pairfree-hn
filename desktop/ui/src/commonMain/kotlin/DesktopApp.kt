@@ -9,7 +9,17 @@ import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.bluetooth.Profiles
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplyResult
 import io.github.omegadestroyer.pairfree.bluetooth.ReapplySettings
+import io.github.omegadestroyer.pairfree.bluetooth.GameExitAction
+import io.github.omegadestroyer.pairfree.bluetooth.GameExitChoice
+import io.github.omegadestroyer.pairfree.bluetooth.GameTransition
+import io.github.omegadestroyer.pairfree.bluetooth.GameWatchState
+import io.github.omegadestroyer.pairfree.bluetooth.ProfileSettings
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
+import io.github.omegadestroyer.pairfree.bluetooth.executableKey
+import io.github.omegadestroyer.pairfree.bluetooth.gameReading
+import io.github.omegadestroyer.pairfree.bluetooth.isGameExecutable
+import io.github.omegadestroyer.pairfree.bluetooth.resolveGameExit
+import io.github.omegadestroyer.pairfree.bluetooth.windowsGameSettings
 import io.github.omegadestroyer.pairfree.brands.Brands
 import io.github.omegadestroyer.pairfree.brands.QcyFirmware
 import io.github.omegadestroyer.pairfree.eq.EqActions
@@ -43,6 +53,8 @@ import io.github.omegadestroyer.pairfree.shell.BUILT_IN_LOOKS
 import io.github.omegadestroyer.pairfree.shell.CloseAction
 import io.github.omegadestroyer.pairfree.shell.DesktopLook
 import io.github.omegadestroyer.pairfree.shell.DesktopSettings
+import io.github.omegadestroyer.pairfree.shell.GameRule
+import io.github.omegadestroyer.pairfree.shell.GameRuleStore
 import io.github.omegadestroyer.pairfree.shell.DesktopStrings
 import io.github.omegadestroyer.pairfree.shell.SystemTones
 import kotlin.math.max
@@ -88,6 +100,15 @@ interface Host {
     /** A short notice from the tray icon (a balloon on Windows); shown while the window is hidden. */
     fun notifyTray(title: String, body: String) {}
 
+    /**
+     * A notice with the preview's actions (change profile, open Sonin): a real
+     * toast under Sonin's own name and icon where the system has one (Windows),
+     * the tray notice elsewhere, where the actions simply do not show.
+     */
+    fun notify(title: String, body: String, actions: List<NotifyAction> = emptyList()) {
+        notifyTray(title, body)
+    }
+
     /** Where the settings file is, for the settings screen to say. */
     val settingsPath: String
 
@@ -118,6 +139,22 @@ interface Host {
     /** True when this system can start the program with the system (Windows: the Run key). False where it cannot, so the settings screen hides the choice. */
     val supportsAutoStart: Boolean get() = false
 
+    /**
+     * True where the "when a game opens" automation can watch the foreground window
+     * (Windows). False where it cannot yet (Linux), so the automation section declares
+     * that instead of showing a broken rule.
+     */
+    val supportsGameAutomation: Boolean get() = false
+
+    /** The executable of the window in front, by file name, or null where it cannot be read. */
+    fun foregroundExecutable(): String? = null
+
+    /** Executables with a visible window now, for picking a game that is running. */
+    fun runningWindowExecutables(): List<String> = emptyList()
+
+    /** Lets the user pick a game executable and returns its file name, or null. */
+    fun pickExecutable(): String? = null
+
     /** True when the program is set to start with the system: the entry the installer offers, read as it stands now. */
     fun isAutoStartEnabled(): Boolean = false
 
@@ -139,6 +176,9 @@ interface Host {
     /** Downloads, checks and installs [release] and restarts the program; returns why not (text for the screen), or null when it is restarting. Blocks. */
     fun installUpdate(release: ReleaseInfo): String?
 }
+
+/** One action button of a notice; [run] is called on the window's thread. */
+class NotifyAction(val label: String, val run: () -> Unit)
 
 /** Where the update check is. */
 sealed interface UpdateState {
@@ -260,8 +300,26 @@ class DesktopApp(
     @kotlin.concurrent.Volatile
     private var profileNotice: String? = null
 
+    /** The game rule of each pair, kept in the settings; the watcher's debounce per address. */
+    private val gameRules = GameRuleStore(settings)
+    private val gameWatch = mutableMapOf<String, GameWatchState>()
+
+    /** Executables with a window, as last listed for the automation section. */
+    @kotlin.concurrent.Volatile
+    private var runningExecutables: List<String> = emptyList()
+
+    /** The short outcome of the last game rule application, in the automation section. */
+    @kotlin.concurrent.Volatile
+    private var gameNotice: String? = null
+
+    /** Whether the skipped notice for a game left with the control elsewhere was already told. */
+    private var gameSkippedTold = false
+
     /** The reapply outcome already announced, so one connection announces it once. */
     private var seenReapply: ReapplyResult? = null
+
+    /** The device whose connection toast already went out, so one connection announces once. */
+    private var announcedConnection: String? = null
 
     /** The reapply choice just made on screen, shown at once while its write goes to the connection. */
     private var reapplyChoice: Pair<String, ReapplySettings>? = null
@@ -437,17 +495,24 @@ class DesktopApp(
     private var themeLook: String? = null
     private var themeNight = false
     private var themeAccent = 0
+    private var themeClassic = false
 
     private fun theme(): Theme {
         val sys = system()
         val night = settings.nightOverride ?: sys.night
         val cached = themeCache
-        if (cached != null && themeLook == settings.look && themeNight == night && themeAccent == sys.accent) return cached
-        return Theme(DesktopLook.byId(settings.look), night, SystemTones(sys.accent)).also {
+        if (cached != null && themeLook == settings.look && themeNight == night && themeAccent == sys.accent && themeClassic == settings.layoutClassic) return cached
+        val base = DesktopLook.byId(settings.look)
+        // The new interface on the Sonin looks draws in the preview's own
+        // palette (dark, light and OLED); the classic layout and the other
+        // looks keep theirs.
+        val look = if (!settings.layoutClassic && base.id in setOf("sonin", "sonin-oled")) previewLook(base) else base
+        return Theme(look, night, SystemTones(sys.accent)).also {
             themeCache = it
             themeLook = settings.look
             themeNight = night
             themeAccent = sys.accent
+            themeClassic = settings.layoutClassic
         }
     }
 
@@ -546,9 +611,16 @@ class DesktopApp(
         val clickables = mutableListOf<Clickable>()
 
         val side = sidebar(theme)
-        side.place(ctx, 16f, 16f, sideWidth - 32f)
-        canvas.fillRoundRect(0f, 0f, sideWidth, height, 0f, theme.panel)
-        canvas.line(sideWidth - 0.5f, 0f, sideWidth - 0.5f, height, theme.outline, 1f)
+        // The preview's side menu: 216 wide, padding 20 by 14, on the window's
+        // own background with a hairline at its edge. Classic keeps its panel.
+        if (settings.layoutClassic) {
+            side.place(ctx, 16f, 16f, sideWidth - 32f)
+            canvas.fillRoundRect(0f, 0f, sideWidth, height, 0f, theme.panel)
+        } else {
+            side.place(ctx, 14f, 20f, sideWidth - 28f)
+            canvas.fillRoundRect(0f, 0f, sideWidth, height, 0f, theme.background)
+        }
+        canvas.line(sideWidth - 0.5f, 0f, sideWidth - 0.5f, height, theme.hairline, 1f)
         side.draw(ctx)
         side.collect(clickables)
 
@@ -574,7 +646,14 @@ class DesktopApp(
         val t = ctx.theme
         val s = strings
         ctx.canvas.fillRoundRect(0f, 0f, width, height, 0f, t.withAlpha(t.background, 0.75f))
-        val parts = mutableListOf<Widget>(Label(d.title, t.heading))
+        // Every overlay carries a visible X, never only Escape or the cancel button.
+        val parts = mutableListOf<Widget>(
+            Split(
+                Label(d.title, t.heading),
+                Button("✕", "dialog_close") { d.onCancel(); closeDialog() },
+                44f,
+            ),
+        )
         d.body?.let { parts += Label(it, t.body, t.secondaryText) }
         if (d.field) parts += TextField(d.text, d.caret, d.hint, true, "dialog_field") {}
         parts += Row(listOf(Button(d.cancel ?: s.text("cancel"), "dialog_cancel") { d.onCancel(); closeDialog() }, Button(d.confirm, "dialog_ok", primary = true) { confirmDialog() }), 8f)
@@ -693,21 +772,45 @@ class DesktopApp(
             sidebarCache = it
             sidebarKey = key
         }
+        // The preview's side menu: the orange mark and Sonin, the connected
+        // device under it with its green dot, then the sections as nav entries
+        // (only the device present, never the catalogue), the footer line and
+        // the version. The new/classic choice lives in Settings, as asked.
+        val icons = mapOf(
+            Section.HOME to "earbuds", Section.PROFILES to "profiles", Section.DEVICES to "devices",
+            Section.AUTOMATION to "automation", Section.SETTINGS to "settings",
+        )
         val menu = Section.entries.filter { (it != Section.PROFILES || status is LinkStatus.Connected || status is LinkStatus.Reconnecting || status is LinkStatus.Connecting) && (it != Section.DEVICES || peerGroups().isNotEmpty()) }.map { sec ->
-            Button(s.text(sec.titleKey), "section_${sec.name}", primary = sec == section) {
+            NavItem(s.text(sec.titleKey), icons.getValue(sec), "section_${sec.name}", sec == section) {
                 section = sec; scroll = 0f; profileNotice = null; invalidate()
             } as Widget
         }
+        val present = current != null && (status is LinkStatus.Connected || isSoundConnected(current))
+        val presence: Widget = if (present) {
+            Row(
+                listOf(PresenceDot(), Label(s.text("desktop_present", current!!.name), theme.small, theme.secondaryText)),
+                2f,
+                weights = listOf(1f, 8f),
+            )
+        } else {
+            Label(s.text("desktop_no_device_present"), theme.small, theme.secondaryText)
+        }
         return Column(
             listOf(
-                Label("Sonin.", theme.title),
-                Label("v$APP_VERSION", theme.labelFont, theme.label, caps = true),
-                Spacer(12f),
-                Column(menu, 6f),
-                Spacer(16f),
-                layoutSelector(theme),
-                Spacer(16f),
-                Label(s.text("privacy_line"), theme.small, theme.secondaryText),
+                Row(
+                    listOf(
+                        LogoMark(40f),
+                        Column(listOf(Label("Sonin", theme.title), presence), 2f),
+                    ),
+                    12f,
+                    weights = listOf(1f, 3.4f),
+                ),
+                Spacer(18f),
+                Column(menu, 4f),
+                Spacer(24f),
+                Label(s.text("desktop_sidebar_footer"), theme.small, theme.secondaryText),
+                Spacer(8f),
+                Label("v$APP_VERSION", theme.small, theme.secondaryText),
             ) + (if (update is UpdateState.Available) listOf<Widget>(Spacer(8f), Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { section = Section.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
             6f,
         ).also {
@@ -775,17 +878,21 @@ class DesktopApp(
         )
     }
 
-    /** The batteries in one line: L, R and C for earbuds, the single battery alone for headphones and speakers. */
+    /**
+     * The batteries in one line, by side and case with their full names in this
+     * language (the tray tooltip and menu, the sidebar): left, right and case
+     * for earbuds, the single battery alone for headphones and speakers.
+     */
     private fun batteryLine(state: EarbudState, form: Form): String? {
-        fun part(prefix: String, command: Command): String? {
+        fun part(nameKey: String?, command: Command): String? {
             val reading = state.battery(command) ?: return null
             val percent = reading.percent ?: return null
             val charging = if (reading.charging == true) " ⚡" else ""
             val shown = strings.text("percent", percent) + charging
-            return if (prefix.isEmpty()) shown else "$prefix $shown"
+            return if (nameKey == null) shown else "${strings.text(nameKey)} $shown"
         }
-        return batteryLineParts(form).mapNotNull { (prefix, command) -> part(prefix, command) }
-            .takeIf { it.isNotEmpty() }?.joinToString("  ")
+        return batteryLineParts(form).mapNotNull { (nameKey, command) -> part(nameKey, command) }
+            .takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
     private data class ContentKey(
@@ -827,13 +934,195 @@ class DesktopApp(
             weights = listOf(3f, 1f),
         )
         val body = when (section) {
-            Section.HOME -> Column(listOf(statusCards(theme), deviceGrid(theme), detailTabs(theme), contentBody(theme, wide)), 16f)
+            // The preview's home starts at the hero card; the detail tabs and,
+            // with more than one pair, the device grid stay below it. The
+            // classic layout keeps its state cards and grid on top, as before.
+            Section.HOME -> if (settings.layoutClassic) {
+                Column(listOf(statusCards(theme), deviceGrid(theme), detailTabs(theme), contentBody(theme, wide)), 16f)
+            } else {
+                Column(
+                    listOfNotNull(
+                        contentBody(theme, wide),
+                        detailTabs(theme),
+                        deviceGrid(theme).takeIf { devices.size > 1 },
+                    ),
+                    16f,
+                )
+            }
             Section.PROFILES -> profilesSection(theme)
             Section.DEVICES -> Column(rows(SettingTab.DEVICE, theme, peers = true), 16f)
-            Section.AUTOMATION -> Panel(Column(listOf(Label(s.text("automation_note"), theme.body), Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText)), 10f))
+            Section.AUTOMATION -> automationSection(theme)
             Section.SETTINGS -> settingsScreen(theme)
         }
-        return Column(listOf(header, body), 16f)
+        return if (section == Section.HOME && !settings.layoutClassic) body else Column(listOf(header, body), 16f)
+    }
+
+    /**
+     * The automation section: the game rule for the earbuds shown, where this system can
+     * watch the foreground window. Time and place stay on Android and are declared as
+     * such; where the game rule cannot run yet, that is declared too instead of a
+     * broken rule. The rule only runs with the earbuds' control connected on this PC,
+     * and LDAC is Android's: both said plainly, with the A30 restart warning.
+     */
+    private fun automationSection(theme: Theme): Widget {
+        val s = strings
+        val parts = mutableListOf<Widget>(
+            Label(s.text("automation_note"), theme.body),
+            Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText),
+        )
+        val current = device
+        when {
+            !host.supportsGameAutomation ->
+                parts += Label(s.text("automation_game_windows_only"), theme.small, theme.secondaryText)
+            current == null ->
+                parts += Label(s.text("no_paired"), theme.body)
+            else -> {
+                val rule = gameRules.load(current.address)
+                val status = connection.status.value
+                val controlHere = status is LinkStatus.Connected && status.device.address == current.address
+                fun save(next: GameRule) {
+                    gameRules.save(current.address, next)
+                    gameWatch.remove(current.address)
+                    invalidate()
+                }
+                parts += Panel(
+                    Column(
+                        buildList {
+                            add(Label(current.name, theme.heading))
+                            add(
+                                Row(
+                                    listOf(
+                                        Label(s.text("automation_rule_on"), theme.body),
+                                        SwitchMark(rule.enabled),
+                                    ),
+                                    12f,
+                                    weights = listOf(3f, 1f),
+                                ),
+                            )
+                            add(
+                                Button(
+                                    s.text("automation_rule_on"), "game_rule_on",
+                                    primary = rule.enabled,
+                                ) { save(rule.copy(enabled = !rule.enabled)) },
+                            )
+                            add(
+                                Label(
+                                    s.text(if (controlHere) "connected" else "disconnected"),
+                                    theme.small,
+                                    if (controlHere) theme.secondaryText else theme.accent,
+                                ),
+                            )
+                            add(Label(s.text("automation_game_control_pc"), theme.small, theme.secondaryText))
+                            add(Label(s.text("automation_game_executables"), theme.labelFont, theme.label, caps = true))
+                            if (rule.executables.isEmpty()) {
+                                add(Label(s.text("automation_game_no_exe"), theme.small, theme.secondaryText))
+                            }
+                            for (exe in rule.executables.sorted()) {
+                                add(
+                                    Row(
+                                        listOf(
+                                            Label(exe, theme.body),
+                                            Button(s.text("automation_game_remove"), "game_remove_$exe") {
+                                                save(rule.copy(executables = rule.executables - exe))
+                                            },
+                                        ),
+                                        12f,
+                                        weights = listOf(3f, 1f),
+                                    ),
+                                )
+                            }
+                            add(
+                                Row(
+                                    listOf(
+                                        Button(s.text("automation_game_add_exe"), "game_add_exe") {
+                                            host.pickExecutable()?.let { picked ->
+                                                save(rule.copy(executables = rule.executables + picked))
+                                            }
+                                        },
+                                        Button(s.text("automation_game_add_name"), "game_add_name") {
+                                            dialog = Dialog(
+                                                s.text("automation_game_add_name"), null,
+                                                s.text("automation_save"), true, "", "game.exe", 80,
+                                            ) { typed ->
+                                                val name = typed.trim()
+                                                if (name.isNotEmpty()) {
+                                                    save(rule.copy(executables = rule.executables + name))
+                                                }
+                                            }
+                                            invalidate()
+                                        },
+                                    ),
+                                    12f,
+                                    weights = listOf(1f, 1f),
+                                ),
+                            )
+                            add(Label(s.text("automation_game_running"), theme.labelFont, theme.label, caps = true))
+                            add(
+                                Button(s.text("automation_game_refresh"), "game_refresh") {
+                                    runningExecutables = host.runningWindowExecutables()
+                                        .filter { executableKey(it) !in setOf("sonin", "pairfree") }
+                                        .distinctBy { executableKey(it) }
+                                        .sortedBy { it.lowercase() }
+                                    invalidate()
+                                },
+                            )
+                            for (exe in runningExecutables) {
+                                val chosen = isGameExecutable(rule.executables, exe)
+                                add(
+                                    Row(
+                                        listOf(
+                                            Label(exe, theme.body),
+                                            SwitchMark(chosen),
+                                            Button(
+                                                s.text(if (chosen) "automation_game_remove" else "automation_game_add_name"),
+                                                "game_running_$exe",
+                                            ) {
+                                                save(
+                                                    rule.copy(
+                                                        executables = if (chosen) {
+                                                            rule.executables.filterNot { executableKey(it) == executableKey(exe) }.toSet()
+                                                        } else {
+                                                            rule.executables + exe
+                                                        },
+                                                    ),
+                                                )
+                                            },
+                                        ),
+                                        12f,
+                                        weights = listOf(3f, 1f, 1f),
+                                    ),
+                                )
+                            }
+                            add(Label(s.text("automation_game_exit"), theme.labelFont, theme.label, caps = true))
+                            add(
+                                segmented(
+                                    "game_exit_",
+                                    GameExitChoice.entries.map { choice ->
+                                        s.text(
+                                            when (choice) {
+                                                GameExitChoice.GAME -> "profile_game"
+                                                GameExitChoice.MUSIC -> "profile_music"
+                                                GameExitChoice.STREET -> "profile_street"
+                                                GameExitChoice.PREVIOUS -> "automation_exit_previous"
+                                                GameExitChoice.GAME_OFF -> "automation_exit_game_off"
+                                            },
+                                        )
+                                    },
+                                    selected = rule.exit.ordinal,
+                                    perRow = 3,
+                                ) { index -> save(rule.copy(exit = GameExitChoice.entries[index])) },
+                            )
+                            add(Label(s.text("automation_game_exit_note"), theme.small, theme.secondaryText))
+                            add(Label(s.text("automation_game_ldac_windows"), theme.small, theme.secondaryText))
+                            add(Label(s.text("automation_game_a30_warning"), theme.small, theme.secondaryText))
+                            gameNotice?.let { add(Label(it, theme.small, theme.accent)) }
+                        },
+                        12f,
+                    ),
+                )
+            }
+        }
+        return Column(parts, 16f)
     }
 
     /** The four state cards of the preview: device in control, sound connected, game mode, multipoint. */
@@ -1020,6 +1309,10 @@ class DesktopApp(
                 batteryHistory = connection.batteryHistory(current.address),
                 nowSeconds = nowSeconds,
                 currentMonth = currentMonth,
+                preview = !settings.layoutClassic,
+                activeProfile = connection.profileStore(current.address)?.let { Profiles.activeProfile(state, connection.settings.value, it) },
+                applyingProfile = applyingProfile,
+                onProfile = { profile -> askProfile(current, profile) },
             ).build(
                 wide,
                 emptyList(),
@@ -1077,6 +1370,107 @@ class DesktopApp(
      * earbuds, the confirmation comes first and nothing is written before it; otherwise it
      * applies at once.
      */
+    /**
+     * One look at the window in front for the game rule, called on a slow timer by the
+     * system entry point. It does nothing unless the rule is on, has games, this system
+     * can watch the foreground window, and the earbuds' control is connected on this
+     * computer: with the control on the phone nothing is applied here, and that is
+     * declared in the section. Entering and leaving are debounced by [gameReading], so
+     * a glance at the taskbar never restarts the earbuds. Sonin's own window in front
+     * holds the state instead of reading as leaving the game.
+     */
+    fun pollGameAutomation() {
+        if (!host.supportsGameAutomation) return
+        val current = device ?: return
+        val rule = gameRules.load(current.address)
+        if (!rule.enabled || !rule.hasGames) return
+        val status = connection.status.value
+        if (status !is LinkStatus.Connected || status.device.address != current.address) {
+            if (rule.inGame && !gameSkippedTold) {
+                gameSkippedTold = true
+                gameNotice = strings.text("automation_game_skipped_body", current.name)
+                host.notify(strings.text("automation_skipped_title", current.name), gameNotice!!, toastActions())
+                invalidate()
+            }
+            return
+        }
+        if (applyingProfile != null) return
+        val foreground = host.foregroundExecutable()
+        val reading = when {
+            foreground == null -> null
+            executableKey(foreground) in setOf("sonin", "pairfree") -> null
+            else -> isGameExecutable(rule.executables, foreground)
+        }
+        val state = gameWatch.getOrPut(current.address) { GameWatchState(inGame = rule.inGame) }
+        val (next, transition) = gameReading(state, reading)
+        gameWatch[current.address] = next
+        when (transition) {
+            GameTransition.ENTER -> {
+                gameSkippedTold = false
+                // Capture the profile the earbuds are in now, where it reads exactly,
+                // so leaving can go back to it; unread falls back to Music on exit.
+                val previous = connection.profileStore(current.address)?.let {
+                    Profiles.activeProfile(connection.state.value, connection.settings.value, it)
+                }
+                gameRules.save(current.address, rule.copy(inGame = true, previous = previous))
+                applyGameProfile(current, UseProfile.GAME)
+            }
+            GameTransition.EXIT -> {
+                gameRules.save(current.address, rule.copy(inGame = false))
+                when (val exit = resolveGameExit(rule.exit, rule.previous)) {
+                    is GameExitAction.Profile -> applyGameProfile(current, exit.profile)
+                    GameExitAction.GameModeOff -> applyGameSettings(
+                        current, UseProfile.GAME, ProfileSettings(gameMode = false),
+                        strings.text("automation_game_off_applied"),
+                    )
+                }
+            }
+            GameTransition.NONE -> Unit
+        }
+    }
+
+    /**
+     * Applies [profile] for the game rule, adapted for Windows: LDAC does not work on
+     * the PC, so it is never turned on here, entering a game turns it off first where
+     * it came on from the phone, and multipoint stays on ([windowsGameSettings]). The
+     * outcome is told in the section and by the tray: applied, skipped where the model
+     * has none of it, or failed.
+     */
+    private fun applyGameProfile(d: Paired, profile: UseProfile) {
+        val edited = connection.profileStore(d.address)?.load(profile) ?: Profiles.defaults(profile)
+        applyGameSettings(d, profile, windowsGameSettings(profile, edited), strings.text(profileNameKey(profile)))
+    }
+
+    private fun applyGameSettings(d: Paired, profile: UseProfile, values: ProfileSettings, appliedName: String) {
+        applyingProfile = profile
+        invalidate()
+        act {
+            applyProfileSettings(profile, values) { result ->
+                applyingProfile = null
+                val title: String
+                val body: String
+                when {
+                    result.failed > 0 -> {
+                        title = strings.text("automation_failed_title", d.name)
+                        body = strings.text("automation_failed_body", d.name)
+                    }
+                    result.applied == 0 && result.skipped > 0 -> {
+                        title = strings.text("automation_skipped_title", d.name)
+                        body = strings.text("automation_game_skipped_body", d.name)
+                    }
+                    else -> {
+                        title = strings.text("automation_applied_title", d.name)
+                        body = strings.text("automation_applied_body", appliedName, d.name)
+                    }
+                }
+                gameNotice = body
+                profileNotice = body
+                host.notify(title, body, toastActions())
+                invalidate()
+            }
+        }
+    }
+
     private fun askProfile(d: Paired, profile: UseProfile) {
         if (applyingProfile != null) return
         val settings = connection.profileStore(d.address)?.load(profile) ?: Profiles.defaults(profile)
@@ -1134,11 +1528,35 @@ class DesktopApp(
      * notice where the system has one. It never opens or holds a channel by itself.
      */
     fun batteryAlert(alert: BatteryAlert) {
-        host.notifyTray(
+        host.notify(
             strings.text("battery_alert_notification_title", alert.device.shownName, alert.percent),
             strings.text("battery_alert_notification_body"),
+            listOf(openAction()),
         )
         invalidate()
+    }
+
+    /** The preview's toast actions: change profile and open Sonin. */
+    private fun toastActions(): List<NotifyAction> = listOf(
+        NotifyAction(strings.text("desktop_toast_change_profile")) { cycleProfile() },
+        openAction(),
+    )
+
+    private fun openAction() = NotifyAction(strings.text("desktop_toast_open")) { host.showWindow() }
+
+    /** The toast's change profile: the next use profile on the connected device. */
+    private fun cycleProfile() {
+        val current = device ?: run { host.showWindow(); return }
+        val status = connection.status.value
+        if (status !is LinkStatus.Connected || status.device.address != current.address) {
+            host.showWindow()
+            return
+        }
+        val active = connection.profileStore(current.address)?.let {
+            Profiles.activeProfile(connection.state.value, connection.settings.value, it)
+        }
+        val next = UseProfile.entries[((active?.ordinal ?: -1) + 1) % UseProfile.entries.size]
+        askProfile(current, next)
     }
 
     /** The edit page for [d]'s profiles, opened with the values kept for it and the rows it has now. */
@@ -1439,7 +1857,7 @@ class DesktopApp(
                 act { disconnect() }
                 if (status is LinkStatus.Connected && !settings.qcyTrayNoticeShown) {
                     settings.qcyTrayNoticeShown = true
-                    host.notifyTray(strings.text("desktop_qcy_released_title"), strings.text("desktop_qcy_released_body"))
+                    host.notify(strings.text("desktop_qcy_released_title"), strings.text("desktop_qcy_released_body"), listOf(openAction()))
                 }
             }
             status is LinkStatus.Failed && releasedQcy?.address == status.device.address -> act { disconnect(keepFailure = true) }
@@ -1682,6 +2100,30 @@ class DesktopApp(
      * landing after the window already came back reconnects the released earbuds instead of leaving them idle in
      * front of the user.
      */
+    /**
+     * The preview's connected toast, while the window is in the tray: the device
+     * name, the battery by side and case, the active profile or game mode, and
+     * the change profile and open actions. Once per connection, and only once
+     * a battery reading exists, so it never invents a number.
+     */
+    private fun announceConnection(d: Paired) {
+        if (windowShown || announcedConnection == d.address) return
+        if (releasedQcy?.address == d.address) return
+        val state = connection.state.value
+        val form = modelOf(d, state)?.form ?: Form.EARBUDS
+        val battery = batteryLine(state, form) ?: return
+        announcedConnection = d.address
+        val profile = connection.profileStore(d.address)?.let {
+            Profiles.activeProfile(state, connection.settings.value, it)
+        }
+        val badge = when {
+            state.switch(Command.GAME_MODE) == true -> strings.text("desktop_toast_game_mode", strings.text("on"))
+            profile != null -> strings.text(profileNameKey(profile))
+            else -> null
+        }
+        host.notify(d.name, listOfNotNull(battery, badge).joinToString("\n"), toastActions())
+    }
+
     fun changed() {
         // What the reapply on this connection did, announced once as the short notice under the
         // profile cards; nothing reapplied is the silent case and announces nothing.
@@ -1703,16 +2145,18 @@ class DesktopApp(
                         connectingControl = false
                     }
                 }
+                announceConnection(status.device)
             }
             is LinkStatus.Failed -> {
                 if (connectingControl) {
                     connectingControl = false
                     if (!windowShown) {
-                        host.notifyTray(strings.text("desktop_qcy_connect_failed_title"), strings.text("desktop_qcy_connect_failed_body"))
+                        host.notify(strings.text("desktop_qcy_connect_failed_title"), strings.text("desktop_qcy_connect_failed_body"), listOf(openAction()))
                     }
                 }
             }
             is LinkStatus.Idle -> {
+                announcedConnection = null
                 if (windowShown && released != null) act { connect(released) }
             }
             else -> Unit

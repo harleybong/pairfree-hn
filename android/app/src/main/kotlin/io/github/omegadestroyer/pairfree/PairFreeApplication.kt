@@ -11,7 +11,9 @@ import android.bluetooth.BluetoothManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -35,7 +37,11 @@ import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
 import io.github.omegadestroyer.pairfree.bluetooth.isLeSide
 import io.github.omegadestroyer.pairfree.bluetooth.withoutLeTwins
+import io.github.omegadestroyer.pairfree.bluetooth.SpeakerDevice
+import io.github.omegadestroyer.pairfree.bluetooth.speakerDeviceOf
 import io.github.omegadestroyer.pairfree.eq.EqOpener
+import io.github.omegadestroyer.pairfree.eq.PhoneEqController
+import io.github.omegadestroyer.pairfree.eq.PhoneEqStore
 import io.github.omegadestroyer.pairfree.eq.PrefsTextStore
 import io.github.omegadestroyer.pairfree.eq.Equalizer
 import io.github.omegadestroyer.pairfree.protocol.Command
@@ -51,7 +57,12 @@ import io.github.omegadestroyer.pairfree.widget.WidgetNoise
 import io.github.omegadestroyer.pairfree.widget.WidgetToggles
 import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.offers
+import io.github.omegadestroyer.pairfree.look.InterfaceChoice
+import io.github.omegadestroyer.pairfree.look.InterfaceChoices
+import io.github.omegadestroyer.pairfree.look.Looks
 import io.github.omegadestroyer.pairfree.status.StatusSnapshot
+import io.github.omegadestroyer.pairfree.ui.deviceFormat
+import io.github.omegadestroyer.pairfree.ui.deviceFormatBitmap
 import io.github.omegadestroyer.pairfree.protocol.widget.ToggleKeys
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -154,6 +165,51 @@ class Hub(private val app: Application) {
 
     /** Opens [equalizer] for the connected earbuds of any brand; the Sound tab and the home screen widget share it. */
     val eqOpener = EqOpener(connection, equalizer, scope)
+
+    /**
+     * The phone-side equalizer for recognised speakers and soundbars (Sonin 3.0): each device's
+     * curve kept on the phone, applied through Android's effect only while that device is the
+     * phone's active Bluetooth output. The audio route changing is what re-reads it, not a poll.
+     */
+    val phoneEq = PhoneEqController(PhoneEqStore(PrefsTextStore(prefs)), audio, ::speakerDevices)
+
+    init {
+        val audioManager = app.getSystemService(android.media.AudioManager::class.java)
+        audioManager?.registerAudioDeviceCallback(
+            object : android.media.AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<android.media.AudioDeviceInfo>) = refreshPhoneEq()
+                override fun onAudioDevicesRemoved(removedDevices: Array<android.media.AudioDeviceInfo>) = refreshPhoneEq()
+            },
+            android.os.Handler(android.os.Looper.getMainLooper()),
+        )
+        refreshPhoneEq()
+    }
+
+    /**
+     * The route now, and once more shortly after: the Bluetooth profile proxies the route is read
+     * through arrive a moment after they are asked for, and a first reading of "not known" must
+     * not leave an enabled curve off until the next route change.
+     */
+    private fun refreshPhoneEq() {
+        phoneEq.refresh()
+        scope.launch {
+            delay(1_500L)
+            phoneEq.refresh()
+        }
+    }
+
+    /**
+     * Paired speakers and soundbars Sonin recognises but does not control (the JBL Bar and LG
+     * XBOOM Go catalogue): listed beside the earbuds with their own screen, never opened as a
+     * control channel. Empty without the permission or with Bluetooth off.
+     */
+    @SuppressLint("MissingPermission") // checked first
+    fun speakerDevices(): List<SpeakerDevice> {
+        if (!hasPermission() || adapter?.isEnabled != true) return emptyList()
+        return adapter.bondedDevices
+            .mapNotNull { d -> speakerDeviceOf(d.address, d.name, d.alias) }
+            .sortedBy { it.shownName }
+    }
 
     /** A profile a notification button asked for, waiting for its screen and, where needed, its restart confirmation. */
     data class PendingProfile(val address: String, val profile: UseProfile)
@@ -385,6 +441,8 @@ class Hub(private val app: Application) {
             .mapNotNull { d ->
                 val (paired, verdict) = listing(d)
                 if (paired != null) return@mapNotNull null
+                // A recognised speaker is listed with its own screen, not missing.
+                if (speakerDeviceOf(d.address, d.name, d.alias) != null) return@mapNotNull null
                 val type = when (d.type) {
                     BluetoothDevice.DEVICE_TYPE_CLASSIC -> "classic"
                     BluetoothDevice.DEVICE_TYPE_LE -> "LE"
@@ -492,6 +550,19 @@ class Hub(private val app: Application) {
     }
 
     init {
+        // The low-battery card's Got it button dismisses its notification.
+        app.registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    NotificationManagerCompat.from(context).cancel(BATTERY_NOTIFICATION_ID)
+                }
+            },
+            IntentFilter(ACTION_DISMISS_BATTERY),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    init {
         // The low case alert: it only follows readings of a channel already open, so it
         // never holds the QCY channel in the background just to watch the closed case.
         scope.launch {
@@ -509,14 +580,69 @@ class Hub(private val app: Application) {
                         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                val notification = NotificationCompat.Builder(app, BATTERY_CHANNEL)
+                val title = app.getString(R.string.battery_alert_notification_title, alert.device.shownName, alert.percent)
+                val body = app.getString(R.string.battery_alert_notification_body)
+                val builder = NotificationCompat.Builder(app, BATTERY_CHANNEL)
                     .setSmallIcon(R.drawable.ic_status)
-                    .setContentTitle(app.getString(R.string.battery_alert_notification_title, alert.device.shownName, alert.percent))
-                    .setContentText(app.getString(R.string.battery_alert_notification_body))
+                    .setContentTitle(title)
+                    .setContentText(body)
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .setCategory(NotificationCompat.CATEGORY_STATUS)
-                    .build()
+                if (InterfaceChoices.chosen(app) == InterfaceChoice.NEW) {
+                    // The preview's low-battery card: the drawing of the
+                    // connected format, and Got it beside Open Sonin. The
+                    // plain title and text stay for compact surfaces.
+                    val look = Looks.chosen(app)
+                    val night = Looks.night(app)
+                    val palette = look.palette(night)
+                    val dark = look.isDark(night)
+                    val views = android.widget.RemoteViews(app.packageName, R.layout.status_notification_low_new).apply {
+                        setInt(
+                            R.id.status_root, "setBackgroundResource",
+                            when {
+                                "oled" in look.id -> R.drawable.status_notification_bg_new_oled
+                                dark -> R.drawable.status_notification_bg_new
+                                else -> R.drawable.status_notification_bg_new_light
+                            },
+                        )
+                        setInt(
+                            R.id.status_drawing, "setBackgroundResource",
+                            if (dark) R.drawable.status_notification_cell_new else R.drawable.status_notification_cell_new_light,
+                        )
+                        setImageViewBitmap(
+                            R.id.status_drawing,
+                            deviceFormatBitmap(
+                                deviceFormat(modelOf(alert.device, connection.state.value)?.form, alert.device.name),
+                                172, 144,
+                                palette.raised.resolve(app), palette.outline.resolve(app),
+                                palette.accent.resolve(app),
+                            ),
+                        )
+                        setTextViewText(
+                            R.id.status_header,
+                            app.getString(R.string.app_name).uppercase() + "  ·  " + app.getString(R.string.notification_low_battery).uppercase(),
+                        )
+                        setTextColor(R.id.status_header, palette.accent.resolve(app))
+                        setTextViewText(R.id.status_title, alert.device.shownName)
+                        setTextColor(R.id.status_title, palette.text.resolve(app))
+                        setTextViewText(R.id.status_battery, title + ". " + body)
+                        setTextColor(R.id.status_battery, palette.secondaryText.resolve(app))
+                    }
+                    val dismiss = PendingIntent.getBroadcast(
+                        app, BATTERY_NOTIFICATION_ID,
+                        Intent(ACTION_DISMISS_BATTERY).setPackage(app.packageName),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    builder
+                        .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                        .setCustomContentView(views)
+                        .setCustomBigContentView(views)
+                        .setColor(palette.accent.resolve(app))
+                        .addAction(0, app.getString(R.string.notification_understood), dismiss)
+                        .addAction(0, app.getString(R.string.notification_open_sonin), open)
+                }
+                val notification = builder.build()
                 try {
                     NotificationManagerCompat.from(app).notify(BATTERY_NOTIFICATION_ID, notification)
                 } catch (_: SecurityException) {
@@ -576,6 +702,7 @@ class Hub(private val app: Application) {
         const val EXTRA_PROFILE_ADDRESS = "io.github.omegadestroyer.pairfree.PROFILE_ADDRESS"
         private const val BATTERY_CHANNEL = "battery"
         private const val BATTERY_NOTIFICATION_ID = 2
+        private const val ACTION_DISMISS_BATTERY = "io.github.omegadestroyer.pairfree.action.DISMISS_BATTERY"
         private const val GOOGLE_ASSISTANT = "com.google.android.googlequicksearchbox"
         private const val KEY_OWN_SESSIONS = "own_sessions"
         private const val KEY_QCY_RELEASED = "qcy_control_released_"

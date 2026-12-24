@@ -108,6 +108,41 @@ private object State {
 
     /** The interval the animation timer is armed with; 0 when it is off. */
     var timerInterval = 0
+
+    /**
+     * Where the user left the window: on view, minimised to the taskbar, or
+     * hidden in the tray. Display, device, theme and session changes restore
+     * exactly this, so a window hidden in the tray never resurrects when the
+     * screen changes (the GPUI lesson, applied here too). Only a real request
+     * changes it: showing, hiding, minimising, restoring, a second start.
+     */
+    var desired: DesiredVisibility = DesiredVisibility.VISIBLE
+}
+
+private enum class DesiredVisibility { VISIBLE, MINIMIZED, HIDDEN }
+
+/** Puts the window back where the user left it after a system change tried to move it. */
+private fun setFrameRendering(window: HWND?, enabled: Boolean) {
+    val dwm = LoadLibraryW("dwmapi.dll") ?: return
+    val set = GetProcAddress(dwm, "DwmSetWindowAttribute")?.reinterpret<CFunction<(HWND?, UInt, COpaquePointer?, UInt) -> Int>>() ?: return
+    memScoped {
+        val policy = alloc<UIntVar>()
+        policy.value = if (enabled) 0u else 1u // DWMNCRP_USEWINDOWSTYLE / DWMNCRP_DISABLED
+        set(window, 2u /* DWMWA_NCRENDERING_POLICY */, policy.ptr, 4u)
+    }
+}
+
+private fun restoreDesired(window: HWND?) {
+    when (State.desired) {
+        DesiredVisibility.HIDDEN -> {
+            if (IsWindowVisible(window) != 0) ShowWindow(window, SW_HIDE)
+            setFrameRendering(window, false)
+            SetWindowPos(window, null, 0, 0, 0, 0, (SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_FRAMECHANGED).convert())
+        }
+        DesiredVisibility.MINIMIZED -> if (IsWindowVisible(window) != 0 && IsIconic(window) == 0) ShowWindow(window, SW_SHOWMINNOACTIVE)
+        DesiredVisibility.VISIBLE -> setFrameRendering(window, true)
+    }
+    syncTimer()
 }
 
 /** Runs the animation timer only while a page moves and the window is really on screen. */
@@ -172,9 +207,14 @@ private fun bufferFor(dc: HDC?, w: Int, h: Int): HDC? {
 }
 
 private fun paint(window: HWND?) = memScoped {
-    val app = State.app ?: return@memScoped
     val ps = alloc<PAINTSTRUCT>()
     val dc = BeginPaint(window, ps.ptr)
+    val app = State.app
+    if (app == null) {
+        FillRect(dc, ps.rcPaint.ptr, GetSysColorBrush(COLOR_WINDOW))
+        EndPaint(window, ps.ptr)
+        return@memScoped
+    }
     val w = State.width
     val h = State.height
     // Draw into a bitmap and copy it over at once, so the window never shows a half-drawn frame.
@@ -276,6 +316,8 @@ private fun showMenu(window: HWND?) = memScoped {
 }
 
 private fun showWindow(window: HWND?) {
+    State.desired = DesiredVisibility.VISIBLE
+    setFrameRendering(window, true)
     ShowWindow(window, SW_SHOW)
     if (IsIconic(window) != 0) ShowWindow(window, SW_RESTORE)
     SetForegroundWindow(window)
@@ -286,7 +328,10 @@ private fun showWindow(window: HWND?) {
 
 /** Hides the window to the tray and tells the app, which releases a QCY control channel. */
 private fun hideToTray(window: HWND?) {
+    State.desired = DesiredVisibility.HIDDEN
     ShowWindow(window, SW_HIDE)
+    setFrameRendering(window, false)
+    SetWindowPos(window, null, 0, 0, 0, 0, (SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_FRAMECHANGED).convert())
     State.app?.windowHidden()
     syncTimer()
 }
@@ -324,8 +369,17 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         WM_ERASEBKGND.toUInt() -> return 1
         WM_SETTINGCHANGE.toUInt(), WM_THEMECHANGED.toUInt() -> {
             State.colorsAsked = null
+            val result = DefWindowProcW(window, message, w, l)
+            restoreDesired(window)
             InvalidateRect(window, null, 0)
-            return 0
+            return result
+        }
+        // Display, device, power and session changes: Windows may show or
+        // restore the window on its own; the desired visibility wins.
+        0x007Eu, 0x0219u, 0x0218u, 0x02B1u -> {
+            val result = DefWindowProcW(window, message, w, l)
+            restoreDesired(window)
+            return result
         }
         WM_REDRAW -> {
             redrawPending.value = 0
@@ -340,13 +394,17 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         WM_SYSCOMMAND.toUInt() -> {
             val command = w.toInt() and 0xFFF0
             if (command == SC_MAXIMIZE || command == SC_SIZE) return 0
+            if (command == SC_RESTORE) State.desired = DesiredVisibility.VISIBLE
             return DefWindowProcW(window, message, w, l)
         }
         WM_SIZE.toUInt() -> {
             if (w.toInt() == SIZE_MINIMIZED && State.settings?.minimizeToTray == true) { hideToTray(window); return 0 }
             // Minimised without a tray: nobody sees a running test or tone either, but the
             // control channel stays open, as it did before the timer work.
-            if (w.toInt() == SIZE_MINIMIZED) State.app?.windowMinimized()
+            if (w.toInt() == SIZE_MINIMIZED) {
+                State.desired = DesiredVisibility.MINIMIZED
+                State.app?.windowMinimized()
+            }
             State.width = (l.toInt() and 0xFFFF)
             State.height = ((l.toInt() shr 16) and 0xFFFF)
             InvalidateRect(window, null, 0)
@@ -379,11 +437,12 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             State.scale = (w.toInt() and 0xFFFF) / 96f
             val r = l.toCPointer<RECT>()?.pointed
             if (r != null) SetWindowPos(window, null, r.left, r.top, r.right - r.left, r.bottom - r.top, (SWP_NOZORDER or SWP_NOACTIVATE).convert())
+            restoreDesired(window)
             return 0
         }
         WM_TRAY -> {
             when ((l.toInt() and 0xFFFF).toUInt()) {
-                WM_LBUTTONUP.toUInt() -> if (IsWindowVisible(window) != 0 && IsIconic(window) == 0) hideToTray(window) else showWindow(window)
+                WM_LBUTTONUP.toUInt() -> if (State.desired == DesiredVisibility.VISIBLE) hideToTray(window) else showWindow(window)
                 WM_RBUTTONUP.toUInt() -> showMenu(window)
             }
             return 0
@@ -507,16 +566,17 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     wc.hInstance = instance
     wc.lpszClassName = name
     wc.hCursor = LoadCursorW(null, IDC_ARROW)
+    wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW)
     wc.hIcon = bigIcon
     wc.hIconSm = State.smallIcon
     RegisterClassExW(wc.ptr)
-    // Fixed size, as Harley asked from the screenshot: 840 x 720 logical pixels at this display's scale, always.
+    // Fixed size, the preview's window: 860 x 720 logical pixels at this display's scale, always.
     // Only the place is remembered, never the size. No thick frame means no resizing by the edges and no snap
     // resize; no maximize box and no fullscreen path. Minimizing and closing to the tray stay.
     val saved = settings.windowBounds
     val wx = saved?.getOrNull(0) ?: CW_USEDEFAULT
     val wy = saved?.getOrNull(1) ?: CW_USEDEFAULT
-    val ww = (840 * State.scale).toInt()
+    val ww = (860 * State.scale).toInt()
     val wh = (720 * State.scale).toInt()
     val style = (WS_OVERLAPPED or WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX).toUInt()
     val window = CreateWindowExW(0u, name, "Sonin".wcstr.ptr, style, wx, wy, ww, wh, null, null, instance, null)
@@ -542,6 +602,17 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
 
         override fun notifyTray(title: String, body: String) {
             io.github.omegadestroyer.pairfree.windows.runOnUi { trayBalloon(title, body) }
+        }
+
+        // The preview's toast under Sonin's own name and icon, with its action
+        // buttons; the tray balloon only where the toast could not be made.
+        override fun notify(title: String, body: String, actions: List<io.github.omegadestroyer.pairfree.ui.NotifyAction>) {
+            io.github.omegadestroyer.pairfree.windows.runOnUi {
+                val shown = SoninToast.show(title, body, actions, onOpen = { showWindow(window) }) { run ->
+                    io.github.omegadestroyer.pairfree.windows.runOnUi(run)
+                }
+                if (!shown) trayBalloon(title, body)
+            }
         }
 
         override val settingsPath: String = settingsPath
@@ -578,6 +649,15 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
         // Starting with Windows: the current user's Run key, the same entry the installer offers (AutoStart).
         override val supportsAutoStart: Boolean = true
 
+        // The game rule watches the foreground window's process (ForegroundWindow).
+        override val supportsGameAutomation: Boolean = true
+
+        override fun foregroundExecutable(): String? = ForegroundWindow.executable()
+
+        override fun runningWindowExecutables(): List<String> = ForegroundWindow.runningWindowExecutables()
+
+        override fun pickExecutable(): String? = FileDialogs.pickExecutable(window)
+
         override fun isAutoStartEnabled(): Boolean = AutoStart.isEnabled(SelfUpdate.programPath())
 
         override fun setAutoStart(enabled: Boolean): Boolean = AutoStart.setEnabled(enabled, SelfUpdate.programPath())
@@ -606,6 +686,13 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     }
     State.app = create(host) { requestRedraw() }
     State.app?.started()
+    // Sonin's toast identity, declared once; failure only means the balloon.
+    SoninToast.ensureIdentity(SelfUpdate.programPath())
+    State.desired = when {
+        settings.startMinimized && settings.minimizeToTray -> DesiredVisibility.HIDDEN
+        settings.startMinimized -> DesiredVisibility.MINIMIZED
+        else -> DesiredVisibility.VISIBLE
+    }
     ShowWindow(window, if (settings.startMinimized) (if (settings.minimizeToTray) SW_HIDE else SW_SHOWMINNOACTIVE) else SW_SHOW)
     UpdateWindow(window)
     syncTimer()
