@@ -15,6 +15,10 @@ data class ReleaseInfo(
     val programUrl: String?,
     /** Its signature (`<name>.sig`, 64 bytes), or null. */
     val signatureUrl: String?,
+    /** The Windows installer of this release, for an all-users install that cannot swap its exe. */
+    val setupUrl: String? = null,
+    /** The installer's signature (`sonin-v<version>-setup.exe.sig`), or null. */
+    val setupSignatureUrl: String? = null,
 )
 
 /**
@@ -60,7 +64,8 @@ object Updates {
         val name = assetName(version)
         val legacy = legacyProgramName(name.substringAfterLast('.', "exe"))
         val found = if (urlOf(name) != null) name else legacy
-        return ReleaseInfo(version, page, urlOf(found), urlOf("$found.sig"))
+        val setup = "sonin-v$version-setup.exe"
+        return ReleaseInfo(version, page, urlOf(found), urlOf("$found.sig"), urlOf(setup), urlOf("$setup.sig"))
     }
 
     /** True when version [latest] is newer than [current], both `x.y.z`. */

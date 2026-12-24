@@ -30,7 +30,10 @@ import kotlinx.io.write
 import platform.windows.CloseHandle
 import platform.windows.CreateProcessW
 import platform.windows.DeleteFileW
+import platform.windows.GetEnvironmentVariableW
 import platform.windows.GetModuleFileNameW
+import platform.windows.ShellExecuteW
+import platform.windows.SW_SHOWNORMAL
 import platform.windows.GetProcAddress
 import platform.windows.LoadLibraryW
 import platform.windows.MoveFileExW
@@ -165,6 +168,7 @@ internal object SelfUpdate {
 
     /** Removes what an update left beside the program: the old copy of itself. Call when the program starts. */
     fun cleanUp() {
+        if (InstallChannelWindows.isPackaged) return
         val exe = programPath()
         DeleteFileW("$exe.old")
         DeleteFileW("$exe.new")
@@ -179,6 +183,7 @@ internal object SelfUpdate {
      * purpose, so the new copy and a still-running old one still find each other.
      */
     fun migrateProgramName(): Boolean {
+        if (InstallChannelWindows.isPackaged) return false
         val exe = programPath()
         if (!exe.substringAfterLast('\\').equals("PairFree.exe", ignoreCase = true)) return false
         val folder = exe.substringBeforeLast('\\', ".")
@@ -197,26 +202,68 @@ internal object SelfUpdate {
     }
 
     /**
-     * Downloads [programUrl] and its signature, checks the signature, replaces the running program and starts the new one. Returns why it did not
-     * (a text for the screen), or does not return. The settings file beside the program is never touched.
+     * Downloads and installs [release]. A per-user copy swaps its signed exe in place. An all-users
+     * copy never writes in Program Files itself: it downloads the signed installer, checks the same
+     * release signature, and launches it with /ALLUSERS so scope, shortcuts, Run entry and the
+     * uninstaller stay in the all-users scope. A Store copy is refused here as a second guard.
+     * Returns why it did not install, or null when this copy should end for the new one.
      */
-    fun install(programUrl: String, signatureUrl: String?): String? {
+    fun install(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
         if (!UpdateKey.present) return "no key"
-        if (signatureUrl == null) return "no signature"
-        val program = get(programUrl) ?: return "download failed"
-        val signature = get(signatureUrl) ?: return "signature download failed"
-        if (!verify(program, signature)) return "signature does not match"
-        val exe = programPath()
-        val fresh = "$exe.new"
-        val old = "$exe.old"
-        write(fresh, program)
-        DeleteFileW(old)
-        // A running program's file can be renamed: the old copy moves aside, the new one takes its name.
-        if (MoveFileExW(exe, old, 1u /* replace existing */) == 0) return "could not move the program aside"
-        if (MoveFileExW(fresh, exe, 1u) == 0) {
-            MoveFileExW(old, exe, 1u)
-            return "could not put the new program in place"
+        return when (InstallChannelWindows.channel) {
+            io.github.omegadestroyer.pairfree.shell.InstallChannel.MICROSOFT_STORE ->
+                "this install is updated by the Microsoft Store"
+            io.github.omegadestroyer.pairfree.shell.InstallChannel.GITHUB_ALL_USERS -> installWithSetup(release)
+            io.github.omegadestroyer.pairfree.shell.InstallChannel.GITHUB_PER_USER -> {
+                val programUrl = release.programUrl ?: return "no program in the release"
+                val signatureUrl = release.signatureUrl ?: return "no signature"
+                val program = get(programUrl) ?: return "download failed"
+                val signature = get(signatureUrl) ?: return "signature download failed"
+                if (!verify(program, signature)) return "signature does not match"
+                val exe = programPath()
+                val fresh = "$exe.new"
+                val old = "$exe.old"
+                write(fresh, program)
+                DeleteFileW(old)
+                if (MoveFileExW(exe, old, 1u /* replace existing */) == 0) return "could not move the program aside"
+                if (MoveFileExW(fresh, exe, 1u) == 0) {
+                    MoveFileExW(old, exe, 1u)
+                    return "could not put the new program in place"
+                }
+                startProgram(exe)
+                null
+            }
         }
+    }
+
+    private fun installWithSetup(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
+        val setupUrl = release.setupUrl ?: return "no signed installer in the release"
+        val signatureUrl = release.setupSignatureUrl ?: return "no installer signature"
+        val setup = get(setupUrl) ?: return "installer download failed"
+        val signature = get(signatureUrl) ?: return "installer signature download failed"
+        if (!verify(setup, signature)) return "installer signature does not match"
+        val temp = memScoped {
+            val buffer = allocArray<WCHARVar>(1024)
+            val n = GetEnvironmentVariableW("TEMP", buffer, 1024u)
+            if (n == 0u) null else buffer.toKString()
+        } ?: return "no temporary folder"
+        val path = "$temp\\sonin-v${release.version}-setup.exe"
+        write(path, setup)
+        val launched = memScoped {
+            val result = ShellExecuteW(
+                null,
+                "open",
+                path,
+                "/ALLUSERS /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SONINRELAUNCH",
+                temp,
+                SW_SHOWNORMAL,
+            )
+            (result?.rawValue?.toLong() ?: 0L) > 32L
+        }
+        return if (launched) null else "could not start the installer"
+    }
+
+    private fun startProgram(exe: String) {
         memScoped {
             val startup = alloc<STARTUPINFOW>()
             startup.cb = sizeOf<STARTUPINFOW>().convert()
@@ -226,8 +273,8 @@ internal object SelfUpdate {
                 CloseHandle(info.hThread)
             }
         }
-        return null
     }
+
 }
 
 /** Removes what an update left beside the program (its old copy). Called when the program starts; after an update the old copy needs a moment to end. */

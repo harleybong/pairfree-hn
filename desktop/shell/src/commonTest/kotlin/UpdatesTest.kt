@@ -37,6 +37,19 @@ class UpdatesTest {
     }
 
     @Test
+    fun windowsReleaseFindsTheSignedInstallerForAllUsersUpdates() {
+        val r = Updates.parseLatest(
+            """{"tag_name":"v3.0.3","assets":[
+              {"name":"Sonin.exe","browser_download_url":"https://example/sonin"},
+              {"name":"Sonin.exe.sig","browser_download_url":"https://example/sonin-sig"},
+              {"name":"sonin-v3.0.3-setup.exe","browser_download_url":"https://example/setup"},
+              {"name":"sonin-v3.0.3-setup.exe.sig","browser_download_url":"https://example/setup-sig"}]}"""
+        )!!
+        assertEquals("https://example/setup", r.setupUrl)
+        assertEquals("https://example/setup-sig", r.setupSignatureUrl)
+    }
+
+    @Test
     fun linuxReleaseFindsTheTarballAndItsSignature() {
         val release = Updates.parseLatest(
             """{"tag_name":"v0.24.0","assets":[

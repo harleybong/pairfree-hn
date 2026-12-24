@@ -36,6 +36,24 @@ class StringsTest {
     }
 
     @Test
+    fun everyBuiltInLanguageHasItsOwnReadableName() {
+        // The settings list names each built-in language by its own name, in
+        // whichever language the app is showing: never the raw key.
+        for (ui in listOf("en", "pt-BR", "es")) {
+            val strings = DesktopStrings(ui)
+            for (tag in DesktopStrings.languages) {
+                val key = "language_" + tag.replace('-', '_')
+                val name = strings.text(key)
+                assertTrue(name.isNotBlank() && name != key, "$ui shows $key as $name")
+            }
+            assertEquals("Português (Brasil)", strings.text("language_pt_BR"))
+            assertEquals("Русский", strings.text("language_ru"))
+            assertEquals("Türkçe", strings.text("language_tr"))
+            assertEquals("简体中文", strings.text("language_zh_CN"))
+        }
+    }
+
+    @Test
     fun aTranslationFallsBackToEnglishForWhatItLacks() {
         val fa = DesktopStrings("fa")
         assertEquals("Sonin", fa.text("app_name"))

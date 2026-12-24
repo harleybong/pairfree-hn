@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sonin Microsoft Store package manifest.
+  Identity values are the exact ones Partner Center reserved for Sonin
+  (Store ID 9NBT8PNP4GVG, package family name HarleyBong.Sonin_f4jeq1rrp7yn0).
+  Version is four-part for MSIX: Sonin 3.0.3 becomes 3.0.3.0, and build-msix.ps1
+  rewrites it from android/app/build.gradle.kts so it can never drift.
+  The package is packed unsigned on purpose: Partner Center signs the accepted
+  package, and a locally signed copy must never be submitted.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap rescap desktop">
+
+  <Identity
+    Name="HarleyBong.Sonin"
+    Publisher="CN=F5A3D2FC-5764-4FCB-A507-BCA4C1215B5A"
+    Version="3.0.3.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Sonin</DisplayName>
+    <PublisherDisplayName>HarleyBong</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="pt-BR" />
+    <Resource Language="en-US" />
+    <Resource Language="es-ES" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Sonin" Executable="Sonin.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Sonin"
+        Description="Controle fones Bluetooth, bateria, perfis e automação no Windows."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png" />
+        <uap:SplashScreen Image="Assets\Square310x310Logo.png" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- Disabled by default and controlled by Windows, as a Store package must be.
+             The GitHub installer's Run entry is not the Store mechanism, and the app
+             hides its own start-with-Windows toggle in the Store copy. -->
+        <desktop:Extension Category="windows.startupTask" Executable="Sonin.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="SoninStartup" Enabled="false" DisplayName="Sonin" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <DeviceCapability Name="bluetooth" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

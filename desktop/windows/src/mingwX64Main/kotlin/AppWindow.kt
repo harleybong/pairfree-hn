@@ -646,8 +646,11 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
 
         override fun runOnUi(work: () -> Unit) = io.github.omegadestroyer.pairfree.windows.runOnUi(work)
 
-        // Starting with Windows: the current user's Run key, the same entry the installer offers (AutoStart).
-        override val supportsAutoStart: Boolean = true
+        // GitHub copies use the Run key. A Store copy uses the manifest StartupTask, controlled in
+        // Windows Settings, so the in-app Run toggle is hidden rather than writing a virtualized key.
+        override val supportsAutoStart: Boolean get() = !InstallChannelWindows.isPackaged
+
+        override val updateChannel get() = InstallChannelWindows.channel
 
         // The game rule watches the foreground window's process (ForegroundWindow).
         override val supportsGameAutomation: Boolean = true
@@ -662,7 +665,9 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
 
         override fun setAutoStart(enabled: Boolean): Boolean = AutoStart.setEnabled(enabled, SelfUpdate.programPath())
 
-        override val canInstallUpdates: Boolean get() = io.github.omegadestroyer.pairfree.shell.UpdateKey.present
+        override val canInstallUpdates: Boolean
+            get() = io.github.omegadestroyer.pairfree.shell.UpdateKey.present &&
+                InstallChannelWindows.channel != io.github.omegadestroyer.pairfree.shell.InstallChannel.MICROSOFT_STORE
 
         override fun fetchLatestRelease() =
             SelfUpdate.get(io.github.omegadestroyer.pairfree.shell.Updates.LATEST_URL, "application/vnd.github+json")?.decodeToString()?.let { io.github.omegadestroyer.pairfree.shell.Updates.parseLatest(it) }
@@ -674,7 +679,7 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
             )?.decodeToString()
 
         override fun installUpdate(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
-            val why = SelfUpdate.install(release.programUrl ?: return "no program in the release", release.signatureUrl)
+            val why = SelfUpdate.install(release)
             // Installed and started: this copy ends.
             if (why == null) PostMessageW(window, WM_QUIT_APP, 0u, 0)
             return why
@@ -686,8 +691,9 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     }
     State.app = create(host) { requestRedraw() }
     State.app?.started()
-    // Sonin's toast identity, declared once; failure only means the balloon.
-    SoninToast.ensureIdentity(SelfUpdate.programPath())
+    // Sonin's toast identity, declared once; failure only means the balloon. A Store package already
+    // has its own identity, so no Start Menu shortcut is created or rewritten for it.
+    if (InstallChannelWindows.isPackaged) SoninToast.usePackageIdentity() else SoninToast.ensureIdentity(SelfUpdate.programPath())
     State.desired = when {
         settings.startMinimized && settings.minimizeToTray -> DesiredVisibility.HIDDEN
         settings.startMinimized -> DesiredVisibility.MINIMIZED

@@ -57,7 +57,9 @@ private fun ensureDirectory(dir: String): Boolean = try {
  * are copied when the move cannot, as across volumes, to the new place on the first run, so nothing is lost.
  */
 private fun settingsFilePath(): Path {
-    val beside = listOf(DesktopSettings.FILE_NAME, DesktopSettings.LEGACY_FILE_NAME).map { Path(programFolder(), it) }
+    val packaged = io.github.omegadestroyer.pairfree.windows.isMicrosoftStoreInstall()
+    // A Store package folder is read-only; never look for or move settings beside Sonin.exe there.
+    val beside = if (packaged) emptyList() else listOf(DesktopSettings.FILE_NAME, DesktopSettings.LEGACY_FILE_NAME).map { Path(programFolder(), it) }
     val appData = memScoped {
         val buffer = allocArray<WCHARVar>(1024)
         val n = GetEnvironmentVariableW("APPDATA", buffer, 1024u)
@@ -105,10 +107,12 @@ fun main(args: Array<String>) {
         SystemFileSystem.sink(Path(programFolder(), "le-probe.txt")).buffered().use { it.writeString(text) }
         return
     }
-    if (io.github.omegadestroyer.pairfree.windows.migrateProgramName()) return
-    io.github.omegadestroyer.pairfree.windows.afterUpdateCleanUp("--restarted" in args)
-    io.github.omegadestroyer.pairfree.windows.migrateAutoStart()
-    io.github.omegadestroyer.pairfree.windows.migrateShortcuts()
+    if (!io.github.omegadestroyer.pairfree.windows.isMicrosoftStoreInstall()) {
+        if (io.github.omegadestroyer.pairfree.windows.migrateProgramName()) return
+        io.github.omegadestroyer.pairfree.windows.afterUpdateCleanUp("--restarted" in args)
+        io.github.omegadestroyer.pairfree.windows.migrateAutoStart()
+        io.github.omegadestroyer.pairfree.windows.migrateShortcuts()
+    }
     val settingsPath = settingsFilePath()
     val settings = DesktopSettings(settingsPath)
     runAppWindow(settings, settingsPath.toString()) { host, invalidate ->

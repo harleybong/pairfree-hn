@@ -108,6 +108,9 @@
     <string name="desktop_update_failed">Could not check for or install an update: %1$s</string>
     <string name="desktop_update_open_page">Open the release page</string>
     <string name="desktop_update_no_key">This copy of Sonin has no key to check downloads with, so it cannot install an update itself.</string>
+    <string name="desktop_update_store">This copy came from the Microsoft Store, so updates are installed by the Store.</string>
+    <string name="desktop_update_open_store">Open Microsoft Store updates</string>
+    <string name="desktop_update_all_users">This copy was installed for all users. Installing it runs the signed installer for all users and asks for administrator approval; the scope stays the same.</string>
     <string name="desktop_update_sidebar">Update available</string>
     <string name="desktop_sidebar_footer">Only the connected device shows in the menu. Close goes to the tray, with no ghost frame.</string>
     <string name="desktop_no_device_present">No earbuds connected</string>
@@ -642,6 +645,10 @@
     <string name="language_fa" translatable="false">فارسی</string>
     <string name="language_it" translatable="false">Italiano</string>
     <string name="language_ko" translatable="false">한국어</string>
+    <string name="language_pt_BR" translatable="false">Português (Brasil)</string>
+    <string name="language_ru" translatable="false">Русский</string>
+    <string name="language_tr" translatable="false">Türkçe</string>
+    <string name="language_zh_CN" translatable="false">简体中文</string>
     <string name="find_earbuds">Find my earbuds</string>
     <string name="find_warning">Take the earbuds out of your ears first. The beep is loud.</string>
     <string name="beep">Beep %1$s</string>

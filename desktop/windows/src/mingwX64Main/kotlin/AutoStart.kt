@@ -13,6 +13,7 @@ import kotlinx.cinterop.toKString
 import kotlinx.cinterop.value
 import kotlinx.cinterop.wcstr
 import platform.windows.HKEY_CURRENT_USER
+import platform.windows.HKEY_LOCAL_MACHINE
 import platform.windows.KEY_SET_VALUE
 import platform.windows.REG_SZ
 import platform.windows.RRF_RT_REG_SZ
@@ -35,13 +36,16 @@ internal object AutoStart {
     private const val LEGACY_VALUE_NAME = "PairFree"
 
     /** The value now in the Run key under [name], or null when there is none (or it could not be read). */
-    private fun readValue(name: String = VALUE_NAME): String? = memScoped {
+    private fun readValue(name: String = VALUE_NAME, root: platform.windows.HKEY? = HKEY_CURRENT_USER): String? = memScoped {
         val buffer = allocArray<WCHARVar>(4096)
         val size = alloc<UIntVar>()
         size.value = (4096u * 2u)
-        val r = RegGetValueW(HKEY_CURRENT_USER, RUN_KEY.wcstr.ptr, name.wcstr.ptr, RRF_RT_REG_SZ.convert(), null, buffer, size.ptr)
+        val r = RegGetValueW(root, RUN_KEY.wcstr.ptr, name.wcstr.ptr, RRF_RT_REG_SZ.convert(), null, buffer, size.ptr)
         if (r == 0) buffer.toKString() else null
     }
+
+    private fun startsThisIn(root: platform.windows.HKEY?, programPath: String): Boolean =
+        startsThis(readValue(VALUE_NAME, root), programPath) || startsThis(readValue(LEGACY_VALUE_NAME, root), programPath)
 
     /** True when [value] starts this program, under its current or pre-rename file name, from [programPath]'s folder. */
     private fun startsThis(value: String?, programPath: String): Boolean {
@@ -57,6 +61,7 @@ internal object AutoStart {
      * legacy entry pointing elsewhere (another install) is left alone.
      */
     fun migrate(programPath: String) {
+        if (InstallChannelWindows.isPackaged) return
         if (!startsThis(readValue(LEGACY_VALUE_NAME), programPath)) return
         if (setEnabled(true, programPath)) deleteValue(LEGACY_VALUE_NAME)
     }
@@ -70,13 +75,18 @@ internal object AutoStart {
 
     /** True when the Run key starts this program: the value names [programPath]. An entry left by an older install elsewhere does not count. */
     fun isEnabled(programPath: String): Boolean =
-        startsThis(readValue(), programPath) || startsThis(readValue(LEGACY_VALUE_NAME), programPath)
+        startsThisIn(HKEY_CURRENT_USER, programPath) || startsThisIn(HKEY_LOCAL_MACHINE, programPath)
 
     /**
      * Writes the Run entry for [programPath], or removes it. Removing an entry that is not there is not an error. Returns false
      * when the registry could not be changed, so the settings screen shows the entry's real state again.
      */
-    fun setEnabled(enabled: Boolean, programPath: String): Boolean = memScoped {
+    fun setEnabled(enabled: Boolean, programPath: String): Boolean {
+        if (InstallChannelWindows.isPackaged) return false
+        // An all-users Run entry belongs to the installer and needs administrator approval to remove.
+        // Do not pretend the per-user toggle turned it off.
+        if (!enabled && startsThisIn(HKEY_LOCAL_MACHINE, programPath) && !startsThisIn(HKEY_CURRENT_USER, programPath)) return false
+        return memScoped {
         val key = alloc<platform.windows.HKEYVar>()
         if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY.wcstr.ptr, 0u, KEY_SET_VALUE.convert(), key.ptr) != 0) return@memScoped false
         try {
@@ -91,6 +101,7 @@ internal object AutoStart {
             ok
         } finally {
             RegCloseKey(key.value)
+        }
         }
     }
 }

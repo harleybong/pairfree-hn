@@ -106,6 +106,9 @@
     <string name="desktop_update_failed">No se pudo buscar ni instalar una actualización: %1$s</string>
     <string name="desktop_update_open_page">Abrir la página de la versión</string>
     <string name="desktop_update_no_key">Esta copia de Sonin no tiene una clave para comprobar las descargas, así que no puede instalar una actualización por sí misma.</string>
+    <string name="desktop_update_store">Esta copia vino de Microsoft Store, así que las actualizaciones las instala la tienda.</string>
+    <string name="desktop_update_open_store">Abrir actualizaciones de Microsoft Store</string>
+    <string name="desktop_update_all_users">Esta copia se instaló para todos los usuarios. Instalar ejecuta el instalador firmado para todos los usuarios y pide aprobación de administrador; el alcance se mantiene.</string>
     <string name="desktop_update_sidebar">Actualización disponible</string>
     <string name="desktop_sidebar_footer">Solo el dispositivo conectado aparece en el menú. Cerrar va a la bandeja, sin marco fantasma.</string>
     <string name="desktop_no_device_present">Ningún auricular conectado</string>

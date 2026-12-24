@@ -84,6 +84,12 @@ internal object SoninToast {
      * is set on it. A portable copy with no shortcut gets one, since without
      * it Windows would show the toast under a generic name or not at all.
      */
+    /** A Microsoft Store package already carries the toast identity Windows reads from the manifest. */
+    fun usePackageIdentity(): Boolean {
+        identityReady = true
+        return true
+    }
+
     fun ensureIdentity(programPath: String): Boolean {
         if (identityReady) return true
         val setId = GetProcAddress(LoadLibraryW("shell32.dll"), "SetCurrentProcessExplicitAppUserModelID")

@@ -4,6 +4,7 @@
 # the .sig beside each; upload all four to the release (docs/DESKTOP.md, section 7).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File desktop\build-windows.ps1 [-Key E:\Builds\releases\pairfree-update.pem]
+# With -Key, Sonin.exe, PairFree.exe and sonin-v<version>-setup.exe each get a .sig; upload all of them.
 #
 # For a release build from a fresh clone of the tag, run this from that clone's folder (the mirror step is skipped when -Mirror is off).
 param(
@@ -52,6 +53,11 @@ if ($iscc) {
     $setup = Join-Path $dist "sonin-v$version-setup.exe"
     $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
     "{0}  {1}  ({2:N1} MB)" -f $setupHash, $setup, ((Get-Item $setup).Length / 1MB)
+    if ($Key -ne "") {
+        & python (Join-Path $repo "tools\release_signing.py") sign $setup --private $Key
+        if ($LASTEXITCODE -ne 0) { throw "installer signing failed" }
+        Write-Host "signed installer: $setup.sig"
+    }
 } else {
     Write-Warning "Inno Setup (ISCC.exe) not found: the installer was not built; the exe is in $dist"
 }

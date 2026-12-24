@@ -48,6 +48,8 @@ import io.github.omegadestroyer.pairfree.protocol.SettingTab
 import io.github.omegadestroyer.pairfree.shell.SettingWords
 import io.github.omegadestroyer.pairfree.shell.APP_VERSION
 import io.github.omegadestroyer.pairfree.shell.ReleaseInfo
+import io.github.omegadestroyer.pairfree.shell.InstallChannel
+import io.github.omegadestroyer.pairfree.shell.InstallChannels
 import io.github.omegadestroyer.pairfree.shell.Updates
 import io.github.omegadestroyer.pairfree.shell.BUILT_IN_LOOKS
 import io.github.omegadestroyer.pairfree.shell.CloseAction
@@ -161,11 +163,14 @@ interface Host {
     /** Sets whether the program starts with the system; false when it could not be changed, so the settings screen shows the entry's real state again. */
     fun setAutoStart(enabled: Boolean): Boolean = false
 
+    /** How this copy was installed; Store and all-users copies never swap the exe themselves. */
+    val updateChannel: InstallChannel get() = InstallChannel.GITHUB_PER_USER
+
     /** True when this copy has a key to check a downloaded update with, so it may install one. */
     val canInstallUpdates: Boolean
 
-    /** False where this system's version cannot ask for the latest release yet, so the first run does not offer it. */
-    val canCheckUpdates: Boolean get() = true
+    /** False for a Microsoft Store copy, whose updates come from the Store, never from GitHub. */
+    val canCheckUpdates: Boolean get() = InstallChannels.canCheckGitHub(updateChannel)
 
     /** Asks GitHub for the latest release ([Updates.LATEST_URL]); null when it could not be read. Blocks: call from [background]. */
     fun fetchLatestRelease(): ReleaseInfo?
@@ -332,6 +337,7 @@ class DesktopApp(
 
     /** Looks for a newer release on GitHub, in the background. Only when the user allowed it or pressed Check now. */
     fun checkForUpdate() {
+        if (!host.canCheckUpdates) return
         if (update == UpdateState.Checking || update == UpdateState.Installing) return
         update = UpdateState.Checking
         invalidate()
@@ -1828,6 +1834,15 @@ class DesktopApp(
 
     private fun updatesPanel(theme: Theme): Widget {
         val s = strings
+        if (host.updateChannel == InstallChannel.MICROSOFT_STORE) {
+            return Panel(Column(listOf(
+                Label(s.text("desktop_update_title"), theme.labelFont, theme.label, caps = true),
+                Label(s.text("desktop_update_store"), theme.small, theme.secondaryText),
+                Button(s.text("desktop_update_open_store"), "open_store_updates", primary = true) {
+                    host.openUrl("ms-windows-store://downloadsandupdates")
+                },
+            ), 10f))
+        }
         val checking = update == UpdateState.Checking || update == UpdateState.Installing
         val rows = mutableListOf<Widget>(
             Label(s.text("desktop_update_title"), theme.labelFont, theme.label, caps = true),
@@ -1845,7 +1860,12 @@ class DesktopApp(
             is UpdateState.Failed -> rows += Label(s.text("desktop_update_failed", u.why), theme.small, theme.destructive)
             is UpdateState.Available -> {
                 rows += Label(s.text("desktop_update_available", u.release.version), theme.body, theme.accent)
-                if (host.canInstallUpdates && u.release.programUrl != null && u.release.signatureUrl != null) {
+                if (host.updateChannel == InstallChannel.GITHUB_ALL_USERS) {
+                    rows += Label(s.text("desktop_update_all_users"), theme.small, theme.secondaryText)
+                    if (host.canInstallUpdates && u.release.setupUrl != null && u.release.setupSignatureUrl != null) {
+                        rows += Button(s.text("desktop_update_install"), "install_update", primary = true) { installUpdate(u.release) }
+                    }
+                } else if (host.canInstallUpdates && u.release.programUrl != null && u.release.signatureUrl != null) {
                     rows += Button(s.text("desktop_update_install"), "install_update", primary = true) { installUpdate(u.release) }
                 } else if (!host.canInstallUpdates) {
                     rows += Label(s.text("desktop_update_no_key"), theme.small, theme.secondaryText)

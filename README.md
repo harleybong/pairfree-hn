@@ -67,13 +67,13 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | **Windows** 10 or 11, 64-bit | `sonin-v<version>-setup.exe` (installer) or portable `Sonin.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v3.0.2. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v3.0.3. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 
 ## Why PairFree
 
-- **No account, no tracking.** Nothing to sign up for. The apps contact GitHub only for the update check and open Ko-fi only when you tap it.
+- **No account, no tracking.** Nothing to sign up for. The apps contact GitHub only for the update check and open Ko-fi only when you tap it. The [privacy policy](docs/PRIVACY.md) says the same in Portuguese, English and Spanish.
 - **Nothing leaves your phone or computer** unless you share it yourself, such as a device report or an equalizer profile. No ads, no analytics, no
   crash reports. (The update check asks GitHub for this fork's latest release and sends nothing about you or your earbuds.)
 - **One app instead of a drawer full of them.** Every brand gets the same screens.
