@@ -333,7 +333,7 @@ map_sonames() {
     if [ -n "$_pkgs" ]; then
         _found=
         for _p in $_pkgs; do
-            if pkg_available "$_p"; then
+            if [ -n "${PRINT_LIST:-}" ] || pkg_available "$_p"; then
                 _found="$_found $_p"
             fi
         done

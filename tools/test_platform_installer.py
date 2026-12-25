@@ -52,7 +52,7 @@ class WindowsPlatformTest(unittest.TestCase):
     def test_mutex_before_migration_and_section_is_forwarded(self):
         self.assertLess(self.main.index("acquireSingleInstance"), self.main.index("migrateProgramName"))
         self.assertLess(self.main.index("acquireSingleInstance"), self.main.index("afterUpdateCleanUp"))
-        self.assertIn("sectionCode(section).toUInt()", self.window)
+        self.assertIn("sectionCode(section).toULong()", self.window)
         self.assertIn("app?.openSection(it)", self.window)
 
     def test_client_area_860x720_and_position_clamped_and_kept(self):
