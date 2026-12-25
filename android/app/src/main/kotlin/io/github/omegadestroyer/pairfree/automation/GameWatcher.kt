@@ -74,15 +74,32 @@ private fun androidClassesItGame(context: Context, packageName: String): Boolean
  * the screen is off, or a system overlay (the shade, a permission dialog) is in front,
  * so a glance at notifications never reads as leaving the game.
  */
-internal fun foregroundPackage(context: Context, nowMs: Long, lookbackMs: Long = LOOKBACK_MS): String? {
-    if (!Automation.hasUsageAccess(context)) return null
+internal fun foregroundPackage(context: Context, nowMs: Long, lookbackMs: Long = LOOKBACK_MS): String? =
+    (foregroundReading(context, nowMs, lookbackMs) as? ForegroundReading.App)?.packageName
+
+/**
+ * What one usage-events read could tell: the app in front, that nothing
+ * could be read (screen off, no usage access, Sonin or a system overlay in
+ * front, which holds the game state), or that no app resumed inside the
+ * window (a game open for hours, where the last package seen stands).
+ * Telling the last two apart is what stops a reconnect, with Sonin itself
+ * in front, from reading as leaving the game.
+ */
+internal sealed interface ForegroundReading {
+    data class App(val packageName: String) : ForegroundReading
+    data object Unreadable : ForegroundReading
+    data object NothingResumed : ForegroundReading
+}
+
+internal fun foregroundReading(context: Context, nowMs: Long, lookbackMs: Long = LOOKBACK_MS): ForegroundReading {
+    if (!Automation.hasUsageAccess(context)) return ForegroundReading.Unreadable
     val power = context.getSystemService(PowerManager::class.java)
-    if (power != null && !power.isInteractive) return null
-    val usage = context.getSystemService(UsageStatsManager::class.java) ?: return null
+    if (power != null && !power.isInteractive) return ForegroundReading.Unreadable
+    val usage = context.getSystemService(UsageStatsManager::class.java) ?: return ForegroundReading.Unreadable
     val events = try {
         usage.queryEvents(nowMs - lookbackMs, nowMs)
     } catch (_: RuntimeException) {
-        return null
+        return ForegroundReading.Unreadable
     }
     val event = UsageEvents.Event()
     var resumed: String? = null
@@ -99,9 +116,9 @@ internal fun foregroundPackage(context: Context, nowMs: Long, lookbackMs: Long =
             }
         }
     }
-    val pkg = resumed ?: return null
-    if (pkg == context.packageName || pkg in SYSTEM_OVERLAYS) return null
-    return pkg
+    val pkg = resumed ?: return ForegroundReading.NothingResumed
+    if (pkg == context.packageName || pkg in SYSTEM_OVERLAYS) return ForegroundReading.Unreadable
+    return ForegroundReading.App(pkg)
 }
 
 private val SYSTEM_OVERLAYS = setOf(
@@ -132,9 +149,6 @@ class GameWatcherService : Service() {
     /** The last package read in front, held while usage events have nothing newer. */
     private var lastForeground: String? = null
 
-    /** Rules already told their usage access went away, so the notice comes once. */
-    private val toldNoAccess = mutableSetOf<Long>()
-
     /** The first poll reads further back, so a game already open for a while is found. */
     private var firstPoll = true
 
@@ -150,6 +164,12 @@ class GameWatcherService : Service() {
         )
         if (!watching) {
             watching = true
+            // A fresh watch (the earbuds reconnected, the process restarted)
+            // starts from what can be read now: a package remembered from
+            // before the disconnect must not decide the first readings.
+            lastForeground = null
+            firstPoll = true
+            states.clear()
             scope.launch { watch() }
         }
         return START_NOT_STICKY
@@ -171,36 +191,44 @@ class GameWatcherService : Service() {
         val rules = store.rules().filter { it.enabled && it.trigger == AutomationTrigger.GAME && it.hasGameApps }
         if (rules.isEmpty()) return false
         if (!Automation.hasUsageAccess(this)) {
-            // The permission went away under a live rule: say so once per rule, then stop.
+            // The permission went away under a live rule: say so once per
+            // rule and device, remembered across restarts, then stop.
             for (rule in rules) {
-                if (toldNoAccess.add(rule.id)) {
+                if (!store.noAccessTold(rule)) {
+                    store.setNoAccessTold(rule, true)
                     Automation.notifySkipped(this, rule, getString(R.string.automation_game_no_access_body, rule.deviceName))
                 }
             }
             return false
         }
+        for (rule in rules) store.setNoAccessTold(rule, false)
         val here = rules.filter { Automation.earbudsHere(this, it) }
         if (here.isEmpty()) {
+            lastForeground = null
             // Earbuds gone: a game left meanwhile is settled when they return, because
             // the kept in-game state survives and the first readings after reconnect
             // read the app in front then. Nothing polls meanwhile.
             return false
         }
-        val foreground = foregroundPackage(
+        val foreground = foregroundReading(
             this, System.currentTimeMillis(),
             if (firstPoll) FIRST_LOOKBACK_MS else LOOKBACK_MS,
         )
         firstPoll = false
-        if (foreground != null) lastForeground = foreground
+        if (foreground is ForegroundReading.App) lastForeground = foreground.packageName
         for (rule in here) {
             val state = states.getOrPut(rule.id) { GameWatchState(inGame = store.inGame(rule.id)) }
-            val reading = when {
-                foreground == null && lastForeground == null -> null
-                else -> isGameApp(
-                    rule,
-                    foreground ?: lastForeground!!,
-                    androidClassesItGame(this, foreground ?: lastForeground!!),
+            val reading = when (foreground) {
+                is ForegroundReading.App -> isGameApp(
+                    rule, foreground.packageName,
+                    androidClassesItGame(this, foreground.packageName),
                 )
+                // Sonin, the shade or a dark screen in front holds the state:
+                // reconnecting through Sonin's own screens never leaves a game.
+                ForegroundReading.Unreadable -> null
+                ForegroundReading.NothingResumed -> lastForeground?.let { pkg ->
+                    isGameApp(rule, pkg, androidClassesItGame(this, pkg))
+                }
             }
             val (next, transition) = gameReading(state, reading)
             states[rule.id] = next

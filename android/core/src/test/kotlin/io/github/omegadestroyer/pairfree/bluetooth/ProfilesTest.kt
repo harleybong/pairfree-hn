@@ -293,4 +293,37 @@ class ProfilesTest {
         assertFalse(gate.claim())
         assertFalse(gate.claim())
     }
+
+    @Test
+    fun anEditedProfileIsKnownFromANeverEditedOne() {
+        val store = ProfileStore(MemoryStore(), "AA:01")
+        assertFalse(store.has(UseProfile.GAME))
+        store.save(UseProfile.GAME, ProfileSettings(gameMode = true))
+        assertTrue(store.has(UseProfile.GAME))
+        assertFalse(store.has(UseProfile.MUSIC))
+        store.reset(UseProfile.GAME)
+        assertFalse(store.has(UseProfile.GAME))
+    }
+
+    @Test
+    fun currentRowsSeedEditingAndEqStaysInRange() {
+        val rows = groups(
+            Setting.Choice("eq_preset", "b", listOf("a", "b", "c")),
+            Setting.Toggle("wind_detection", true),
+        )
+        val now = Profiles.currentSettings(state(game = true, anc = 1), rows)
+        assertEquals(true, now.gameMode)
+        assertEquals(1, now.eqPreset)
+        assertEquals(true, now.wind)
+        assertNull(now.ldac)
+        // An index past this model's row is brought into range; a setting
+        // the model lacks becomes keep, not a value nothing can apply.
+        val fitted = Profiles.forModel(
+            ProfileSettings(gameMode = true, ldac = true, eqPreset = 9, wind = false),
+            state(game = false), rows,
+        )
+        assertEquals(2, fitted.eqPreset)
+        assertNull(fitted.ldac)
+        assertEquals(false, fitted.wind)
+    }
 }

@@ -107,6 +107,10 @@ fun main(args: Array<String>) {
         SystemFileSystem.sink(Path(programFolder(), "le-probe.txt")).buffered().use { it.writeString(text) }
         return
     }
+    // Single instance first, before any migration or update clean-up: a second start only asks the
+    // running copy to show itself, in the section its --tab= named, and ends without touching anything.
+    val section = args.firstOrNull { it.startsWith("--tab=") }?.removePrefix("--tab=")
+    if (!io.github.omegadestroyer.pairfree.windows.acquireSingleInstance(section, "--restarted" in args)) return
     if (!io.github.omegadestroyer.pairfree.windows.isMicrosoftStoreInstall()) {
         if (io.github.omegadestroyer.pairfree.windows.migrateProgramName()) return
         io.github.omegadestroyer.pairfree.windows.afterUpdateCleanUp("--restarted" in args)
@@ -121,10 +125,10 @@ fun main(args: Array<String>) {
         val transport = WindowsTransport(settings)
         val connection = EarbudsConnection(scope, transport, WindowsTransport.platform, textStore = settings)
         io.github.omegadestroyer.pairfree.brands.WmKeys.store = settings
-        val equalizer = Equalizer(settings, scope, { frames -> connection.sendEq(frames) }, { DesktopStrings(settings.language).text("eq_imported_name") })
+        val equalizer = Equalizer(settings, scope, { frames -> connection.sendEq(frames) }, { DesktopStrings(io.github.omegadestroyer.pairfree.windows.effectiveLanguageTag(settings.language)).text("eq_imported_name") })
         val opener = EqOpener(connection, equalizer, scope)
         val app = DesktopApp(connection, equalizer, settings, host, ::windowsColors, invalidate) { block -> scope.launch { block() } }
-        app.openSection(args.firstOrNull { it.startsWith("--tab=") }?.removePrefix("--tab="))
+        app.openSection(section)
         scope.launch {
             combine(connection.status, connection.state) { s, e -> s to e }.collect { (status, state) ->
                 // The equalizer opens for the connected earbuds as Android's screens open it, and a new channel gets the curve this computer last set.

@@ -40,6 +40,29 @@ class DesktopStrings(tag: String?) {
      */
     fun presetLabel(name: String): String = presetKeys[name]?.let { text(it) } ?: name
 
+    /**
+     * An update failure in this language, from the English detail the system
+     * layer reported ("download failed", "could not start the installer"):
+     * the known details become the localized check, download or install
+     * sentence, and an unknown detail is kept as the detail of the localized
+     * failure line instead of standing alone in English.
+     */
+    fun updateFailure(detail: String?): String {
+        val why = detail?.trim().orEmpty()
+        val lower = why.lowercase()
+        return when {
+            why.isEmpty() -> text("app_update_check_failed")
+            // The system layer's own word, in whichever language it reported it.
+            "cancel" in lower -> text("desktop_update_cancelled")
+            "download" in lower -> text("app_update_download_failed")
+            "installer" in lower || "install" in lower || "move" in lower || "put the new program" in lower ->
+                text("app_update_install_failed")
+            "github" in lower || "check" in lower || "fetch" in lower || "network" in lower ->
+                text("app_update_check_failed")
+            else -> text("desktop_update_failed", why)
+        }
+    }
+
     companion object {
         /** English preset name to its key in the strings table, read once from the English file. */
         private val presetKeys: Map<String, String> by lazy {
@@ -49,12 +72,21 @@ class DesktopStrings(tag: String?) {
         /** The languages built in, as tags, English first. */
         val languages: List<String> get() = StringTables.tags
 
-        /** The built-in language for a tag the user chose or the computer reports ("pt-BR", "fa_IR", null): the whole tag, else its language, else English. */
+        /**
+         * The built-in language for a tag the user chose or the computer
+         * reports ("pt-BR", "pt_PT.UTF-8", "es-MX", "fa_IR", null): the
+         * whole tag where it is built in, else the built-in tag with the
+         * same language prefix (every Portuguese system gets pt-BR, every
+         * Spanish one es, every English one en), else English.
+         */
         fun resolve(tag: String?): String {
-            val t = tag?.replace('_', '-') ?: return "en"
+            val t = tag?.trim()?.replace('_', '-')
+                ?.substringBefore('.')?.substringBefore('@')?.substringBefore(':')
+                ?.takeIf { it.isNotEmpty() && !it.equals("system", true) && !it.equals("C", true) && !it.equals("POSIX", true) }
+                ?: return "en"
             languages.firstOrNull { it.equals(t, ignoreCase = true) }?.let { return it }
             val base = t.substringBefore('-')
-            return languages.firstOrNull { it.equals(base, ignoreCase = true) } ?: "en"
+            return languages.firstOrNull { it.substringBefore('-').equals(base, ignoreCase = true) } ?: "en"
         }
 
         /** Android's format places: `%s` and `%d` in order, `%1$s` by number, `%%` for a percent sign. */

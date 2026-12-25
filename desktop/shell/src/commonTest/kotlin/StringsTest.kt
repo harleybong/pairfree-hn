@@ -30,8 +30,14 @@ class StringsTest {
     @Test
     fun tagsResolveToTheBuiltInLanguages() {
         assertEquals("fa", DesktopStrings.resolve("fa_IR"))
+        // The language prefix decides where the exact region is not built in.
+        assertEquals("pt-BR", DesktopStrings.resolve("pt_PT.UTF-8"))
+        assertEquals("pt-BR", DesktopStrings.resolve("pt"))
+        assertEquals("es", DesktopStrings.resolve("es-MX"))
+        assertEquals("en", DesktopStrings.resolve("en-GB"))
         assertEquals("en", DesktopStrings.resolve("xx"))
         assertEquals("en", DesktopStrings.resolve(null))
+        assertEquals("en", DesktopStrings.resolve("system"))
         assertTrue("fa" in DesktopStrings.languages && DesktopStrings.languages.first() == "en")
     }
 
@@ -58,5 +64,30 @@ class StringsTest {
         val fa = DesktopStrings("fa")
         assertEquals("Sonin", fa.text("app_name"))
         assertTrue(fa.text("app_language_title") != "app_language_title")
+    }
+
+    @Test
+    fun updateFailuresAreLocalized() {
+        val pt = DesktopStrings("pt-PT")
+        assertEquals("pt-BR", pt.tag)
+        assertTrue(pt.updateFailure("download failed").contains("baixar"))
+        assertTrue(pt.updateFailure("could not start the installer").contains("instalador"))
+        assertTrue(pt.updateFailure("GitHub").contains("verificar"))
+        assertTrue(DesktopStrings("es-MX").updateFailure("signature download failed").contains("descargar"))
+        // A cancelled download says so in the language in use, whichever
+        // language the system layer reported it in.
+        assertTrue(pt.updateFailure("cancelled").contains("cancelado"))
+        assertTrue(DesktopStrings("es").updateFailure("cancelado").contains("canceló"))
+        assertTrue(DesktopStrings("en").updateFailure("cancelado").contains("cancelled"))
+    }
+
+    @Test
+    fun theDesktopOnlyTextsExistInTheThreeLanguages() {
+        for (tag in listOf("en", "pt-BR", "es")) {
+            val strings = DesktopStrings(tag)
+            for (key in listOf("desktop_autostart_all_users", "automation_notice_dismiss", "desktop_update_cancelled")) {
+                assertTrue(strings.text(key) != key, "$tag lacks $key")
+            }
+        }
     }
 }

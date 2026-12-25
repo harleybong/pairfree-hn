@@ -71,3 +71,50 @@ internal fun bluetoothSettingsCommands(desktop: String): List<List<String>> {
     val first = if (desktop.contains("KDE", ignoreCase = true)) listOf(kde, gnome) else listOf(gnome, kde)
     return first + listOf(listOf("blueman-manager"))
 }
+
+/**
+ * Runs [command] and waits, calling [onTick] while it runs and killing it when [isCancelled] says so.
+ * True only when it ended well. For the update download, which is long enough to need progress and a
+ * way out; the output is not read, so this is for commands that write to a file.
+ */
+internal fun runCancellable(command: List<String>, isCancelled: () -> Boolean, onTick: () -> Unit): Boolean {
+    val pid = platform.posix.fork()
+    if (pid < 0) return false
+    if (pid == 0) {
+        // The child: replace itself with the command, searching the PATH as capture() does.
+        memScoped {
+            val args = argv(command)
+            platform.posix.execvp(command.first(), args)
+        }
+        platform.posix._exit(127)
+    }
+    while (true) {
+        if (isCancelled()) {
+            platform.posix.kill(pid, platform.posix.SIGTERM)
+            platform.posix.waitpid(pid, null, 0)
+            return false
+        }
+        val status = memScoped {
+            val value = alloc<IntVar>()
+            val done = platform.posix.waitpid(pid, value.ptr, platform.posix.WNOHANG)
+            if (done == pid) value.value else null
+        }
+        if (status != null) return (status and 0x7f) == 0 && ((status shr 8) and 0xff) == 0
+        onTick()
+        platform.posix.usleep(100_000u)
+    }
+}
+
+/** What [command] printed and the code it ended with, or null when it could not be started. */
+internal fun captureWithCode(command: List<String>): Pair<String, Int>? = memScoped {
+    val out = alloc<CPointerVar<ByteVar>>()
+    out.value = null
+    val status = alloc<IntVar>()
+    val error = alloc<CPointerVar<GError>>()
+    error.value = null
+    val started = g_spawn_sync(null, argv(command), null, G_SPAWN_SEARCH_PATH, null, null, out.ptr, null, status.ptr, error.ptr)
+    error.value?.let { g_error_free(it) }
+    val text = out.value?.toKString().orEmpty()
+    out.value?.let { g_free(it) }
+    if (started == 0) null else text to ((status.value shr 8) and 0xff)
+}

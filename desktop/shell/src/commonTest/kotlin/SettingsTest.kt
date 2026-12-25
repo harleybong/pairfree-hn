@@ -114,4 +114,41 @@ class SettingsTest {
         assertEquals("line1\nline2\ttab \"q\" \\ back", back["store", "a key with spaces"])
         assertEquals("plain 'single'", back["store", "k2"])
     }
+
+    @Test
+    fun concurrentWritesKeepEveryChangeAndLeaveNoTemporaryFile() {
+        val dir = folder("concurrent")
+        val file = Path(dir, "PairFree.toml")
+        val s = DesktopSettings(file)
+        // The window thread and the connection threads at once: bounds,
+        // choices and store texts, none losing another's change.
+        runThreads(8) { n ->
+            repeat(25) { i ->
+                s.put("key_$n", "value_$i")
+                s.windowBounds = listOf(n, i, 800, 600)
+                s.look = if ((n + i) % 2 == 0) "sonin" else "studio"
+                s.get("key_$n")
+            }
+        }
+        val again = DesktopSettings(file)
+        for (n in 0 until 8) assertEquals("value_24", again.get("key_$n"))
+        assertNotNull(again.windowBounds)
+        assertNull(s.writeError)
+        assertTrue(
+            SystemFileSystem.list(dir).none { it.name.contains(".tmp.") },
+            "temporary files left: ${SystemFileSystem.list(dir)}",
+        )
+    }
+
+    @Test
+    fun qcyNoticeIsRememberedPerDevice() {
+        val s = DesktopSettings(Path(folder("qcy-notice"), "PairFree.toml"))
+        assertEquals(false, s.qcyTrayNoticeShownFor("AA:BB"))
+        s.markQcyTrayNoticeShown("AA:BB")
+        assertTrue(s.qcyTrayNoticeShownFor("aa:bb"))
+        assertEquals(false, s.qcyTrayNoticeShownFor("CC:DD"))
+    }
 }
+
+/** Runs [block] on [count] real threads and waits for all of them. */
+expect fun runThreads(count: Int, block: (Int) -> Unit)

@@ -78,7 +78,7 @@ class ProfileStore(private val store: TextStore, private val address: String) {
             multipoint = bool("multipoint"),
             ldac = bool("ldac"),
             ancMode = number("anc")?.takeIf { it in Command.ANC_MODE.labels },
-            eqPreset = number("eq")?.takeIf { it >= 0 },
+            eqPreset = number("eq")?.takeIf { it in 0..MAX_EQ_PRESET },
             wind = bool("wind"),
         )
     }
@@ -97,7 +97,18 @@ class ProfileStore(private val store: TextStore, private val address: String) {
         store.put(key(profile), "")
     }
 
+    /** True where [profile] was edited and kept for this device, as [load] reads it; reset counts as never edited. */
+    fun has(profile: UseProfile): Boolean {
+        val text = store.get(key(profile))?.takeIf { it.isNotEmpty() } ?: return false
+        return text.split(';').any { it.indexOf('=') > 0 }
+    }
+
     private fun key(profile: UseProfile): String = "use_profile_" + profile.name.lowercase() + "_" + address
+
+    private companion object {
+        /** No model's preset row comes near this; a larger stored index is a corrupt text, not a preset. */
+        const val MAX_EQ_PRESET = 256
+    }
 }
 
 /** The profiles' shared rules: the preview's defaults, the restart warning and the active mark. */
@@ -153,6 +164,50 @@ object Profiles {
      */
     fun activeProfile(state: EarbudState, groups: List<SettingGroup>, store: ProfileStore): UseProfile? =
         UseProfile.entries.firstOrNull { profile -> matches(store.load(profile), state, groups) }
+
+    /**
+     * The settings the earbuds hold right now, read from the current state and
+     * rows: what an edit screen seeds from where a profile was never edited,
+     * so the rows it offers are the model's own and the values are the ones
+     * in force, not defaults for another model. Null where the model does
+     * not report that setting at all.
+     */
+    fun currentSettings(state: EarbudState, groups: List<SettingGroup>): ProfileSettings = ProfileSettings(
+        gameMode = switchNow(state, groups, Command.GAME_MODE, GAME_KEYS),
+        multipoint = switchNow(state, groups, Command.MULTIPOINT, MULTIPOINT_KEYS),
+        ldac = switchNow(state, groups, Command.LDAC, LDAC_KEYS),
+        ancMode = ancNow(state, groups),
+        eqPreset = eqNow(groups),
+        wind = toggleRow(groups, WIND_KEYS)?.on,
+    )
+
+    /**
+     * [settings] as this model can take it, for the edit screen and for
+     * applying: an EQ preset index outside the current row's options is
+     * brought into range (the row may have shrunk since the profile was
+     * edited on another model), and a setting the model has no row or
+     * command for becomes "keep" instead of a value nothing can apply.
+     * Where the rows are not known yet (empty), [settings] stands as it is.
+     */
+    fun forModel(settings: ProfileSettings, state: EarbudState, groups: List<SettingGroup>): ProfileSettings {
+        if (groups.isEmpty() && state.values.isEmpty()) return settings
+        val eq = eqRow(groups)
+        return settings.copy(
+            gameMode = settings.gameMode.takeIf { switchNow(state, groups, Command.GAME_MODE, GAME_KEYS) != null },
+            multipoint = settings.multipoint.takeIf { switchNow(state, groups, Command.MULTIPOINT, MULTIPOINT_KEYS) != null },
+            ldac = settings.ldac.takeIf { switchNow(state, groups, Command.LDAC, LDAC_KEYS) != null },
+            ancMode = settings.ancMode?.takeIf { wanted ->
+                Command.ANC_MODE in state.values ||
+                    (ancRow(groups)?.let { row -> ancOption(row, wanted) } != null)
+            },
+            eqPreset = when {
+                settings.eqPreset == null -> null
+                eq == null || eq.options.isEmpty() -> null
+                else -> settings.eqPreset.coerceIn(eq.options.indices)
+            },
+            wind = settings.wind.takeIf { toggleRow(groups, WIND_KEYS) != null },
+        )
+    }
 
     private fun matches(settings: ProfileSettings, state: EarbudState, groups: List<SettingGroup>): Boolean {
         var readable = 0

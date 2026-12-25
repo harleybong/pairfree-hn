@@ -4025,6 +4025,7 @@
     <string name="preview_anc_adaptive">Adaptativo, relido do fone</string>
     <string name="preview_anc_transparency">Transparência</string>
     <string name="preview_anc_off">Desligado</string>
+    <string name="preview_anc_unknown">Desconhecido</string>
     <string name="preview_game_note">Latência baixa, com multipoint junto</string>
     <string name="preview_game_note_solo">Latência baixa</string>
     <string name="preview_multipoint_note">Celular e PC ao mesmo tempo</string>
@@ -4039,4 +4040,12 @@
     <string name="automation_default_name_game">%1$s ao abrir um jogo</string>
     <string name="automation_default_name_time">%1$s por horário</string>
     <string name="automation_default_name_place">%1$s por lugar</string>
+    <string name="desktop_capture_unavailable">Gravar o EQ do app oficial para adicionar aqui é só no Android; neste computador, importe um arquivo de EQ.</string>
+    <string name="desktop_hearing_unavailable">O teste de audição da própria marca é só no Android por enquanto; não está disponível neste computador.</string>
+    <string name="desktop_devices_empty">Estes fones não informaram nenhum aparelho lembrado.</string>
+    <string name="desktop_settings_write_error">Não deu para gravar o arquivo de ajustes: %1$s. As mudanças ficam na memória até dar.</string>
+    <string name="desktop_settings_notes">Linhas do arquivo de ajustes que não foram entendidas: %1$s</string>
+    <string name="desktop_autostart_all_users">Esta cópia foi instalada para todos os usuários, então iniciar junto com o Windows é definido pelo instalador para todo mundo e não dá para mudar aqui. Reinstalar o Sonin pode mudar isso.</string>
+    <string name="automation_notice_dismiss">Não mostrar de novo para esta regra</string>
+    <string name="desktop_update_cancelled">O download da atualização foi cancelado.</string>
 </resources>

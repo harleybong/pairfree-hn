@@ -27,9 +27,10 @@ import platform.windows.WCHARVar
 
 /**
  * Proves how this Windows copy was installed. A Store/MSIX copy has package identity; the GitHub
- * installer writes its chosen scope under Software\Sonin in HKCU (only me) or HKLM (all users).
- * The marker is read from the hive that matches the program path first, then the other hive, so an
- * explicit second install in the other scope cannot silently change this copy's update route.
+ * installer writes its chosen scope under Software\Sonin in HKCU (only me) or HKLM (all users),
+ * together with the folder it installed into. The marker only counts for the copy in that folder:
+ * a portable copy elsewhere, or a second install in the other scope, never inherits another copy's
+ * scope or update route.
  */
 internal object InstallChannelWindows {
     private const val APPMODEL_ERROR_NO_PACKAGE = 15700
@@ -53,14 +54,14 @@ internal object InstallChannelWindows {
         }
     }
 
-    private fun readScope(root: platform.windows.HKEY?): String? = memScoped {
-        val buffer = allocArray<WCHARVar>(64)
+    private fun readMarker(root: platform.windows.HKEY?, name: String): String? = memScoped {
+        val buffer = allocArray<WCHARVar>(1024)
         val size = alloc<UIntVar>()
-        size.value = (64u * 2u)
+        size.value = (1024u * 2u)
         val result = RegGetValueW(
             root,
             "Software\\Sonin".wcstr.ptr,
-            "InstallScope".wcstr.ptr,
+            name.wcstr.ptr,
             RRF_RT_REG_SZ.convert(),
             null,
             buffer,
@@ -69,13 +70,30 @@ internal object InstallChannelWindows {
         if (result == 0) buffer.toKString() else null
     }
 
+    /** The scope a hive's marker claims for the copy in [programPath]'s folder, or null when it is another copy's. */
+    private fun scopeIn(root: platform.windows.HKEY?, programPath: String): String? {
+        val scope = readMarker(root, "InstallScope") ?: return null
+        val dir = readMarker(root, "InstallDir") ?: return null
+        return if (sameFolder(dir, programPath.substringBeforeLast('\\', ""))) scope else null
+    }
+
     private fun installerScope(programPath: String): String? {
         val programFiles = listOf("C:\\Program Files\\", "C:\\Program Files (x86)\\")
         val looksAllUsers = programFiles.any { programPath.startsWith(it, ignoreCase = true) } &&
             !programPath.contains("\\WindowsApps\\", ignoreCase = true)
-        return if (looksAllUsers) readScope(HKEY_LOCAL_MACHINE) ?: readScope(HKEY_CURRENT_USER)
-        else readScope(HKEY_CURRENT_USER) ?: readScope(HKEY_LOCAL_MACHINE)
+        // Both markers are tied to their folder, so trying the likelier hive first can no longer pick
+        // up the other install's scope: only this folder's marker answers.
+        return if (looksAllUsers) scopeIn(HKEY_LOCAL_MACHINE, programPath) ?: scopeIn(HKEY_CURRENT_USER, programPath)
+        else scopeIn(HKEY_CURRENT_USER, programPath) ?: scopeIn(HKEY_LOCAL_MACHINE, programPath)
     }
+}
+
+/** True when two folder paths name the same folder, however they are written. */
+internal fun sameFolder(a: String, b: String): Boolean {
+    fun normalize(path: String) = path.trim().trim('"').replace('/', '\\').trimEnd('\\')
+    val left = normalize(a)
+    val right = normalize(b)
+    return left.isNotEmpty() && left.equals(right, ignoreCase = true)
 }
 
 /** True for a Microsoft Store/MSIX copy, whose program folder and update route belong to Windows. */

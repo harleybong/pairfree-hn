@@ -95,13 +95,60 @@ internal object SoninToast {
         val setId = GetProcAddress(LoadLibraryW("shell32.dll"), "SetCurrentProcessExplicitAppUserModelID")
             ?.reinterpret<CFunction<(CPointer<WCHARVar>?) -> Int>>()
         if (setId == null || memScoped { setId(APP_USER_MODEL_ID.wcstr.ptr) } != 0) return false
-        val programs = env("APPDATA")?.let { "$it\\Microsoft\\Windows\\Start Menu\\Programs" } ?: return false
-        val linkPath = "$programs\\Sonin.lnk"
-        identityReady = writeShortcut(linkPath, programPath)
+        val appData = env("APPDATA") ?: return false
+        val programData = env("ProgramData")
+        val rootLink = "$appData\\Microsoft\\Windows\\Start Menu\\Programs\\Sonin.lnk"
+        val candidates = listOfNotNull(
+            "$appData\\Microsoft\\Windows\\Start Menu\\Programs\\Sonin\\Sonin.lnk",
+            programData?.let { "$it\\Microsoft\\Windows\\Start Menu\\Programs\\Sonin\\Sonin.lnk" },
+            rootLink,
+        ).filter { SystemFileSystem.exists(Path(it)) }
+        // The installer's shortcut for this very copy carries the identity; no second Sonin appears
+        // beside it. A root shortcut left by a portable copy is retargeted to the copy running now.
+        // When only another copy's shortcut exists, it is left alone and no duplicate is made: the
+        // toast still reads Sonin's name and icon from it.
+        val own = candidates.firstOrNull { shortcutTarget(it)?.equals(programPath, ignoreCase = true) == true }
+        identityReady = when {
+            own != null -> writeShortcut(own, programPath, retarget = false)
+            SystemFileSystem.exists(Path(rootLink)) -> writeShortcut(rootLink, programPath, retarget = true)
+            candidates.isEmpty() -> writeShortcut(rootLink, programPath, retarget = true)
+            else -> true
+        }
         return identityReady
     }
 
-    private fun writeShortcut(linkPath: String, programPath: String): Boolean = memScoped {
+    /** Where a shortcut points, or null when it cannot be read. */
+    private fun shortcutTarget(linkPath: String): String? = memScoped {
+        CoInitializeEx(null, 2u /* COINIT_APARTMENTTHREADED */)
+        val created = alloc<COpaquePointerVar>()
+        val hr = comGuid(CLSID_SHELL_LINK).usePinned { clsid ->
+            comGuid(IID_SHELL_LINK_W).usePinned { iid ->
+                CoCreateInstance(clsid.addressOf(0).reinterpret(), null, 1u, iid.addressOf(0).reinterpret(), created.ptr)
+            }
+        }
+        val link = created.value
+        if (hr != 0 || link == null) return@memScoped null
+        try {
+            val file = comQuery(link, IID_PERSIST_FILE) ?: return@memScoped null
+            try {
+                if (comSlot(file, 5).reinterpret<CFunction<(Com?, CPointer<WCHARVar>?, UInt) -> Int>>()(file, linkPath.wcstr.ptr, 0u) != 0) {
+                    return@memScoped null
+                }
+            } finally {
+                comRelease(file)
+            }
+            // IShellLinkW GetPath is slot 3.
+            val buffer = allocArray<WCHARVar>(1024)
+            val ok = comSlot(link, 3).reinterpret<CFunction<(Com?, CPointer<WCHARVar>?, Int, COpaquePointerVar?, UInt) -> Int>>()(
+                link, buffer, 1024, null, 0u,
+            ) == 0
+            if (ok) buffer.toKString().takeIf(String::isNotEmpty) else null
+        } finally {
+            comRelease(link)
+        }
+    }
+
+    private fun writeShortcut(linkPath: String, programPath: String, retarget: Boolean): Boolean = memScoped {
         CoInitializeEx(null, 2u /* COINIT_APARTMENTTHREADED */)
         val created = alloc<COpaquePointerVar>()
         val hr = comGuid(CLSID_SHELL_LINK).usePinned { clsid ->
@@ -115,7 +162,7 @@ internal object SoninToast {
             val file = comQuery(link, IID_PERSIST_FILE) ?: return@memScoped false
             try {
                 val exists = SystemFileSystem.exists(Path(linkPath))
-                if (exists) {
+                if (exists && !retarget) {
                     // IPersistFile Load is slot 5; the shortcut keeps its own target and icon.
                     val loaded = comSlot(file, 5).reinterpret<CFunction<(Com?, CPointer<WCHARVar>?, UInt) -> Int>>()(file, linkPath.wcstr.ptr, 0u)
                     if (loaded != 0) return@memScoped false

@@ -6,7 +6,7 @@ What it does, on the working tree and nowhere else:
   - raises the version by the rule of docs/ADDING_A_VENDOR.md (a new vendor: minor + 1 and patch 0; more models or a fix: patch + 1) in android/app/build.gradle.kts
     (versionName and versionCode = x * 1,000,000 + y * 1,000 + z), desktop/shell AppVersion.kt, README.md ("Latest release: vX.Y.Z"),
     RELEASE_VERSION and the install script URL in tools/install_linux.sh (the fork ships no Linux tarball yet, so the docs carry no
-    one-liner), and the fallback version in desktop/installer/pairfree.iss; tools/test_version.py and tools/test_package_linux.py then agree;
+    one-liner), the fallback version in desktop/installer/pairfree.iss, and the Store manifest version in desktop/store/; tools/test_version.py and tools/test_package_linux.py then agree;
   - writes a release-notes draft and reply drafts that name the exact version into the drafts folder (default E:\\Builds\\releases) and reflows them;
   - runs the release gate and lists what it says, and prints the items only the owner can do.
 It never tags, pushes, builds the release, uploads or posts: the owner does those (the gate's hook blocks tags and releases from the agent anyway).
@@ -103,6 +103,8 @@ def main(argv=None):
     rewrite(ROOT / "README.md", [(f"Latest release: v{o}", f"Latest release: v{n}")], a.dry_run)
     rewrite(ROOT / "tools/install_linux.sh", [(f"RELEASE_VERSION={o}", f"RELEASE_VERSION={n}"), (f"/pairfree-hn/v{o}/tools/install_linux.sh", f"/pairfree-hn/v{n}/tools/install_linux.sh")], a.dry_run)
     rewrite(ROOT / "desktop/installer/pairfree.iss", [(f'#define MyAppVersion "{o}"', f'#define MyAppVersion "{n}"')], a.dry_run)
+    rewrite(ROOT / "desktop/store/AppxManifest.xml", [(f"Sonin {o} becomes {o}.0", f"Sonin {n} becomes {n}.0"), (f'Version="{o}.0"', f'Version="{n}.0"')], a.dry_run)
+    rewrite(ROOT / "desktop/store/build-msix.ps1", [(f"({o} becomes {o}.0)", f"({n} becomes {n}.0)")], a.dry_run)
     notes, replies = drafts(a.brand, new, [int(i) for i in a.issues.split(",") if i.strip()], a.pr)
     if not a.dry_run:
         a.drafts.mkdir(parents=True, exist_ok=True)

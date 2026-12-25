@@ -25,6 +25,14 @@ public data class EarbudState(
     val pairing: Int? = null,
     /** Product name read from the accessory when its protocol reports a model identity. */
     val modelName: String? = null,
+    /**
+     * Battery commands whose value in [values] is seeded from an earlier reading
+     * (shown while a fresh channel opens), not received on this connection. A
+     * seeded value is for the screens only: it must never be recorded as a new
+     * reading or fire a low-battery alert. A real reply for the command, even
+     * one carrying the same percent, clears its mark in [update].
+     */
+    val seededBattery: Set<Command> = emptySet(),
 ) {
     /** Applies one received frame. Frames that are not replies the app understands are ignored. */
     public fun update(frame: Frame): EarbudState {
@@ -45,16 +53,29 @@ public data class EarbudState(
         } else {
             null
         }
-        if (values[command] == value && (modeValue == null || (mode != null && values[mode] == Value.Number(modeValue)))) return this
+        if (values[command] == value && (modeValue == null || (mode != null && values[mode] == Value.Number(modeValue)))) {
+            // The same percent the seed showed is still a real reply: it is no
+            // longer seeded, so it may be recorded and alerted on as received.
+            return if (command in seededBattery) copy(seededBattery = seededBattery - command) else this
+        }
         val next = if (mode != null && modeValue != null) {
             values + mapOf(command to value, mode to Value.Number(modeValue))
         } else {
             values + (command to value)
         }
-        return copy(values = next)
+        return copy(values = next, seededBattery = seededBattery - command)
     }
 
     public fun supports(command: Command): Boolean = command in values
+
+    /** This state with every seeded battery value removed: only what this connection actually received. */
+    public fun withoutSeededBattery(): EarbudState =
+        if (seededBattery.isEmpty()) this
+        else copy(
+            values = values - seededBattery,
+            batteryCharging = batteryCharging - seededBattery,
+            seededBattery = emptySet(),
+        )
 
     /** True when the earbuds have a fit test: the GAIA feature on Qualcomm models, or by model ([fitTest]). */
     public val hasFitTest: Boolean get() = fitTest || gaiaFeatures?.contains(Gaia.FIT_FEATURE) == true

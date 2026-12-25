@@ -57,9 +57,10 @@ class Theme(val look: DesktopLook, night: Boolean, tones: SystemTones) {
 /**
  * The Sonin 3.0 preview's own palette (previas-estilo/sonin.html), for the new
  * interface on the computer: graphite with orange only on the live state. The
- * new layout always draws in it, whatever look (OLED included) is chosen for
- * the classic layout: dark graphite at night, the preview's light graphite by
- * day. The classic layout keeps its look's colours; the shape follows the
+ * new layout always draws in it: dark graphite at night, the preview's light
+ * graphite by day, and pure black at night when the OLED look is chosen, so
+ * the choice is honoured here too and not only in the classic layout. The
+ * classic layout keeps its look's colours; the shape follows the
  * preview too (card radius 20, small radius 12).
  */
 fun previewLook(look: DesktopLook): DesktopLook {
@@ -83,7 +84,12 @@ fun previewLook(look: DesktopLook): DesktopLook {
         artFill = fixed(raised),
         artAccent = fixed(0xFFFF7A1A.toInt()),
     )
-    val dark = palette(0xFF14161A.toInt(), 0xFF1D2026.toInt(), 0xFF242830.toInt(), 0xFF31363F.toInt(), 0xFFF2F3F5.toInt(), 0xFFA7ADB8.toInt())
+    val dark = if (look.id.contains("oled")) {
+        // OLED: pure black behind, panels a breath above it, borders and inactive text still legible on black.
+        palette(0xFF000000.toInt(), 0xFF0A0B0D.toInt(), 0xFF14161A.toInt(), 0xFF2A2E36.toInt(), 0xFFF2F3F5.toInt(), 0xFFB4BAC4.toInt())
+    } else {
+        palette(0xFF14161A.toInt(), 0xFF1D2026.toInt(), 0xFF242830.toInt(), 0xFF31363F.toInt(), 0xFFF2F3F5.toInt(), 0xFFA7ADB8.toInt())
+    }
     val light = palette(0xFFF4F4F6.toInt(), 0xFFFFFFFF.toInt(), 0xFFECEEF2.toInt(), 0xFFDDE0E6.toInt(), 0xFF17191D.toInt(), 0xFF5C626D.toInt())
     return look.copy(
         dark = dark,

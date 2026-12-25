@@ -230,7 +230,12 @@ class StatusService : Service() {
             sample.leftCharging?.let { charging[Command.BATTERY_LEFT] = it }
             sample.rightCharging?.let { charging[Command.BATTERY_RIGHT] = it }
             sample.caseCharging?.let { charging[Command.BATTERY_CASE] = it }
-            state = state.copy(values = values, batteryCharging = charging)
+            state = state.copy(
+                values = values, batteryCharging = charging,
+                seededBattery = values.keys.filter {
+                    it == Command.BATTERY_LEFT || it == Command.BATTERY_RIGHT || it == Command.BATTERY_CASE
+                }.toSet(),
+            )
             at = sample.epochSeconds
         }
         return Triple(state, saved?.second ?: emptyList(), at)
@@ -238,17 +243,39 @@ class StatusService : Service() {
 
     /** Keeps the reading the notification shows, only when what it shows changed. */
     private fun saveReading(address: String, state: EarbudState, groups: List<SettingGroup>) {
-        val encoded = StatusSnapshot.encode(state, groups, System.currentTimeMillis() / 1000) ?: return
+        // A battery that is only seeded (the kept reading shown while the
+        // channel opens) does not move the reading's time to now: the
+        // snapshot keeps the time the reading was actually received, so its
+        // age, and the history it seeds, stay honest.
+        val batteryCommands = listOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE)
+        val freshBattery = batteryCommands.any { it in state.values && it !in state.seededBattery }
+        val at = if (freshBattery || lastReadingAt <= 0) System.currentTimeMillis() / 1000 else lastReadingAt
+        val encoded = StatusSnapshot.encode(state, groups, at) ?: return
         val key = KEY_READING + address
         val old = hub.prefs.getString(key, null)
         if (old != null && StatusSnapshot.sameReading(old, encoded)) return
         hub.prefs.edit { putString(key, encoded) }
-        lastReadingAt = System.currentTimeMillis() / 1000
+        if (freshBattery) lastReadingAt = at
     }
 
-    /** [live] over [kept]: a fresh reply replaces the kept value, a silent command keeps showing its last one. */
-    private fun mergeReading(kept: EarbudState, live: EarbudState): EarbudState =
-        kept.copy(values = kept.values + live.values, batteryCharging = kept.batteryCharging + live.batteryCharging)
+    /**
+     * [live] over [kept]: a fresh reply replaces the kept value, a silent
+     * command keeps showing its last one. A battery value is seeded in the
+     * merge only where neither side received it on this connection, so a
+     * kept reading is never passed off as a fresh one.
+     */
+    private fun mergeReading(kept: EarbudState, live: EarbudState): EarbudState {
+        val values = kept.values + live.values
+        val seeded = values.keys.filter { command ->
+            command in live.seededBattery ||
+                (command !in live.values && command in kept.seededBattery)
+        }.toSet()
+        return kept.copy(
+            values = values,
+            batteryCharging = kept.batteryCharging + live.batteryCharging,
+            seededBattery = seeded,
+        )
+    }
 
     private fun listen() {
         if (listening) return
@@ -417,7 +444,7 @@ class StatusService : Service() {
         if (status is LinkStatus.Connected && status.device.address == earbuds.address) {
             val settings = connection.profileStore(earbuds.address)?.load(profile) ?: Profiles.defaults(profile)
             if (!Profiles.needsRestart(settings, connection.state.value, connection.settings.value)) {
-                connection.applyProfile(profile)
+                connection.applyProfile(profile, earbuds.address)
                 return
             }
         }
@@ -442,7 +469,8 @@ class StatusService : Service() {
         val offered = WidgetOptions.noiseChoicesOrNull(this, earbuds)?.map { it.mode }?.distinct()
         val order = (offered ?: listOf("off", "anc", "transparency")).map { numberOf(Command.ANC_MODE, it) }
         if (order.size < 2) return
-        if (connection.status.value is LinkStatus.Connected) {
+        val status = connection.status.value
+        if (status is LinkStatus.Connected && status.device.address == earbuds.address) {
             val now = order.indexOf(connection.state.value.number(Command.ANC_MODE))
             connection.set(Command.ANC_MODE, order[(now + 1) % order.size])
             return
@@ -488,7 +516,8 @@ class StatusService : Service() {
     /** Turns the switch [key] ([ToggleKeys]) the other way: a shared one by its command, a brand's by its row. */
     private fun flip(key: String, earbuds: Paired) {
         val connection = hub.connection
-        if (connection.status.value !is LinkStatus.Connected) {
+        val status = connection.status.value
+        if (status !is LinkStatus.Connected || status.device.address != earbuds.address) {
             // Same short channel as a widget tap, with the switch shown flipped at once.
             val command = ToggleKeys.commandOf(key)
             val on = command?.let { lastState.switch(it) }
@@ -711,7 +740,15 @@ internal object StatusSnapshot {
             else Setting.Toggle(parts[0], on = parts[1] == "1", enabled = parts[2] == "1")
         }.orEmpty()
         val groups = if (toggles.isEmpty()) emptyList() else listOf(SettingGroup("status_snapshot", SettingTab.DEVICE, toggles))
-        return Triple(EarbudState(values = values, batteryCharging = charging), groups, at)
+        return Triple(
+            EarbudState(
+                values = values, batteryCharging = charging,
+                seededBattery = values.keys.filter {
+                    it == Command.BATTERY_LEFT || it == Command.BATTERY_RIGHT || it == Command.BATTERY_CASE
+                }.toSet(),
+            ),
+            groups, at,
+        )
     }
 
     /** True when two encoded readings show the same thing, whatever their times. */
@@ -916,16 +953,30 @@ internal object StatusNotification {
             val now = System.currentTimeMillis() / 1000
             val today = java.time.LocalDate.now()
             val history = hub.connection.batteryHistory(device.address)
-            val minutes = history?.let { store ->
-                listOf(BatteryPart.LEFT, BatteryPart.RIGHT, BatteryPart.CASE).mapNotNull { part ->
+            // The buds only, never the case (its pace is days, told on the
+            // battery screen), and charge and drain apart: a charging bud
+            // forecasts time to full, a draining one time to empty, and the
+            // line names which. The soonest of the two buds wins.
+            val soonest = history?.let { store ->
+                val samples = store.samples(now)
+                listOf(
+                    BatteryPart.LEFT to Command.BATTERY_LEFT,
+                    BatteryPart.RIGHT to Command.BATTERY_RIGHT,
+                ).mapNotNull { (part, command) ->
                     val f = BatteryEstimates.forecast(
-                        store.samples(now), part, now, store.monthlySummaries(),
+                        samples, part, now, store.monthlySummaries(),
                         BatteryMonths.key(today.year, today.monthValue),
                     )
-                    f.minutesToEmpty
-                }.minOrNull()
+                    val charging = state.battery(command)?.charging == true
+                    (if (charging) f.minutesToFull else f.minutesToEmpty)?.let { it to charging }
+                }.minByOrNull { it.first }
             }
-            minutes?.let { getString(R.string.notification_forecast, forecastText(it)) }
+            soonest?.let { (minutes, charging) ->
+                getString(
+                    if (charging) R.string.battery_forecast_full else R.string.notification_forecast,
+                    forecastText(minutes),
+                )
+            }
         } else {
             null
         }

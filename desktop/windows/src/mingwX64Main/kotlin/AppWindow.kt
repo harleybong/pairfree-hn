@@ -16,12 +16,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.COpaquePointerVar
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.CPointed
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.UShortVar
 import kotlinx.cinterop.get
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.invoke
 import kotlinx.cinterop.memScoped
@@ -67,6 +69,7 @@ private val redrawPending = kotlin.concurrent.AtomicInt(0)
 
 /** The animation timer, and the interval it is armed with (0 when it is off). */
 private const val TIMER_ID: ULong = 1uL
+private const val TRAY_TIMER_ID: ULong = 2uL
 
 private fun runOnUi(block: () -> Unit) {
     while (true) {
@@ -117,6 +120,17 @@ private object State {
      * changes it: showing, hiding, minimising, restoring, a second start.
      */
     var desired: DesiredVisibility = DesiredVisibility.VISIBLE
+
+    /** The single-instance mutex, held for the program's whole life once taken. */
+    var mutex: HANDLE? = null
+    var mutexTaken = false
+
+    /** Explorer's TaskbarCreated message, registered once; its number is the system's to choose. */
+    var taskbarCreated: UInt = 0u
+
+    /** True while the tray icon is really in the tray; NIM_ADD's answer decides, never assumed. */
+    var trayAdded = false
+    var trayAttempts = 0
 }
 
 private enum class DesiredVisibility { VISIBLE, MINIMIZED, HIDDEN }
@@ -238,7 +252,7 @@ private fun y(l: LPARAM) = ((l.toInt() shr 16) and 0xFFFF).toShort().toFloat() /
 
 private const val TRAY_ID = 1u
 
-private fun trayCall(action: UInt, tip: String? = null) = memScoped {
+private fun trayCall(action: UInt, tip: String? = null): Boolean = memScoped {
     val data = alloc<NOTIFYICONDATAW>()
     data.cbSize = sizeOf<NOTIFYICONDATAW>().convert()
     data.hWnd = State.window
@@ -249,14 +263,35 @@ private fun trayCall(action: UInt, tip: String? = null) = memScoped {
     val text = (tip ?: "Sonin").take(127)
     for ((i, c) in text.withIndex()) data.szTip[i] = c.code.toUShort()
     data.szTip[text.length] = 0u
-    Shell_NotifyIconW(action, data.ptr)
+    Shell_NotifyIconW(action, data.ptr) != 0
+}
+
+/**
+ * Puts the tray icon there and checks it went: NIM_MODIFY first (it may already be there), NIM_ADD when it
+ * is not, which is also how the icon comes back after Explorer restarts and broadcasts TaskbarCreated.
+ * A failure arms a short retry instead of leaving Sonin running with no way back from the tray.
+ */
+private fun ensureTray() {
+    if (State.window == null) return
+    val tip = State.app?.trayTip() ?: State.trayTip.ifEmpty { "Sonin" }
+    State.trayAdded = trayCall(NIM_MODIFY.convert(), tip) || trayCall(NIM_ADD.convert(), tip)
+    if (State.trayAdded) {
+        State.trayTip = tip
+        State.trayAttempts = 0
+    } else if (State.trayAttempts < 20) {
+        State.trayAttempts++
+        SetTimer(State.window, TRAY_TIMER_ID, 500u, null)
+    }
 }
 
 private fun updateTray() {
     val tip = State.app?.trayTip() ?: return
+    if (!State.trayAdded) {
+        ensureTray()
+        return
+    }
     if (tip != State.trayTip) {
-        State.trayTip = tip
-        trayCall(NIM_MODIFY.convert(), tip)
+        if (trayCall(NIM_MODIFY.convert(), tip)) State.trayTip = tip else ensureTray()
     }
 }
 
@@ -274,11 +309,18 @@ private fun trayBalloon(title: String, body: String) = memScoped {
     for ((i, c) in heading.withIndex()) data.szInfoTitle[i] = c.code.toUShort()
     data.szInfoTitle[heading.length] = 0u
     data.dwInfoFlags = NIIF_INFO.convert()
-    Shell_NotifyIconW(NIM_MODIFY.convert(), data.ptr)
+    if (Shell_NotifyIconW(NIM_MODIFY.convert(), data.ptr) == 0) {
+        // The icon was gone (Explorer restarted): put it back, then tell the news once.
+        ensureTray()
+        Shell_NotifyIconW(NIM_MODIFY.convert(), data.ptr)
+    }
     Unit
 }
 
 /** Fills [menu] from [items]; a submenu becomes a popup that opens beside its entry. Each action gets a number, kept in [actions]. */
+/** A menu entry's text as Windows reads it: a lone & would underline the next letter and vanish, so a name holding one doubles it. */
+private fun menuText(text: String): String = text.replace("&", "&&")
+
 private fun fillMenu(menu: HMENU?, items: List<TrayItem>, actions: HashMap<Int, () -> Unit>) {
     for (item in items) when (item) {
         is TrayItem.Action -> {
@@ -287,14 +329,14 @@ private fun fillMenu(menu: HMENU?, items: List<TrayItem>, actions: HashMap<Int, 
             if (!item.enabled) flags = flags or MF_GRAYED
             val id = actions.size + 1
             actions[id] = item.run
-            AppendMenuW(menu, flags.convert(), id.convert(), item.text)
+            AppendMenuW(menu, flags.convert(), id.convert(), menuText(item.text))
         }
         is TrayItem.Submenu -> {
             val sub = CreatePopupMenu()
             fillMenu(sub, item.items, actions)
-            AppendMenuW(menu, (MF_STRING or MF_POPUP).convert(), sub.toLong().toULong(), item.text)
+            AppendMenuW(menu, (MF_STRING or MF_POPUP).convert(), sub.toLong().toULong(), menuText(item.text))
         }
-        is TrayItem.Info -> { AppendMenuW(menu, (MF_STRING or MF_GRAYED).convert(), 0u, item.text) }
+        is TrayItem.Info -> { AppendMenuW(menu, (MF_STRING or MF_GRAYED).convert(), 0u, menuText(item.text)) }
         TrayItem.Separator -> { AppendMenuW(menu, MF_SEPARATOR.convert(), 0u, null) }
     }
 }
@@ -320,6 +362,8 @@ private fun showWindow(window: HWND?) {
     setFrameRendering(window, true)
     ShowWindow(window, SW_SHOW)
     if (IsIconic(window) != 0) ShowWindow(window, SW_RESTORE)
+    // A tray click (or a second start) brings Sonin to the front, it does not toggle it away.
+    user32<(HWND?) -> Int>("BringWindowToTop")?.invoke(window)
     SetForegroundWindow(window)
     // Back on view: the QCY control released on hiding reconnects.
     State.app?.windowShown()
@@ -328,6 +372,7 @@ private fun showWindow(window: HWND?) {
 
 /** Hides the window to the tray and tells the app, which releases a QCY control channel. */
 private fun hideToTray(window: HWND?) {
+    saveBounds(window)
     State.desired = DesiredVisibility.HIDDEN
     ShowWindow(window, SW_HIDE)
     setFrameRendering(window, false)
@@ -337,12 +382,21 @@ private fun hideToTray(window: HWND?) {
 }
 
 private fun saveBounds(window: HWND?) {
-    // Remember where the window was, unless it is minimised or hidden (Windows then parks it far off screen).
-    if (IsIconic(window) != 0 || IsWindowVisible(window) == 0) return
+    // Remember where the window was in its normal state. GetWindowPlacement reports that place even
+    // while minimised or hidden in the tray, where GetWindowRect would report the far-off parking spot,
+    // so hiding, minimising and quitting all keep the place the user left the window.
+    if (window == null) return
     memScoped {
-        val r = alloc<RECT>()
-        GetWindowRect(window, r.ptr)
-        State.settings?.windowBounds = listOf(r.left, r.top, r.right - r.left, r.bottom - r.top)
+        // WINDOWPLACEMENT: length, flags, showCmd, ptMinPosition, ptMaxPosition, rcNormalPosition.
+        val placement = allocArray<IntVar>(11)
+        placement[0] = 44
+        val get = user32<(HWND?, CPointer<IntVar>?) -> Int>("GetWindowPlacement") ?: return@memScoped
+        if (get(window, placement) == 0) return@memScoped
+        val left = placement[7]
+        val top = placement[8]
+        val width = placement[9] - left
+        val height = placement[10] - top
+        if (width > 0 && height > 0) State.settings?.windowBounds = listOf(left, top, width, height)
     }
 }
 
@@ -351,7 +405,7 @@ private fun onClose(window: HWND?) {
     val settings = State.settings
     var action = settings?.closeAction ?: CloseAction.EXIT
     if (settings != null && settings.closeAction == null) {
-        val answer = MessageBoxW(window, State.app?.closeQuestion ?: "", "Sonin", (MB_YESNOCANCEL or MB_ICONQUESTION).convert())
+        val answer = MessageBoxW(window, State.app?.closeQuestion ?: "", "Sonin", (MB_YESNOCANCEL or MB_ICONQUESTION or MB_SETFOREGROUND).convert())
         when (answer) {
             IDYES -> { action = CloseAction.TRAY; settings.closeAction = CloseAction.TRAY }
             IDNO -> { action = CloseAction.EXIT; settings.closeAction = CloseAction.EXIT }
@@ -362,8 +416,34 @@ private fun onClose(window: HWND?) {
     if (action == CloseAction.TRAY) hideToTray(window) else DestroyWindow(window)
 }
 
+/** The section a `--tab=` name asks for, as the number a second start passes in WM_SHOW_APP's wParam (0 = just show). */
+internal fun sectionCode(name: String?): Int = when (name) {
+    "earbuds", "home" -> 1
+    "profiles" -> 2
+    "automation" -> 3
+    "settings" -> 4
+    "devices" -> 5
+    else -> 0
+}
+
+internal fun sectionName(code: Int): String? = when (code) {
+    1 -> "earbuds"
+    2 -> "profiles"
+    3 -> "automation"
+    4 -> "settings"
+    5 -> "devices"
+    else -> null
+}
+
 private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRESULT {
     val app = State.app
+    if (State.taskbarCreated != 0u && message == State.taskbarCreated) {
+        // Explorer restarted: every tray icon went with it, so Sonin's goes back.
+        State.trayAdded = false
+        ensureTray()
+        restoreDesired(window)
+        return 0
+    }
     when (message) {
         WM_PAINT.toUInt() -> { paint(window); return 0 }
         WM_ERASEBKGND.toUInt() -> return 1
@@ -395,8 +475,10 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             val command = w.toInt() and 0xFFF0
             if (command == SC_MAXIMIZE || command == SC_SIZE) return 0
             if (command == SC_RESTORE) State.desired = DesiredVisibility.VISIBLE
+            if (command == SC_MINIMIZE) saveBounds(window)
             return DefWindowProcW(window, message, w, l)
         }
+        0x0232u /* WM_EXITSIZEMOVE */ -> { saveBounds(window); return 0 }
         WM_SIZE.toUInt() -> {
             if (w.toInt() == SIZE_MINIMIZED && State.settings?.minimizeToTray == true) { hideToTray(window); return 0 }
             // Minimised without a tray: nobody sees a running test or tone either, but the
@@ -404,6 +486,12 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             if (w.toInt() == SIZE_MINIMIZED) {
                 State.desired = DesiredVisibility.MINIMIZED
                 State.app?.windowMinimized()
+            }
+            // Restored from the taskbar: back on view, so the connection polls
+            // in the foreground again and a released QCY control reconnects.
+            if (w.toInt() == 0 /* SIZE_RESTORED */ && State.desired == DesiredVisibility.MINIMIZED) {
+                State.desired = DesiredVisibility.VISIBLE
+                State.app?.windowShown()
             }
             State.width = (l.toInt() and 0xFFFF)
             State.height = ((l.toInt() shr 16) and 0xFFFF)
@@ -436,13 +524,17 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         WM_DPICHANGED.toUInt() -> {
             State.scale = (w.toInt() and 0xFFFF) / 96f
             val r = l.toCPointer<RECT>()?.pointed
-            if (r != null) SetWindowPos(window, null, r.left, r.top, r.right - r.left, r.bottom - r.top, (SWP_NOZORDER or SWP_NOACTIVATE).convert())
+            // The client area stays 860 x 720 logical pixels at the new scale; only the place follows
+            // Windows' suggestion, clamped to the work area it lands in.
+            val (outerW, outerH) = outerSize(State.scale)
+            val (x, y) = clampedPosition(r?.left ?: 0, r?.top ?: 0, outerW, outerH)
+            SetWindowPos(window, null, x, y, outerW, outerH, (SWP_NOZORDER or SWP_NOACTIVATE).convert())
             restoreDesired(window)
             return 0
         }
         WM_TRAY -> {
             when ((l.toInt() and 0xFFFF).toUInt()) {
-                WM_LBUTTONUP.toUInt() -> if (State.desired == DesiredVisibility.VISIBLE) hideToTray(window) else showWindow(window)
+                WM_LBUTTONUP.toUInt(), WM_LBUTTONDBLCLK.toUInt() -> showWindow(window)
                 WM_RBUTTONUP.toUInt() -> showMenu(window)
             }
             return 0
@@ -468,6 +560,11 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             return 0
         }
         WM_TIMER.toUInt() -> {
+            if (w.toLong() == TRAY_TIMER_ID.toLong()) {
+                KillTimer(window, TRAY_TIMER_ID)
+                if (!State.trayAdded) ensureTray()
+                return 0
+            }
             if (app?.animating == true && IsWindowVisible(window) != 0 && IsIconic(window) == 0) {
                 InvalidateRect(window, null, 0)
             } else {
@@ -475,11 +572,20 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             }
             return 0
         }
-        WM_SHOW_APP -> { if (!restartIfProgramReplaced(window)) showWindow(window); return 0 }
+        WM_SHOW_APP -> {
+            if (!restartIfProgramReplaced(window)) {
+                // A second start's --tab= reaches the copy already running, in whichever layout it shows.
+                sectionName(w.toInt())?.let { app?.openSection(it) }
+                showWindow(window)
+            }
+            return 0
+        }
         WM_QUIT_APP -> { saveBounds(window); DestroyWindow(window); return 0 }
         WM_CLOSE.toUInt() -> { onClose(window); return 0 }
         WM_DESTROY.toUInt() -> {
-            trayCall(NIM_DELETE.convert())
+            saveBounds(window)
+            if (State.trayAdded) trayCall(NIM_DELETE.convert())
+            State.trayAdded = false
             releaseBuffer()
             PostQuitMessage(0)
             return 0
@@ -534,19 +640,99 @@ private fun restartIfProgramReplaced(window: HWND?): Boolean {
     return true
 }
 
+
+/** The window style: caption, system menu and minimise, no thick frame and no maximise box. */
+private val WINDOW_STYLE: UInt = (WS_OVERLAPPED or WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX).toUInt()
+
+/**
+ * The whole window's size for a client area of 860 x 720 logical pixels at [scale]: the frame and caption
+ * are added on top, so what Sonin draws is exactly the preview's size instead of that minus the frame.
+ */
+private fun outerSize(scale: Float): Pair<Int, Int> = memScoped {
+    val rect = alloc<RECT>()
+    rect.left = 0
+    rect.top = 0
+    rect.right = (860 * scale).toInt()
+    rect.bottom = (720 * scale).toInt()
+    val dpi = (scale * 96).toInt().coerceAtLeast(96)
+    val adjusted = user32<(CPointer<RECT>?, UInt, Int, UInt, UInt) -> Int>("AdjustWindowRectExForDpi")
+        ?.invoke(rect.ptr, WINDOW_STYLE, 0, 0u, dpi.toUInt())
+    if (adjusted == null || adjusted == 0) {
+        // Older Windows: the same adjustment without the display's dpi.
+        user32<(CPointer<RECT>?, UInt, Int) -> Int>("AdjustWindowRect")?.invoke(rect.ptr, WINDOW_STYLE, 0)
+    }
+    (rect.right - rect.left) to (rect.bottom - rect.top)
+}
+
+/** The work area of the monitor nearest the rectangle at [x],[y] of [w] by [h], or null when it cannot be read. */
+private fun workArea(x: Int, y: Int, w: Int, h: Int): IntArray? = memScoped {
+    val rect = alloc<RECT>()
+    rect.left = x; rect.top = y; rect.right = x + w; rect.bottom = y + h
+    val monitorFromRect = user32<(CPointer<RECT>?, UInt) -> COpaquePointer?>("MonitorFromRect") ?: return@memScoped null
+    val monitor = monitorFromRect(rect.ptr, 2u /* MONITOR_DEFAULTTONEAREST */) ?: return@memScoped null
+    // MONITORINFO: cbSize, rcMonitor, rcWork, dwFlags.
+    val info = allocArray<IntVar>(10)
+    info[0] = 40
+    val getInfo = user32<(COpaquePointer?, CPointer<IntVar>?) -> Int>("GetMonitorInfoW") ?: return@memScoped null
+    if (getInfo(monitor, info) == 0) return@memScoped null
+    intArrayOf(info[5], info[6], info[7], info[8])
+}
+
+/**
+ * [x],[y] moved so a window of [w] by [h] lies inside the nearest monitor's work area: a place remembered
+ * from a monitor that is gone, or from before the taskbar moved, comes back on screen instead of off it.
+ * A window larger than the work area is pinned to its top-left.
+ */
+internal fun clampedPosition(x: Int, y: Int, w: Int, h: Int, work: IntArray? = workArea(x, y, w, h)): Pair<Int, Int> {
+    if (work == null || work.size < 4) return x to y
+    val maxX = maxOf(work[0], work[2] - w)
+    val maxY = maxOf(work[1], work[3] - h)
+    return x.coerceIn(work[0], maxX) to y.coerceIn(work[1], maxY)
+}
+
+/**
+ * Takes the single-instance mutex, before anything is migrated, cleaned or written: a second start must
+ * only ask the copy already running to show itself (in the section its `--tab=` named) and end, never race
+ * the first copy's migration or update clean-up. A copy started with `--restarted` is the replacement for
+ * one that is ending (an update, the rename), so it waits for the mutex instead of giving up. True when
+ * this copy is the one that runs.
+ */
+fun acquireSingleInstance(section: String?, restarted: Boolean): Boolean {
+    if (State.mutexTaken) return true
+    val deadline = if (restarted) 40 else 1
+    repeat(deadline) { attempt ->
+        SetLastError(0u)
+        val mutex = CreateMutexW(null, 1, "Local\\PairFree-single-instance")
+        if (GetLastError() != ERROR_ALREADY_EXISTS.toUInt()) {
+            State.mutex = mutex
+            State.mutexTaken = true
+            return true
+        }
+        if (mutex != null) CloseHandle(mutex)
+        if (attempt + 1 < deadline) Sleep(250u)
+    }
+    // The other copy may still be starting, its window not there yet: give it a moment to appear.
+    repeat(20) {
+        val other = FindWindowW(CLASS_NAME, null)
+        if (other != null) {
+            PostMessageW(other, WM_SHOW_APP, sectionCode(section).toULong(), 0)
+            return false
+        }
+        Sleep(250u)
+    }
+    return false
+}
+
 /**
  * Opens Sonin's window and runs it until the program ends. A second start brings the first one to the front instead. [create] makes
  * the app once the window exists, given what only Windows can do for it and the function that asks the window for a new frame (safe to
  * call from any thread).
  */
 fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.github.omegadestroyer.pairfree.ui.Host, invalidate: () -> Unit) -> DesktopApp) = memScoped {
-    SetLastError(0u)
-    val mutex = CreateMutexW(null, 1, "Local\\PairFree-single-instance")
-    if (GetLastError() == ERROR_ALREADY_EXISTS.toUInt()) {
-        val other = FindWindowW(CLASS_NAME, null)
-        if (other != null) PostMessageW(other, WM_SHOW_APP, 0u, 0)
-        return@memScoped
-    }
+    // Normally taken in main(), before any migration; taking it here keeps a direct caller single too.
+    if (!acquireSingleInstance(null, restarted = false)) return@memScoped
+    State.taskbarCreated = user32<(CPointer<WCHARVar>?) -> UInt>("RegisterWindowMessageW")
+        ?.invoke("TaskbarCreated".wcstr.ptr) ?: 0u
     State.programStamp = programStamp()
     // Windows 10 1607's calls, looked up by name: the headers the toolchain ships do not declare them.
     user32<(COpaquePointer?) -> Int>("SetProcessDpiAwarenessContext")?.invoke((-4L).toCPointer<CPointed>())
@@ -570,19 +756,25 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     wc.hIcon = bigIcon
     wc.hIconSm = State.smallIcon
     RegisterClassExW(wc.ptr)
-    // Fixed size, the preview's window: 860 x 720 logical pixels at this display's scale, always.
-    // Only the place is remembered, never the size. No thick frame means no resizing by the edges and no snap
-    // resize; no maximize box and no fullscreen path. Minimizing and closing to the tray stay.
+    // Fixed size, the preview's window: a client area of 860 x 720 logical pixels at this display's
+    // scale, always, with the frame added on top. Only the place is remembered, never the size, and the
+    // remembered place is clamped into a work area that exists now. No thick frame means no resizing by
+    // the edges and no snap resize; no maximize box and no fullscreen path. Minimizing and closing to
+    // the tray stay.
+    val (ww, wh) = outerSize(State.scale)
     val saved = settings.windowBounds
-    val wx = saved?.getOrNull(0) ?: CW_USEDEFAULT
-    val wy = saved?.getOrNull(1) ?: CW_USEDEFAULT
-    val ww = (860 * State.scale).toInt()
-    val wh = (720 * State.scale).toInt()
-    val style = (WS_OVERLAPPED or WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX).toUInt()
-    val window = CreateWindowExW(0u, name, "Sonin".wcstr.ptr, style, wx, wy, ww, wh, null, null, instance, null)
+    val (wx, wy) = if (saved != null && saved.size >= 2) {
+        clampedPosition(saved[0], saved[1], ww, wh)
+    } else {
+        // No remembered place: centred in the primary work area.
+        val work = workArea(0, 0, ww, wh)
+        if (work != null) clampedPosition(work[0] + (work[2] - work[0] - ww) / 2, work[1] + (work[3] - work[1] - wh) / 2, ww, wh, work)
+        else CW_USEDEFAULT to CW_USEDEFAULT
+    }
+    val window = CreateWindowExW(0u, name, "Sonin".wcstr.ptr, WINDOW_STYLE, wx, wy, ww, wh, null, null, instance, null)
     State.window = window
     State.settings = settings
-    trayCall(NIM_ADD.convert())
+    ensureTray()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val host = object : io.github.omegadestroyer.pairfree.ui.Host {
         override fun openBluetoothSettings() {
@@ -646,9 +838,11 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
 
         override fun runOnUi(work: () -> Unit) = io.github.omegadestroyer.pairfree.windows.runOnUi(work)
 
-        // GitHub copies use the Run key. A Store copy uses the manifest StartupTask, controlled in
-        // Windows Settings, so the in-app Run toggle is hidden rather than writing a virtualized key.
-        override val supportsAutoStart: Boolean get() = !InstallChannelWindows.isPackaged
+        // GitHub per-user copies use the Run key. A Store copy uses the manifest StartupTask, controlled
+        // in Windows Settings, and an all-users copy's Run entry belongs to the installer in HKLM: in
+        // both the in-app toggle is hidden rather than pretending a per-user entry decides it.
+        override val supportsAutoStart: Boolean
+            get() = InstallChannelWindows.channel == io.github.omegadestroyer.pairfree.shell.InstallChannel.GITHUB_PER_USER
 
         override val updateChannel get() = InstallChannelWindows.channel
 
@@ -678,10 +872,40 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
                 io.github.omegadestroyer.pairfree.brands.QcyFirmware.requestBody(vendorId, current),
             )?.decodeToString()
 
-        override fun installUpdate(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
-            val why = SelfUpdate.install(release)
-            // Installed and started: this copy ends.
-            if (why == null) PostMessageW(window, WM_QUIT_APP, 0u, 0)
+        override fun systemLanguageTag(): String? = io.github.omegadestroyer.pairfree.windows.systemLanguageTag()
+
+        override fun pointerPosition(): Pair<Float, Float>? = memScoped {
+            val at = alloc<POINT>()
+            if (GetCursorPos(at.ptr) == 0) return@memScoped null
+            if (ScreenToClient(window, at.ptr) == 0) return@memScoped null
+            (at.x / State.scale) to (at.y / State.scale)
+        }
+
+        override fun installUpdate(
+            release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo,
+            onProgress: (Int) -> Unit,
+            isCancelled: () -> Boolean,
+        ): String? {
+            var lastShown = -1
+            val why = SelfUpdate.install(
+                release,
+                effectiveLanguageTag(settings.language),
+                onProgress = { percent ->
+                    // The settings screen's bar, and the tray tip where the user
+                    // can see it even with the window hidden.
+                    onProgress(percent)
+                    if (percent != lastShown) {
+                        lastShown = percent
+                        runOnUi {
+                            State.trayTip = "Sonin $percent%"
+                            if (State.trayAdded) trayCall(NIM_MODIFY.convert(), State.trayTip)
+                        }
+                    }
+                },
+                isCancelled = isCancelled,
+            )
+            // Installed and the new copy started: this copy ends. Any failure keeps this copy running.
+            if (why == null) PostMessageW(window, WM_QUIT_APP, 0u, 0) else ensureTray()
             return why
         }
 
@@ -690,6 +914,7 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
         }
     }
     State.app = create(host) { requestRedraw() }
+    ensureTray()
     State.app?.started()
     // Sonin's toast identity, declared once; failure only means the balloon. A Store package already
     // has its own identity, so no Start Menu shortcut is created or rewritten for it.
@@ -700,6 +925,9 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
         else -> DesiredVisibility.VISIBLE
     }
     ShowWindow(window, if (settings.startMinimized) (if (settings.minimizeToTray) SW_HIDE else SW_SHOWMINNOACTIVE) else SW_SHOW)
+    // Starting minimised to the taskbar is background from the first moment,
+    // whether or not the size message has been dispatched yet.
+    if (settings.startMinimized && !settings.minimizeToTray) State.app?.windowMinimized()
     UpdateWindow(window)
     syncTimer()
     val msg = alloc<MSG>()
@@ -710,5 +938,7 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     host.tones.end()
     scope.cancel()
     GdiplusShutdown(token.value)
-    ReleaseMutex(mutex)
+    State.mutex?.let { ReleaseMutex(it); CloseHandle(it) }
+    State.mutex = null
+    State.mutexTaken = false
 }

@@ -78,16 +78,68 @@ fun gameReading(state: GameWatchState, foregroundIsGame: Boolean?): Pair<GameWat
 
 /**
  * An executable name as the desktop rule compares it: the file name alone, lowercased,
- * with or without its `.exe`. A full path the user picked and the bare name Windows
- * reports for the foreground window meet here.
+ * with or without its `.exe`. This is the short form for naming and filtering; the
+ * match itself is [isGameExecutable], which compares full paths where it has them.
  */
 fun executableKey(nameOrPath: String): String =
-    nameOrPath.trim().replace('\\', '/').substringAfterLast('/').lowercase().removeSuffix(".exe")
+    nameOrPath.trim().trim('"').replace('\\', '/').substringAfterLast('/').lowercase().removeSuffix(".exe")
 
-/** True when the foreground executable is one of the rule's [selected] games. */
+/**
+ * A full executable path as the desktop rule compares it: separators unified,
+ * lowercased, `.exe` dropped, repeated separators and a trailing separator gone.
+ * A bare name stays a bare name.
+ */
+fun executablePathKey(nameOrPath: String): String {
+    val path = nameOrPath.trim().trim('"').replace('\\', '/').lowercase()
+        .replace(Regex("/+"), "/").trimEnd('/')
+    return path.removeSuffix(".exe")
+}
+
+/** True where [nameOrPath] carries a folder, not only a file name. */
+fun executableHasPath(nameOrPath: String): Boolean =
+    nameOrPath.trim().trim('"').replace('\\', '/').trimEnd('/').contains('/')
+
+/**
+ * [executables] without duplicates: the same full path picked twice (in any
+ * casing or separator style) is one game, and a bare name that a picked full
+ * path already covers is dropped, so the list the user sees has no repeats.
+ * The first spelling of each game is kept.
+ */
+fun dedupeExecutables(executables: Collection<String>): Set<String> {
+    val byPath = LinkedHashMap<String, String>()
+    for (executable in executables) {
+        val trimmed = executable.trim().trim('"')
+        if (trimmed.isEmpty()) continue
+        val key = executablePathKey(trimmed)
+        if (key !in byPath) byPath[key] = trimmed
+    }
+    val coveredNames = byPath.keys.filter { executableHasPath(it) }.map { executableKey(it) }.toSet()
+    return byPath.entries
+        .filter { (key, _) -> executableHasPath(key) || executableKey(key) !in coveredNames }
+        .map { it.value }
+        .toSet()
+}
+
+/**
+ * True when the foreground executable is one of the rule's [selected] games.
+ * Where both sides carry a folder, the full paths must match: another
+ * program with the same file name elsewhere is not the picked game. A bare
+ * selected name (a rule saved before full paths were kept, or a name picked
+ * from the running windows) matches by file name, and a bare foreground name
+ * meets a picked path by file name, since nothing more can be told.
+ */
 fun isGameExecutable(selected: Set<String>, foreground: String?): Boolean {
-    val key = foreground?.let(::executableKey)?.takeIf { it.isNotEmpty() } ?: return false
-    return selected.any { executableKey(it) == key }
+    val front = foreground?.trim()?.trim('"')?.takeIf { it.isNotEmpty() } ?: return false
+    val frontPath = executablePathKey(front)
+    val frontKey = executableKey(front)
+    if (frontKey.isEmpty()) return false
+    return selected.any { picked ->
+        if (executableHasPath(picked) && executableHasPath(front)) {
+            executablePathKey(picked) == frontPath
+        } else {
+            executableKey(picked) == frontKey
+        }
+    }
 }
 
 /**

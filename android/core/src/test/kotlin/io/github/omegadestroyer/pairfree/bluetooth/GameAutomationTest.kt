@@ -89,4 +89,23 @@ class GameAutomationTest {
         assertEquals(false, street.ldac)
         assertEquals(true, street.wind)
     }
+
+    @Test
+    fun `full paths must match, bare names meet by name, duplicates collapse`() {
+        val selected = setOf("C:\\Games\\Hades\\Hades.exe")
+        assertTrue(isGameExecutable(selected, "c:/games/hades/hades.EXE"))
+        // The same file name elsewhere is another program, not the game.
+        assertFalse(isGameExecutable(selected, "C:\\Other\\Hades.exe"))
+        // A bare foreground name can only meet by name.
+        assertTrue(isGameExecutable(selected, "Hades.exe"))
+        assertEquals(
+            setOf("C:\\Games\\Hades.exe", "D:\\retroarch.exe"),
+            dedupeExecutables(
+                listOf(
+                    "C:\\Games\\Hades.exe", "c:/games/hades.exe", "Hades.exe",
+                    "D:\\retroarch.exe", "d:\\RETROARCH.EXE",
+                ),
+            ),
+        )
+    }
 }

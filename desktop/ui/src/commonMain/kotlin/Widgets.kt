@@ -90,7 +90,7 @@ class Label(
     private fun wrap(ctx: Ctx, width: Float): Wrapped {
         val f = font ?: ctx.theme.body
         val shown = shown()
-        val key = WrapKey(shown, f, width, align)
+        val key = WrapKey(shown, f, width, align, ctx.canvas.scale)
         wraps.remove(key)?.let {
             wraps[key] = it
             return it
@@ -168,15 +168,20 @@ class Label(
         }
     }
 
-    private data class WrapKey(val text: String, val font: Font, val width: Float, val align: Align)
+    private data class WrapKey(val text: String, val font: Font, val width: Float, val align: Align, val scale: Float)
 
     private data class Wrapped(val lines: List<String>, val widths: List<Float>)
 
-    private companion object {
+    companion object {
         /** The same labels are built again on every frame; keep the wrapping, not just the width of each line. */
-        val wraps = LinkedHashMap<WrapKey, Wrapped>()
+        private val wraps = LinkedHashMap<WrapKey, Wrapped>()
+
+        internal fun clearWraps() = wraps.clear()
     }
 }
+
+/** Drops every kept label wrapping: the display scale changed, so widths measured at the old one must not be reused. */
+internal fun clearLabelWrapCache() = Label.clearWraps()
 
 /** Children one under the other, [gap] apart. */
 class Column(private val children: List<Widget>, private val gap: Float = 8f) : Widget() {
@@ -391,6 +396,42 @@ class Panel(
     }
 }
 
+
+/**
+ * [text] broken into lines that fit [width] in [font], by words and then by
+ * characters for a word wider than the box: a long label in another language
+ * wraps instead of truncating or leaking past its button, at any scale.
+ */
+internal fun wrapWords(c: Canvas, text: String, font: Font, width: Float): List<String> {
+    val room = width.coerceAtLeast(1f)
+    if (c.textWidth(text, font) <= room) return listOf(text)
+    val out = mutableListOf<String>()
+    var line = ""
+    for (word in text.split(' ')) {
+        var rest = word
+        while (rest.isNotEmpty() && c.textWidth(rest, font) > room) {
+            var cut = rest.length
+            while (cut > 1 && c.textWidth(rest.substring(0, cut), font) > room) cut--
+            if (line.isNotEmpty()) { out += line; line = "" }
+            out += rest.substring(0, cut)
+            rest = rest.substring(cut)
+        }
+        if (rest.isEmpty()) continue
+        val tried = if (line.isEmpty()) rest else "$line $rest"
+        if (line.isNotEmpty() && c.textWidth(tried, font) > room) { out += line; line = rest } else line = tried
+    }
+    if (line.isNotEmpty() || out.isEmpty()) out += line
+    return out
+}
+
+/** [font] shrunk just enough for [text] to fit [width] on one line, never below [floor]; null when even the floor does not fit and wrapping must take over. */
+internal fun shrunkFont(c: Canvas, text: String, font: Font, width: Float, floor: Float = 10f): Font? {
+    val full = c.textWidth(text, font)
+    if (full <= width) return font
+    val size = font.size * width.coerceAtLeast(1f) / full
+    return if (size >= floor) font.copy(size = size) else null
+}
+
 /** A push button: the accent one is the screen's main action. */
 class Button(
     private val text: String,
@@ -401,7 +442,14 @@ class Button(
     private val chip: Boolean = false,
     onClick: () -> Unit,
 ) : Clickable(key, enabled, onClick) {
-    override fun measure(ctx: Ctx, width: Float) = if (chip) 34f else 36f
+    override fun measure(ctx: Ctx, width: Float): Float {
+        val base = if (chip) 34f else 36f
+        val f = if (chip) Font(13f, bold = true) else ctx.theme.body
+        val room = (width - 16f).coerceAtLeast(1f)
+        if (shrunkFont(ctx.canvas, text, f, room) != null) return base
+        val lines = wrapWords(ctx.canvas, text, f.copy(size = 10f), room).size
+        return max(base, lines * ctx.canvas.lineHeight(f.copy(size = 10f)) + 12f)
+    }
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
@@ -425,13 +473,20 @@ class Button(
             chip -> t.secondaryText
             else -> t.text
         }
-        // A long label in another language shrinks to fit, never cuts off.
-        var f = if (chip) Font(13f, bold = true) else t.body
+        // A long label in another language shrinks to fit, then wraps: never cut off, never past the button.
+        val base = if (chip) Font(13f, bold = true) else t.body
         val room = (w - 16f).coerceAtLeast(1f)
-        val full = c.textWidth(text, f)
-        if (full > room) f = f.copy(size = (f.size * room / full).coerceAtLeast(10f))
-        val shown = fitted(c, text, f, room)
-        c.text(shown, x + (w - c.textWidth(shown, f)) / 2f, y + (h - c.lineHeight(f)) / 2f, f, color)
+        val one = shrunkFont(c, text, base, room)
+        if (one != null) {
+            c.text(text, x + (w - c.textWidth(text, one)) / 2f, y + (h - c.lineHeight(one)) / 2f, one, color)
+        } else {
+            val f = base.copy(size = 10f)
+            val lines = wrapWords(c, text, f, room)
+            val lh = c.lineHeight(f)
+            lines.forEachIndexed { i, line ->
+                c.text(line, x + (w - c.textWidth(line, f)) / 2f, y + (h - lines.size * lh) / 2f + i * lh, f, color)
+            }
+        }
     }
 }
 
@@ -446,10 +501,17 @@ private class Choice(
     private val preview: Boolean = false,
     onClick: () -> Unit,
 ) : Clickable(key, enabled, onClick) {
-    override fun measure(ctx: Ctx, width: Float) = when {
-        preview -> 38f
-        primary -> 40f
-        else -> 34f
+    override fun measure(ctx: Ctx, width: Float): Float {
+        val base = when {
+            preview -> 38f
+            primary -> 40f
+            else -> 34f
+        }
+        val f = if (preview) Font(13f, bold = true) else ctx.theme.body
+        val room = (width - 12f).coerceAtLeast(1f)
+        if (shrunkFont(ctx.canvas, text, f, room) != null) return base
+        val lines = wrapWords(ctx.canvas, text, f.copy(size = 10f), room).size
+        return max(base, lines * ctx.canvas.lineHeight(f.copy(size = 10f)) + 10f)
     }
 
     override fun draw(ctx: Ctx) {
@@ -475,9 +537,19 @@ private class Choice(
             selected -> t.accent
             else -> t.text
         }
-        val f = if (preview) Font(13f, bold = true) else t.body
-        val shown = fitted(c, text, f, w - 12f)
-        c.text(shown, x + (w - c.textWidth(shown, f)) / 2f, y + (h - c.lineHeight(f)) / 2f, f, color)
+        val base = if (preview) Font(13f, bold = true) else t.body
+        val room = (w - 12f).coerceAtLeast(1f)
+        val one = shrunkFont(c, text, base, room)
+        if (one != null) {
+            c.text(text, x + (w - c.textWidth(text, one)) / 2f, y + (h - c.lineHeight(one)) / 2f, one, color)
+        } else {
+            val f = base.copy(size = 10f)
+            val lines = wrapWords(c, text, f, room)
+            val lh = c.lineHeight(f)
+            lines.forEachIndexed { i, line ->
+                c.text(line, x + (w - c.textWidth(line, f)) / 2f, y + (h - lines.size * lh) / 2f + i * lh, f, color)
+            }
+        }
     }
 }
 
@@ -512,20 +584,13 @@ private class Trough(private val child: Widget, private val preview: Boolean = f
     }
 }
 
-private fun fitted(c: Canvas, text: String, font: Font, width: Float): String {
-    if (c.textWidth(text, font) <= width) return text
-    var s = text
-    while (s.length > 1 && c.textWidth("$s…", font) > width) s = s.dropLast(1)
-    return "$s…"
-}
-
 /** Choices side by side, one of them selected: noise control's modes, a scene. Several rows when they do not fit one. */
-fun segmented(prefix: String, items: List<String>, selected: Int?, primary: Boolean = true, perRow: Int = items.size, preview: Boolean = false, onSelect: (Int) -> Unit): Widget {
+fun segmented(prefix: String, items: List<String>, selected: Int?, primary: Boolean = true, perRow: Int = items.size, preview: Boolean = false, enabled: Boolean = true, onSelect: (Int) -> Unit): Widget {
     // Rows of nearly equal length, so that seven choices at three a row are 3, 2 and 2 and not 3, 3 and 1.
     val lines = ((items.size + perRow.coerceAtLeast(1) - 1) / perRow.coerceAtLeast(1)).coerceAtLeast(1)
     val each = (items.size + lines - 1) / lines
     val rows = items.withIndex().chunked(each.coerceAtLeast(1)).map { chunk ->
-        val cells = chunk.map { (i, text) -> Choice(text, "$prefix$i", i == selected, primary, true, preview) { onSelect(i) } as Widget }
+        val cells = chunk.map { (i, text) -> Choice(text, "$prefix$i", i == selected, primary, enabled, preview) { onSelect(i) } as Widget }
         Trough(Row(cells, gap = 0f), preview) as Widget
     }
     return Column(rows, gap = 6f)
@@ -857,7 +922,13 @@ class NavItem(
     private val selected: Boolean,
     onClick: () -> Unit,
 ) : Clickable(key, true, onClick) {
-    override fun measure(ctx: Ctx, width: Float) = 42f
+    override fun measure(ctx: Ctx, width: Float): Float {
+        val room = (width - 12f - 19f - 12f - 8f).coerceAtLeast(1f)
+        val f = Font(14f, bold = true)
+        if (shrunkFont(ctx.canvas, text, f, room) != null) return 42f
+        val lines = wrapWords(ctx.canvas, text, f.copy(size = 10f), room).size
+        return max(42f, lines * ctx.canvas.lineHeight(f.copy(size = 10f)) + 12f)
+    }
 
     override fun draw(ctx: Ctx) {
         val t = ctx.theme
@@ -873,12 +944,19 @@ class NavItem(
         val glyph = NavIcon(icon, color)
         glyph.place(ctx, x + 12f, y + (h - 19f) / 2f, 19f)
         glyph.draw(ctx)
-        var f = Font(14f, bold = true)
+        val base = Font(14f, bold = true)
         val room = (w - 12f - 19f - 12f - 8f).coerceAtLeast(1f)
-        val full = c.textWidth(text, f)
-        if (full > room) f = f.copy(size = (f.size * room / full).coerceAtLeast(10f))
-        val shown = fitted(c, text, f, room)
-        c.text(shown, x + 12f + 19f + 12f, y + (h - c.lineHeight(f)) / 2f, f, color)
+        val one = shrunkFont(c, text, base, room)
+        if (one != null) {
+            c.text(text, x + 12f + 19f + 12f, y + (h - c.lineHeight(one)) / 2f, one, color)
+        } else {
+            val f = base.copy(size = 10f)
+            val lines = wrapWords(c, text, f, room)
+            val lh = c.lineHeight(f)
+            lines.forEachIndexed { i, line ->
+                c.text(line, x + 12f + 19f + 12f, y + (h - lines.size * lh) / 2f + i * lh, f, color)
+            }
+        }
     }
 }
 

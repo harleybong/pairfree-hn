@@ -683,7 +683,12 @@ class Hub(private val app: Application) {
             }.collect { (status, state, groups) ->
                 val device = (status as? LinkStatus.Connected)?.device ?: return@collect
                 if (device.brand != Brand.QCY) return@collect
-                if (listOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE).none { state.supports(it) }) return@collect
+                // A seeded battery is the kept reading itself, shown while
+                // the channel opens: saving it again would move its time to
+                // now and pass an old reading off as a fresh one.
+                if (listOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE)
+                        .none { state.supports(it) && it !in state.seededBattery }
+                ) return@collect
                 val encoded = StatusSnapshot.encode(state, groups, System.currentTimeMillis() / 1000) ?: return@collect
                 val key = KEY_READING + device.address
                 val old = prefs.getString(key, null)

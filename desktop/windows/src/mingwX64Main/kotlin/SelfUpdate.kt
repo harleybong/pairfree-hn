@@ -49,6 +49,23 @@ import platform.windows.WCHARVar
 internal object SelfUpdate {
     internal fun hex(hex: String) = hexBytes(hex)
 
+    /** Why an update did not install, in the language in use (the shared screen wraps it in its own sentence). */
+    internal fun reason(language: String, key: String): String {
+        val pt = language.startsWith("pt", ignoreCase = true)
+        val es = language.startsWith("es", ignoreCase = true)
+        return when (key) {
+            "cancelled" -> if (pt) "cancelado" else if (es) "cancelado" else "cancelled"
+            "download" -> if (pt) "o download falhou" else if (es) "la descarga falló" else "download failed"
+            "signature" -> if (pt) "a assinatura não confere" else if (es) "la firma no coincide" else "signature does not match"
+            "write" -> if (pt) "não foi possível gravar o novo programa" else if (es) "no se pudo escribir el nuevo programa" else "could not write the new program"
+            "start" -> if (pt) "o novo programa não abriu, o atual foi mantido" else if (es) "el nuevo programa no se abrió, se mantuvo el actual" else "the new program did not start, this copy was kept"
+            "installer" -> if (pt) "não foi possível iniciar o instalador" else if (es) "no se pudo iniciar el instalador" else "could not start the installer"
+            "store" -> if (pt) "esta cópia é atualizada pela Microsoft Store" else if (es) "esta copia se actualiza desde Microsoft Store" else "this install is updated by the Microsoft Store"
+            "missing" -> if (pt) "a versão não traz o arquivo necessário" else if (es) "la versión no trae el archivo necesario" else "the release has no file for this copy"
+            else -> if (pt) "não foi possível atualizar" else if (es) "no se pudo actualizar" else "could not update"
+        }
+    }
+
     private val winhttp by lazy { LoadLibraryW("winhttp.dll") }
     private val bcrypt by lazy { LoadLibraryW("bcrypt.dll") }
 
@@ -60,7 +77,18 @@ internal object SelfUpdate {
     /** A GET of [url]; the body, or null when it could not be fetched (no network, a status other than 200). */
     fun get(url: String, accept: String? = null): ByteArray? = request(url, "GET", null, accept)
 
-    private fun request(url: String, method: String, body: ByteArray?, accept: String? = null): ByteArray? {
+    /** A GET reporting [onProgress] as a percentage where the size is known, giving up when [isCancelled] says so. */
+    fun get(url: String, onProgress: (Int) -> Unit, isCancelled: () -> Boolean): ByteArray? =
+        request(url, "GET", null, null, onProgress, isCancelled)
+
+    private fun request(
+        url: String,
+        method: String,
+        body: ByteArray?,
+        accept: String? = null,
+        onProgress: ((Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null,
+    ): ByteArray? {
         if (!url.startsWith("https://")) return null
         val rest = url.removePrefix("https://")
         val host = rest.substringBefore('/')
@@ -96,14 +124,21 @@ internal object SelfUpdate {
                 size.value = 4u
                 query(request, (19u or 0x20000000u), null, status.ptr, size.ptr, null)
                 if (status.value != 200u) return@memScoped null
+                val length = alloc<UIntVar>()
+                val lengthSize = alloc<UIntVar>()
+                lengthSize.value = 4u
+                query(request, (5u or 0x20000000u), null, length.ptr, lengthSize.ptr, null)
+                val expected = length.value.toLong()
                 val out = ArrayList<ByteArray>()
                 val buffer = allocArray<ByteVar>(65536)
                 val got = alloc<UIntVar>()
                 var total = 0L
                 while (read(request, buffer, 65536u, got.ptr) != 0 && got.value > 0u) {
+                    if (isCancelled?.invoke() == true) return@memScoped null
                     out += ByteArray(got.value.toInt()) { buffer[it] }
                     total += got.value.toLong()
                     if (total > MAX_BYTES) return@memScoped null
+                    if (expected > 0) onProgress?.invoke(((total * 100) / expected).toInt().coerceIn(0, 100))
                 }
                 val all = ByteArray(total.toInt())
                 var at = 0
@@ -162,8 +197,12 @@ internal object SelfUpdate {
         buffer.toKString()
     }
 
-    private fun write(path: String, bytes: ByteArray) {
+    /** Writes [bytes] to [path]; false when it could not be written, never an exception out of an update. */
+    private fun write(path: String, bytes: ByteArray): Boolean = try {
         SystemFileSystem.sink(Path(path)).buffered().use { it.write(bytes) }
+        SystemFileSystem.metadataOrNull(Path(path))?.size == bytes.size.toLong()
+    } catch (_: Exception) {
+        false
     }
 
     /** Removes what an update left beside the program: the old copy of itself. Call when the program starts. */
@@ -208,73 +247,109 @@ internal object SelfUpdate {
      * uninstaller stay in the all-users scope. A Store copy is refused here as a second guard.
      * Returns why it did not install, or null when this copy should end for the new one.
      */
-    fun install(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
-        if (!UpdateKey.present) return "no key"
+    fun install(
+        release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo,
+        language: String = "en",
+        onProgress: (Int) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+    ): String? {
+        if (!UpdateKey.present) return reason(language, "missing")
         return when (InstallChannelWindows.channel) {
-            io.github.omegadestroyer.pairfree.shell.InstallChannel.MICROSOFT_STORE ->
-                "this install is updated by the Microsoft Store"
-            io.github.omegadestroyer.pairfree.shell.InstallChannel.GITHUB_ALL_USERS -> installWithSetup(release)
+            io.github.omegadestroyer.pairfree.shell.InstallChannel.MICROSOFT_STORE -> reason(language, "store")
+            io.github.omegadestroyer.pairfree.shell.InstallChannel.GITHUB_ALL_USERS ->
+                installWithSetup(release, language, onProgress, isCancelled)
             io.github.omegadestroyer.pairfree.shell.InstallChannel.GITHUB_PER_USER -> {
-                val programUrl = release.programUrl ?: return "no program in the release"
-                val signatureUrl = release.signatureUrl ?: return "no signature"
-                val program = get(programUrl) ?: return "download failed"
-                val signature = get(signatureUrl) ?: return "signature download failed"
-                if (!verify(program, signature)) return "signature does not match"
+                val programUrl = release.programUrl ?: return reason(language, "missing")
+                val signatureUrl = release.signatureUrl ?: return reason(language, "missing")
+                val program = get(programUrl, { onProgress(it * 8 / 10) }, isCancelled)
+                    ?: return reason(language, if (isCancelled()) "cancelled" else "download")
+                val signature = get(signatureUrl) ?: return reason(language, "download")
+                if (isCancelled()) return reason(language, "cancelled")
+                if (!verify(program, signature)) return reason(language, "signature")
+                if (isCancelled()) return reason(language, "cancelled")
+                onProgress(90)
                 val exe = programPath()
                 val fresh = "$exe.new"
                 val old = "$exe.old"
-                write(fresh, program)
+                if (!write(fresh, program)) {
+                    DeleteFileW(fresh)
+                    return reason(language, "write")
+                }
                 DeleteFileW(old)
-                if (MoveFileExW(exe, old, 1u /* replace existing */) == 0) return "could not move the program aside"
+                if (MoveFileExW(exe, old, 1u /* replace existing */) == 0) {
+                    DeleteFileW(fresh)
+                    return reason(language, "write")
+                }
                 if (MoveFileExW(fresh, exe, 1u) == 0) {
                     MoveFileExW(old, exe, 1u)
-                    return "could not put the new program in place"
+                    DeleteFileW(fresh)
+                    return reason(language, "write")
                 }
-                startProgram(exe)
+                onProgress(100)
+                if (!startProgram(exe)) {
+                    // The new copy did not open: put this copy back and keep running it.
+                    DeleteFileW(fresh)
+                    MoveFileExW(exe, fresh, 1u)
+                    MoveFileExW(old, exe, 1u)
+                    DeleteFileW(fresh)
+                    return reason(language, "start")
+                }
                 null
             }
         }
     }
 
-    private fun installWithSetup(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
-        val setupUrl = release.setupUrl ?: return "no signed installer in the release"
-        val signatureUrl = release.setupSignatureUrl ?: return "no installer signature"
-        val setup = get(setupUrl) ?: return "installer download failed"
-        val signature = get(signatureUrl) ?: return "installer signature download failed"
-        if (!verify(setup, signature)) return "installer signature does not match"
+    private fun installWithSetup(
+        release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo,
+        language: String,
+        onProgress: (Int) -> Unit,
+        isCancelled: () -> Boolean,
+    ): String? {
+        val setupUrl = release.setupUrl ?: return reason(language, "missing")
+        val signatureUrl = release.setupSignatureUrl ?: return reason(language, "missing")
+        val setup = get(setupUrl, { onProgress(it * 8 / 10) }, isCancelled)
+            ?: return reason(language, if (isCancelled()) "cancelled" else "download")
+        val signature = get(signatureUrl) ?: return reason(language, "download")
+        if (isCancelled()) return reason(language, "cancelled")
+        if (!verify(setup, signature)) return reason(language, "signature")
+        if (isCancelled()) return reason(language, "cancelled")
+        onProgress(90)
         val temp = memScoped {
             val buffer = allocArray<WCHARVar>(1024)
             val n = GetEnvironmentVariableW("TEMP", buffer, 1024u)
             if (n == 0u) null else buffer.toKString()
-        } ?: return "no temporary folder"
+        } ?: return reason(language, "write")
         val path = "$temp\\sonin-v${release.version}-setup.exe"
-        write(path, setup)
+        if (!write(path, setup)) return reason(language, "write")
+        onProgress(100)
         val launched = memScoped {
+            // No /SUPPRESSMSGBOXES: a silent update that is blocked (scope, a running copy) must say
+            // why instead of vanishing, and the installer relaunches this copy when it cannot proceed.
             val result = ShellExecuteW(
                 null,
                 "open",
                 path,
-                "/ALLUSERS /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SONINRELAUNCH",
+                "/ALLUSERS /SILENT /NORESTART /CLOSEAPPLICATIONS /SONINRELAUNCH",
                 temp,
                 SW_SHOWNORMAL,
             )
             (result?.rawValue?.toLong() ?: 0L) > 32L
         }
-        return if (launched) null else "could not start the installer"
+        return if (launched) null else reason(language, "installer")
     }
 
-    private fun startProgram(exe: String) {
-        memScoped {
-            val startup = alloc<STARTUPINFOW>()
-            startup.cb = sizeOf<STARTUPINFOW>().convert()
-            val info = alloc<PROCESS_INFORMATION>()
-            if (CreateProcessW(exe, "\"$exe\" --restarted".wcstr.ptr, null, null, 0, 0u, null, null, startup.ptr, info.ptr) != 0) {
-                CloseHandle(info.hProcess)
-                CloseHandle(info.hThread)
-            }
+    /** Starts [exe] as the restarted copy; false when Windows would not start it. */
+    private fun startProgram(exe: String): Boolean = memScoped {
+        val startup = alloc<STARTUPINFOW>()
+        startup.cb = sizeOf<STARTUPINFOW>().convert()
+        val info = alloc<PROCESS_INFORMATION>()
+        val ok = CreateProcessW(exe, "\"$exe\" --restarted".wcstr.ptr, null, null, 0, 0u, null, null, startup.ptr, info.ptr) != 0
+        if (ok) {
+            CloseHandle(info.hProcess)
+            CloseHandle(info.hThread)
         }
+        ok
     }
-
 }
 
 /** Removes what an update left beside the program (its old copy). Called when the program starts; after an update the old copy needs a moment to end. */

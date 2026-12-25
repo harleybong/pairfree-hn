@@ -2,7 +2,7 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File desktop\store\build-msix.ps1 [-Exe desktop\dist\Sonin.exe]
 #
-# The version comes from android/app/build.gradle.kts (3.0.3 becomes 3.0.3.0),
+# The version comes from android/app/build.gradle.kts (3.0.4 becomes 3.0.4.0),
 # the identity is the exact one Partner Center reserved (see AppxManifest.xml),
 # and the logos are generated from the repository icon, so no binary asset has
 # to live in the repository. The package is deliberately unsigned: Partner

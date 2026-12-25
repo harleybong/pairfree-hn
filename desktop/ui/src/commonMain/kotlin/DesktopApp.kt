@@ -178,21 +178,49 @@ interface Host {
     /** Asks QCY's server whether a newer firmware exists for [vendorId] running [current]; the answer text, or null. Blocks: call from [background]. */
     fun fetchQcyFirmware(vendorId: Int, current: String): String? = null
 
-    /** Downloads, checks and installs [release] and restarts the program; returns why not (text for the screen), or null when it is restarting. Blocks. */
-    fun installUpdate(release: ReleaseInfo): String?
+    /** The computer's own language tag, for the "same as the computer" choice; null where it cannot be read. */
+    fun systemLanguageTag(): String? = null
+
+    /**
+     * Where the pointer is in the window, in the same logical pixels the pointer
+     * events carry, or null where it cannot be read. The wheel asks only when no
+     * motion has told the app where the pointer is yet.
+     */
+    fun pointerPosition(): Pair<Float, Float>? = null
+
+    /**
+     * Downloads, checks and installs [release] and restarts the program; returns why not (a short
+     * detail the screen localizes), or null when it is restarting. Blocks: call from [background].
+     * [onProgress] reports the download as a percentage and [isCancelled] is asked while it runs.
+     */
+    fun installUpdate(release: ReleaseInfo, onProgress: (Int) -> Unit = {}, isCancelled: () -> Boolean = { false }): String?
 }
 
 /** One action button of a notice; [run] is called on the window's thread. */
 class NotifyAction(val label: String, val run: () -> Unit)
 
-/** Where the update check is. */
+/**
+ * Where the update check is. A release already found is carried through a
+ * recheck and through a failure, so the Install button never vanishes just
+ * because a later check or the download itself failed.
+ */
 sealed interface UpdateState {
     data object Idle : UpdateState
-    data object Checking : UpdateState
+    data class Checking(val release: ReleaseInfo? = null) : UpdateState
     data object UpToDate : UpdateState
     data class Available(val release: ReleaseInfo) : UpdateState
-    data object Installing : UpdateState
-    data class Failed(val why: String) : UpdateState
+    data class Installing(val release: ReleaseInfo, val percent: Int = 0) : UpdateState
+    data class Failed(val why: String, val release: ReleaseInfo? = null) : UpdateState
+
+    /** The release the Install button offers in this state, if any. */
+    val knownRelease: ReleaseInfo?
+        get() = when (this) {
+            is Checking -> release
+            is Available -> release
+            is Installing -> release
+            is Failed -> release
+            else -> null
+        }
 }
 
 /** Keys the app acts on besides characters. */
@@ -231,18 +259,52 @@ class DesktopApp(
     private var tab = Tab.HOME
     private var section = Section.HOME
 
-    /** Opens a section by name, for a Start menu function shortcut (`--tab=profiles` and the like). */
+    /**
+     * Opens a section by name, for a Start menu function shortcut (`--tab=profiles` and the like).
+     * The classic layout reads the same section and its tab is mapped with it, so a shortcut to
+     * Ajustes or Perfis lands there in either layout instead of staying on the classic home.
+     */
     fun openSection(name: String?) {
-        section = when (name) {
+        val next = when (name) {
             "profiles" -> Section.PROFILES
             "automation" -> Section.AUTOMATION
+            "devices" -> Section.DEVICES
             "settings" -> Section.SETTINGS
             else -> Section.HOME
         }
+        goSection(next)
+    }
+
+    /** The classic tab a section shows as; profiles, automation and devices keep their own section body. */
+    private fun tabFor(sec: Section): Tab = if (sec == Section.SETTINGS) Tab.SETTINGS else Tab.HOME
+
+    /** Goes to [sec], stopping a page opened in another section so it never haunts the new one. */
+    private fun goSection(sec: Section) {
+        if (sec != section) leavePage()
+        section = sec
+        tab = tabFor(sec)
         scroll = 0f
+        profileNotice = null
+        eqMessage = null
+        invalidate()
+    }
+
+    /** Goes to a detail or classic tab; the section follows it, and a page of the old tab stops. */
+    private fun goTab(next: Tab) {
+        if (next != tab) leavePage()
+        tab = next
+        section = if (next == Tab.SETTINGS) Section.SETTINGS else Section.HOME
+        scroll = 0f
+        profileNotice = null
+        eqMessage = null
         invalidate()
     }
     private var scroll = 0f
+    /** The classic sidebar's own scroll, for a long paired list; the new menu never scrolls. */
+    private var sidebarScroll = 0f
+    private var sidebarHeight = 0f
+    private var sidebarWidth = 216f
+    private var pointerX = -1f
     private var contentHeight = 0f
     private var viewHeight = 0f
     private var hover: String? = null
@@ -261,9 +323,16 @@ class DesktopApp(
     /** The earbuds shown, for the code that opens their equalizer. */
     val currentDevice: Paired? get() = device
 
-    /** Whether the window is on view; it starts hidden only where the system starts it in the tray. */
+    /** Whether the window is out of the tray; it starts hidden only where the system starts it in the tray. */
     @kotlin.concurrent.Volatile
     private var windowShown = !host.startsHidden
+
+    /** Minimised to the taskbar: not on view, so the connection polls as background, but nothing was released. */
+    @kotlin.concurrent.Volatile
+    private var windowMinimized = false
+
+    /** Really on view: out of the tray and not minimised. */
+    private val windowVisible: Boolean get() = windowShown && !windowMinimized
 
     init {
         connection.setForeground(windowShown)
@@ -317,8 +386,30 @@ class DesktopApp(
     @kotlin.concurrent.Volatile
     private var gameNotice: String? = null
 
-    /** Whether the skipped notice for a game left with the control elsewhere was already told. */
-    private var gameSkippedTold = false
+    /** The pair [gameNotice] is about, and whether it is the skipped notice the user can dismiss for its rule. */
+    @kotlin.concurrent.Volatile
+    private var gameNoticeAddress: String? = null
+
+    @kotlin.concurrent.Volatile
+    private var gameNoticeDismissible = false
+
+    /**
+     * A game application waiting for a control channel opened only for it (the
+     * QCY pair released to the tray, or minimised): when the channel opens it
+     * applies, and [releaseAfter] lets the channel go again where the window
+     * is still out of view, so the phone keeps the control the rest of the time.
+     */
+    private class PendingGameApply(
+        val device: Paired,
+        val profile: UseProfile,
+        val values: ProfileSettings,
+        val appliedName: String,
+        var releaseAfter: Boolean,
+        val capturePrevious: Boolean,
+    )
+
+    @kotlin.concurrent.Volatile
+    private var pendingGameApply: PendingGameApply? = null
 
     /** The reapply outcome already announced, so one connection announces it once. */
     private var seenReapply: ReapplyResult? = null
@@ -335,17 +426,24 @@ class DesktopApp(
     @kotlin.concurrent.Volatile
     private var update: UpdateState = UpdateState.Idle
 
+    /** Set by the settings screen's Cancel while an update downloads; the host asks it as it goes. */
+    @kotlin.concurrent.Volatile
+    private var updateCancelled = false
+
     /** Looks for a newer release on GitHub, in the background. Only when the user allowed it or pressed Check now. */
     fun checkForUpdate() {
         if (!host.canCheckUpdates) return
-        if (update == UpdateState.Checking || update == UpdateState.Installing) return
-        update = UpdateState.Checking
+        if (update is UpdateState.Checking || update is UpdateState.Installing) return
+        // A recheck after a failure keeps the release already found, so its
+        // Install button stays through the check and through another failure.
+        val known = update.knownRelease
+        update = UpdateState.Checking(known)
         invalidate()
         host.background {
             val release = host.fetchLatestRelease()
             host.runOnUi {
                 update = when {
-                    release == null -> UpdateState.Failed("GitHub")
+                    release == null -> UpdateState.Failed("GitHub", known)
                     Updates.isNewer(release.version, APP_VERSION) -> UpdateState.Available(release)
                     else -> UpdateState.UpToDate
                 }
@@ -355,15 +453,37 @@ class DesktopApp(
     }
 
     private fun installUpdate(release: ReleaseInfo) {
-        update = UpdateState.Installing
+        if (update is UpdateState.Installing) return
+        updateCancelled = false
+        update = UpdateState.Installing(release, 0)
         invalidate()
         host.background {
-            val why = host.installUpdate(release)
+            val why = host.installUpdate(
+                release,
+                onProgress = { percent ->
+                    host.runOnUi {
+                        val now = update
+                        if (now is UpdateState.Installing && now.release == release && now.percent != percent) {
+                            update = now.copy(percent = percent.coerceIn(0, 100))
+                            invalidate()
+                        }
+                    }
+                },
+                isCancelled = { updateCancelled },
+            )
             host.runOnUi {
-                if (why != null) update = UpdateState.Failed(why)
+                // A failure keeps the release, so Install can be pressed again
+                // without checking first; success means this copy is ending.
+                if (why != null) update = UpdateState.Failed(why, release)
                 invalidate()
             }
         }
+    }
+
+    /** The settings screen's Cancel for a downloading update; past the download it no longer applies. */
+    private fun cancelUpdate() {
+        val now = update
+        if (now is UpdateState.Installing && now.percent < 90) updateCancelled = true
     }
 
     /** Called once when the window is up: asks the question on the first run, else checks if the user said so. */
@@ -386,6 +506,9 @@ class DesktopApp(
     }
     private var page: Page? = null
 
+    /** The section the open page belongs to; it draws only there, and leaving the section stops it. */
+    private var pageSection: Section? = null
+
     /** True while a screen shows something that moves with time: a test, or a profile applying. */
     val animating: Boolean get() = page?.animating == true || applyingProfile != null
 
@@ -394,22 +517,42 @@ class DesktopApp(
 
     /**
      * The window was minimised without going to the tray: stop a tone or a test that would otherwise run
-     * unseen. The control channel stays, as it did before; hiding to the tray is [windowHidden].
+     * unseen, and the connection polls as background until it is restored ([windowShown]). The control
+     * channel stays, as it did before; hiding to the tray is [windowHidden].
      */
     fun windowMinimized() {
+        windowMinimized = true
+        connection.setForeground(false)
         page?.windowHidden()
+        invalidate()
     }
 
     private fun openPage(p: Page) {
         page?.stop()
         page = p
+        pageSection = section
         scroll = 0f
         invalidate()
     }
 
     private fun closePage() {
         page = null
+        pageSection = null
+        // What the page changed (edited profiles, a curve) is read again, not
+        // served from the tree kept before it opened.
+        contentCache = null
+        contentKey = null
+        rowsCache = null
+        rowsKey = null
+        scroll = 0f
         invalidate()
+    }
+
+    /** Stops and drops the open page without drawing its section again (navigation, a device switch). */
+    private fun leavePage() {
+        page?.stop()
+        page = null
+        pageSection = null
     }
 
     /** The hearing test PairFree runs for [d], where its brand's app has one that becomes an EQ (SOUNDPEATS'), or any custom curve of three bands or more. */
@@ -450,6 +593,7 @@ class DesktopApp(
         val expanded: String?,
         val pending: Map<String, Int>,
         val openGroups: Set<String>,
+        val excludeKeys: Set<String>,
     )
 
     private var rowsCache: List<Widget>? = null
@@ -459,12 +603,30 @@ class DesktopApp(
     /** The multipoint peer list, only where the protocol exposes it; no list, no Devices section. */
     private fun peerGroups() = connection.settings.value.filter { it.key.contains("peers") && it.settings.isNotEmpty() }
 
+    /**
+     * Rows the home already shows natively, so its HOME groups never duplicate them: the noise modes
+     * and the quick switches the earbuds report as commands, and the scene or strength a command
+     * level already carries. A brand that reports those only as rows (QCY) keeps its rows.
+     */
+    private fun homeExcludeKeys(state: EarbudState): Set<String> {
+        val out = mutableSetOf<String>()
+        if (state.supports(Command.ANC_MODE)) out += setOf("anc", "ambient_sound")
+        if (state.supports(Command.GAME_MODE)) out += "game_mode"
+        if (state.supports(Command.MULTIPOINT)) out += "multipoint"
+        if (state.supports(Command.IN_EAR_DETECTION)) out += "in_ear_detection"
+        if (state.supports(Command.LDAC)) out += "ldac"
+        if (state.levels(Command.ANC_LEVEL).isNotEmpty()) out += setOf("anc_scene", "anc_scene_level", "anc_level", "noise_strength")
+        if (state.levels(Command.TRANSPARENCY_LEVEL).isNotEmpty()) out += setOf("transparency_strength", "transparency_mode")
+        return out
+    }
+
     private fun rows(tab: SettingTab, theme: Theme, peers: Boolean = false): List<Widget> {
         val groups = if (peers) peerGroups() else connection.settings.value.filterNot { it.key.contains("peers") }
-        val key = RowsKey(if (peers) SettingTab.HOME else tab, groups, theme, strings, rowState.expanded, rowState.pending.toMap(), rowState.openGroups.toSet())
+        val exclude = if (tab == SettingTab.HOME && !peers) homeExcludeKeys(connection.state.value) else emptySet()
+        val key = RowsKey(if (peers) SettingTab.HOME else tab, groups, theme, strings, rowState.expanded, rowState.pending.toMap(), rowState.openGroups.toSet(), exclude)
         val cached = rowsCache
         if (cached != null && key == rowsKey) return cached
-        return SettingRows(groups, tab, SettingWords(strings), strings, theme, rowState, rowCallbacks).panels().also {
+        return SettingRows(groups, tab, SettingWords(strings), strings, theme, rowState, rowCallbacks, exclude).panels().also {
             rowsCache = it
             rowsKey = key
         }
@@ -494,8 +656,8 @@ class DesktopApp(
         override fun importJson(text: String): Boolean = false
     }
 
-    /** Strings follow the settings. */
-    private var strings = DesktopStrings(settings.language)
+    /** Strings follow the settings; "same as the computer" reads the computer's own tag, never English by default. */
+    private var strings = DesktopStrings(settings.language ?: host.systemLanguageTag())
 
     private var themeCache: Theme? = null
     private var themeLook: String? = null
@@ -543,8 +705,20 @@ class DesktopApp(
             connectingControl = false
         }
         val current = device
-        if (current == null || list.none { it.address == current.address }) {
+        val stillThere = current?.let { shown -> list.firstOrNull { it.address == shown.address } }
+        if (stillThere != null) {
+            // The same pair with fresher facts (name, model): show those, not the stale copy.
+            device = stillThere
+        } else {
             val next = list.firstOrNull { it.address.equals(settings.lastDevice, ignoreCase = true) } ?: list.firstOrNull()
+            // A real automatic switch (the shown pair went away) clears the page,
+            // dialog and notices of the old pair and remembers the new one's
+            // address; the first pick at start clears and remembers nothing, so
+            // a remembered pair that is only absent for now is not forgotten.
+            if (current != null) {
+                clearForDeviceSwitch()
+                if (next != null) settings.lastDevice = next.address
+            }
             device = next
             when {
                 next == null -> {
@@ -562,16 +736,45 @@ class DesktopApp(
         invalidate()
     }
 
+    /**
+     * Everything that belonged to the pair being left: its page, dialog, notices,
+     * row state and kept trees. Nothing of the old pair is shown for the new one.
+     */
+    private fun clearForDeviceSwitch() {
+        leavePage()
+        dialog = null
+        profileNotice = null
+        gameNotice = null
+        gameNoticeAddress = null
+        gameNoticeDismissible = false
+        eqMessage = null
+        reportCopied = false
+        connectionReportCopied = false
+        reapplyChoice = null
+        eqBand = 0
+        eqAboutQ = false
+        controlsSide = Side.LEFT
+        rowState.expanded = null
+        rowState.pending.clear()
+        rowState.senders.clear()
+        rowState.openGroups.clear()
+        hover = null
+        pressed = null
+        if (pendingGameApply != null) {
+            pendingGameApply = null
+            applyingProfile = null
+        }
+        seenReapply = connection.lastReapply.value
+        announcedConnection = null
+        clearCaches()
+    }
+
     private fun select(d: Paired) {
         if (d.address == device?.address) return
-        page?.stop()
-        page = null
+        clearForDeviceSwitch()
         releasedQcy = null
         manuallyDisconnected = false
         connectingControl = false
-        profileNotice = null
-        reapplyChoice = null
-        seenReapply = connection.lastReapply.value
         device = d
         settings.lastDevice = d.address
         tab = Tab.HOME
@@ -605,11 +808,22 @@ class DesktopApp(
         }
     }
 
+    /** Every kept tree and wrapping goes: scale, language, layout or theme changed under them. */
+    private fun clearCaches() {
+        sidebarCache = null
+        rowsCache = null
+        contentCache = null
+        contentKey = null
+        settingsCache = null
+        settingsKey = null
+        clearLabelWrapCache()
+    }
+
     private fun draw(canvas: Canvas, width: Float, height: Float) {
         if (canvas.scale != measuredAtScale) {
+            // Another display scale: every kept tree was measured at the old one, labels included.
             measuredAtScale = canvas.scale
-            sidebarCache = null
-            rowsCache = null
+            clearCaches()
         }
         val theme = theme()
         val ctx = Ctx(canvas, theme, hover, pressed)
@@ -617,19 +831,33 @@ class DesktopApp(
         val sideWidth = if (settings.layoutClassic) min(216f, width * 0.3f) else 216f
         val clickables = mutableListOf<Clickable>()
 
+        sidebarWidth = sideWidth
         val side = sidebar(theme, height)
         // The preview's side menu: 216 wide, padding 20 by 14, on the window's
-        // own background with a hairline at its edge. Classic keeps its panel.
+        // own background with a hairline at its edge. Classic keeps its panel,
+        // and its long device list scrolls inside it instead of cutting off.
         if (settings.layoutClassic) {
             side.place(ctx, 16f, 16f, sideWidth - 32f)
+            sidebarHeight = side.h + 32f
+            sidebarScroll = sidebarScroll.coerceIn(0f, max(0f, sidebarHeight - height))
+            if (sidebarScroll > 0f) side.shift(-sidebarScroll)
             canvas.fillRoundRect(0f, 0f, sideWidth, height, 0f, theme.panel)
         } else {
+            sidebarScroll = 0f
             side.place(ctx, 14f, 20f, sideWidth - 28f)
             canvas.fillRoundRect(0f, 0f, sideWidth, height, 0f, theme.background)
         }
         canvas.line(sideWidth - 0.5f, 0f, sideWidth - 0.5f, height, theme.hairline, 1f)
+        canvas.pushClip(0f, 0f, sideWidth, height)
         side.draw(ctx)
+        canvas.popClip()
         side.collect(clickables)
+        if (settings.layoutClassic && sidebarHeight > height) {
+            val track = height - 8f
+            val thumb = max(30f, track * height / sidebarHeight)
+            val top = 4f + (track - thumb) * (sidebarScroll / (sidebarHeight - height))
+            canvas.fillRoundRect(sideWidth - 8f, top, 4f, thumb, 2f, theme.withAlpha(theme.label, 0.5f))
+        }
 
         val contentX = sideWidth + 24f
         val contentW = max(200f, width - contentX - 24f)
@@ -761,6 +989,9 @@ class DesktopApp(
         val canInstallUpdates: Boolean,
         val layoutClassic: Boolean,
         val autoStart: Boolean?,
+        val updateChannel: InstallChannel,
+        val writeError: String?,
+        val notes: List<String>,
     )
 
     private var settingsCache: Widget? = null
@@ -791,14 +1022,14 @@ class DesktopApp(
         )
         val menu = listOf(Section.HOME, Section.PROFILES, Section.SETTINGS).map { sec ->
             NavItem(s.text(sec.titleKey), icons.getValue(sec), "section_${sec.name}", sec == section) {
-                section = sec; scroll = 0f; profileNotice = null; invalidate()
+                goSection(sec)
             } as Widget
         }
         val present = current != null && (status is LinkStatus.Connected || isSoundConnected(current))
         val presence: Widget = if (present) {
             LeadRow(
                 PresenceDot(),
-                Label(s.text("desktop_present", current!!.name), Font(12.5f), theme.secondaryText),
+                Label(s.text("desktop_present", current!!.shownName), Font(12.5f), theme.secondaryText),
                 leadWidth = 16f,
                 gap = 0f,
             )
@@ -825,7 +1056,7 @@ class DesktopApp(
                             Label(s.text("desktop_sidebar_footer"), Font(12f), theme.secondaryText),
                             Spacer(2f),
                             Label("v$APP_VERSION", Font(12f), theme.secondaryText),
-                        ) + (if (update is UpdateState.Available) listOf<Widget>(Spacer(8f), Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { section = Section.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
+                        ) + (if (update.knownRelease != null && update !is UpdateState.Installing) listOf<Widget>(Spacer(8f), Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { goSection(Section.SETTINGS) }) else emptyList()),
                         6f,
                     ),
                     left = 12f,
@@ -846,11 +1077,18 @@ class DesktopApp(
     private fun setLayout(classic: Boolean) {
         if (settings.layoutClassic == classic) return
         settings.layoutClassic = classic
-        if (!classic) section = Section.HOME
+        leavePage()
+        if (!classic) {
+            section = Section.HOME
+            tab = Tab.HOME
+        } else {
+            tab = tabFor(section)
+        }
         scroll = 0f
         profileNotice = null
-        sidebarCache = null
-        rowsCache = null
+        eqMessage = null
+        sidebarScroll = 0f
+        clearCaches()
         invalidate()
     }
 
@@ -879,7 +1117,7 @@ class DesktopApp(
         val s = strings
         val cards = devices.map { d ->
             val selected = d.address == current?.address
-            val lines = mutableListOf<Widget>(Label(d.name, theme.heading))
+            val lines = mutableListOf<Widget>(Label(d.shownName, theme.heading))
             if (selected) {
                 val released = soundOnly(d, status)
                 lines += Label(
@@ -892,11 +1130,13 @@ class DesktopApp(
             Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
         }
         val tabs = Tab.entries.map { t ->
-            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = current != null || t == Tab.SETTINGS) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
+            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab && section == if (t == Tab.SETTINGS) Section.SETTINGS else Section.HOME, enabled = current != null || t == Tab.SETTINGS) { goTab(t) } as Widget
         }
         return Column(
-            listOf(Label("Sonin.", theme.title), Spacer(8f), Column(cards, 8f), Spacer(8f), Column(tabs, 6f), Spacer(8f), layoutSelector(theme), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
-                (if (update is UpdateState.Available) listOf<Widget>(Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { tab = Tab.SETTINGS; scroll = 0f; invalidate() }) else emptyList()),
+            listOf(Label("Sonin.", theme.title), Spacer(8f)) +
+                (if (cards.isEmpty()) listOf<Widget>(Label(s.text("no_paired"), theme.small, theme.secondaryText)) else listOf<Widget>(Column(cards, 8f))) +
+                listOf<Widget>(Spacer(8f), Column(tabs, 6f), Spacer(8f), layoutSelector(theme), Spacer(8f), Label("v$APP_VERSION", theme.labelFont, theme.label)) +
+                (if (update.knownRelease != null && update !is UpdateState.Installing) listOf<Widget>(Button(s.text("desktop_update_sidebar"), "sidebar_update", primary = true) { goSection(Section.SETTINGS) }) else emptyList()),
             6f,
         )
     }
@@ -909,9 +1149,10 @@ class DesktopApp(
     private fun batteryLine(state: EarbudState, form: Form): String? {
         fun part(nameKey: String?, command: Command): String? {
             val reading = state.battery(command) ?: return null
-            val percent = reading.percent ?: return null
+            val level = reading.level ?: return null
             val charging = if (reading.charging == true) " ⚡" else ""
-            val shown = strings.text("percent", percent) + charging
+            // Steps stay steps in the line too, never an invented percentage.
+            val shown = (if (reading.isPercent) strings.text("percent", level) else "$level/${reading.levels}") + charging
             return if (nameKey == null) shown else "${strings.text(nameKey)} $shown"
         }
         return batteryLineParts(form).mapNotNull { (nameKey, command) -> part(nameKey, command) }
@@ -936,48 +1177,71 @@ class DesktopApp(
         val rows: List<Widget>,
         val homeReading: String?,
         val currentMonth: Int,
+        val applyingProfile: UseProfile?,
+        val activeProfile: UseProfile?,
+        /** The brand rows as they stand: a new revision rebuilds the home even when nothing else moved. */
+        val settingsGroups: List<SettingGroup>,
     )
 
     private var contentCache: Widget? = null
     private var contentKey: ContentKey? = null
 
     /** The main area: the section title and subtitle, the light and dark theme button, then the section itself. */
+    /** The remembered-devices section: the multipoint peer rows where the protocol exposes them. */
+    private fun devicesSection(theme: Theme): Widget {
+        val s = strings
+        val peers = rows(SettingTab.DEVICE, theme, peers = true)
+        return if (peers.isEmpty()) {
+            Column(listOf(Panel(Label(s.text(if (devices.isEmpty()) "no_paired" else "desktop_devices_empty"), theme.body)), automationDevicesButtons()), 16f)
+        } else {
+            Column(peers + automationDevicesButtons(), 16f)
+        }
+    }
+
     private fun content(theme: Theme, wide: Boolean): Widget {
         val s = strings
-        if (settings.layoutClassic) return if (tab == Tab.SETTINGS) settingsScreen(theme) else contentBody(theme, wide)
+        // A page draws in the section it was opened in, in either layout: editing
+        // profiles in Perfis, the battery on the home. (The classic home keeps its
+        // connection guards in contentBody before its page.)
+        val openPage = page?.takeIf { pageSection == section }
+        if (settings.layoutClassic) {
+            return when {
+                openPage != null && section != Section.HOME -> openPage.build(connection.state.value)
+                section == Section.PROFILES -> profilesSection(theme)
+                section == Section.AUTOMATION -> automationSection(theme)
+                section == Section.DEVICES -> devicesSection(theme)
+                tab == Tab.SETTINGS -> settingsScreen(theme)
+                else -> contentBody(theme, wide)
+            }
+        }
         val night = nightNow()
         val header = Row(
             listOf(
                 Column(listOf(Label(s.text(section.titleKey), theme.title), Label(s.text(section.subtitleKey), theme.small, theme.secondaryText)), 4f),
                 Button(s.text(if (night) "desktop_theme_light" else "desktop_theme_dark"), "theme_toggle", primary = false) {
-                    settings.nightOverride = !night; sidebarCache = null; rowsCache = null; invalidate()
+                    settings.nightOverride = !night; clearCaches(); invalidate()
                 },
             ),
             16f,
             weights = listOf(3f, 1f),
         )
-        val body = when (section) {
+        val body = openPage?.build(connection.state.value) ?: when (section) {
             // The preview's home starts at the hero card; the detail tabs and,
-            // with more than one pair, the device grid stay below it. The
-            // classic layout keeps its state cards and grid on top, as before.
-            Section.HOME -> if (settings.layoutClassic) {
-                Column(listOf(statusCards(theme), deviceGrid(theme), detailTabs(theme), contentBody(theme, wide)), 16f)
-            } else {
-                Column(
-                    listOfNotNull(
-                        contentBody(theme, wide),
-                        detailTabs(theme),
-                        deviceGrid(theme).takeIf { devices.size > 1 },
-                    ),
-                    16f,
-                )
-            }
+            // with more than one pair, the device grid stay below it.
+            Section.HOME -> Column(
+                listOfNotNull(
+                    contentBody(theme, wide),
+                    detailTabs(theme),
+                    deviceGrid(theme).takeIf { devices.size > 1 },
+                ),
+                16f,
+            )
             Section.PROFILES -> profilesSection(theme)
-            Section.DEVICES -> Column(rows(SettingTab.DEVICE, theme, peers = true), 16f)
+            Section.DEVICES -> devicesSection(theme)
             Section.AUTOMATION -> automationSection(theme)
             Section.SETTINGS -> settingsScreen(theme)
         }
-        return if (section == Section.HOME && !settings.layoutClassic) body else Column(listOf(header, body), 16f)
+        return if (section == Section.HOME) body else Column(listOf(header, body), 16f)
     }
 
     /**
@@ -1004,7 +1268,17 @@ class DesktopApp(
                 val status = connection.status.value
                 val controlHere = status is LinkStatus.Connected && status.device.address == current.address
                 fun save(next: GameRule) {
-                    gameRules.save(current.address, next)
+                    // One locked step against the rule as it stands now: the poll
+                    // may have moved inGame, the captured profile or the dismissed
+                    // notice since this screen read it, and an edit here must not
+                    // undo that. Turning the rule back on clears the dismissal.
+                    gameRules.update(current.address) { now ->
+                        next.copy(
+                            inGame = now.inGame,
+                            previous = now.previous,
+                            noticeDismissed = if (next.enabled && !now.enabled) false else now.noticeDismissed,
+                        )
+                    }
                     gameWatch.remove(current.address)
                     invalidate()
                 }
@@ -1166,7 +1440,19 @@ class DesktopApp(
                             add(Label(s.text("automation_game_exit_note"), theme.small, theme.secondaryText))
                             add(Label(s.text("automation_game_ldac_windows"), theme.small, theme.secondaryText))
                             add(Label(s.text("automation_game_a30_warning"), theme.small, theme.secondaryText))
-                            gameNotice?.let { add(Label(it, theme.small, theme.accent)) }
+                            if (gameNoticeAddress == current.address) {
+                                gameNotice?.let { add(Label(it, theme.small, theme.accent)) }
+                                if (gameNoticeDismissible && !rule.noticeDismissed) {
+                                    add(
+                                        Button(s.text("automation_notice_dismiss"), "game_notice_dismiss") {
+                                            gameRules.update(current.address) { it.copy(noticeDismissed = true) }
+                                            gameNotice = null
+                                            gameNoticeDismissible = false
+                                            invalidate()
+                                        },
+                                    )
+                                }
+                            }
                         },
                         12f,
                     ),
@@ -1174,31 +1460,6 @@ class DesktopApp(
             }
         }
         return Column(parts, 16f)
-    }
-
-    /** The four state cards of the preview: device in control, sound connected, game mode, multipoint. */
-    private fun statusCards(theme: Theme): Widget {
-        val s = strings
-        val current = device
-        val status = connection.status.value
-        val state = connection.state.value
-        fun onOff(command: Command): String = when (state.switch(command)) {
-            true -> s.text("on")
-            false -> s.text("off")
-            null -> s.text("desktop_none")
-        }
-        fun card(title: String, value: String) = Panel(Column(listOf(Label(title, theme.labelFont, theme.label, caps = true), Label(value, theme.heading)), 6f), 14f) as Widget
-        val sound = current != null && (isSoundConnected(current) || status is LinkStatus.Connected)
-        return Row(
-            listOf(
-                card(s.text("desktop_status_control"), current?.name ?: s.text("desktop_none")),
-                card(s.text("desktop_status_sound"), s.text(if (sound) "connected" else "disconnected")),
-                card(s.text("game_mode"), onOff(Command.GAME_MODE)),
-                card(s.text("two_devices"), onOff(Command.MULTIPOINT)),
-            ),
-            12f,
-            weights = listOf(1f, 1f, 1f, 1f),
-        )
     }
 
     /** The paired devices as a grid of cards: name, state, battery by type. Pressing one opens it below. */
@@ -1235,7 +1496,7 @@ class DesktopApp(
     private fun detailTabs(theme: Theme): Widget {
         val s = strings
         val tabs = listOf(Tab.HOME, Tab.SOUND, Tab.CONTROLS, Tab.DEVICE).map { t ->
-            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = device != null) { tab = t; scroll = 0f; profileNotice = null; invalidate() } as Widget
+            Button(s.text(t.titleKey), "tab_${t.name}", primary = t == tab, enabled = device != null) { goTab(t) } as Widget
         }
         return Row(tabs, 8f, weights = listOf(1f, 1f, 1f, 1f))
     }
@@ -1244,22 +1505,15 @@ class DesktopApp(
      * Automation and the paired devices, reached by button from Perfis e som
      * and from Ajustes: the preview's menu carries neither as an entry.
      */
-    private fun automationDevicesButtons(): Widget {
+    private fun automationDevicesButtons(includeProfiles: Boolean = false): Widget {
         val s = strings
-        fun open(sec: Section) {
-            section = sec
-            scroll = 0f
-            profileNotice = null
-            invalidate()
+        val buttons = buildList {
+            // The classic layout has no Perfis entry of its own, so its settings carry the way in.
+            if (includeProfiles) add(Button(s.text(Section.PROFILES.titleKey), "open_profiles") { goSection(Section.PROFILES) })
+            add(Button(s.text(Section.AUTOMATION.titleKey), "open_automation") { goSection(Section.AUTOMATION) })
+            add(Button(s.text(Section.DEVICES.titleKey), "open_devices") { goSection(Section.DEVICES) })
         }
-        return Row(
-            listOf(
-                Button(s.text(Section.AUTOMATION.titleKey), "open_automation") { open(Section.AUTOMATION) },
-                Button(s.text(Section.DEVICES.titleKey), "open_devices") { open(Section.DEVICES) },
-            ),
-            12f,
-            weights = listOf(1f, 1f),
-        )
+        return Row(buttons, 12f, weights = List(buttons.size) { 1f })
     }
 
     /** The profiles section: the cards and reapply choice, only here, for the device in control. */
@@ -1295,7 +1549,7 @@ class DesktopApp(
                 // every preset the model offers plus bands and custom
                 // curves, never dynamic EQ alone.
                 Label(s.text("tab_sound"), theme.heading),
-                SoundScreen(equalizer.state.value, eqActions, eqBand, eqMessage, s, theme, soundCallbacks, hearingOpener(current), eqAboutQ).build(),
+                soundScreen(current, theme),
                 Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText),
                 automationDevicesButtons(),
             ),
@@ -1363,6 +1617,7 @@ class DesktopApp(
             null
         }
         val currentMonth = connection.localTime()?.let { BatteryMonths.key(it.year, it.month) } ?: 0
+        val activeProfile = connection.profileStore(current.address)?.let { Profiles.activeProfile(state, connection.settings.value, it) }
         val key = ContentKey(
             theme,
             s,
@@ -1381,6 +1636,9 @@ class DesktopApp(
             tabRows,
             homeReading,
             currentMonth,
+            applyingProfile,
+            activeProfile,
+            connection.settings.value,
         )
         contentCache?.takeIf { key == contentKey }?.let { return it }
         return when (tab) {
@@ -1392,14 +1650,16 @@ class DesktopApp(
                 nowSeconds = nowSeconds,
                 currentMonth = currentMonth,
                 preview = !settings.layoutClassic,
-                activeProfile = connection.profileStore(current.address)?.let { Profiles.activeProfile(state, connection.settings.value, it) },
+                activeProfile = activeProfile,
                 applyingProfile = applyingProfile,
                 onProfile = { profile -> askProfile(current, profile) },
             ).build(
                 wide,
-                emptyList(),
+                // The brand's HOME rows belong on the home: scene and level, transparency
+                // strength, the AI matrix and the rest, minus what is already shown natively.
+                tabRows,
             )
-            Tab.SOUND -> Column(listOf(SoundScreen(equalizer.state.value, eqActions, eqBand, eqMessage, s, theme, soundCallbacks, hearingOpener(current), eqAboutQ).build()) + tabRows, 16f)
+            Tab.SOUND -> Column(listOf(soundScreen(current, theme)) + tabRows, 16f)
             Tab.CONTROLS -> ControlsTab(
                 current, state, (connection.extra.value as? SoundcoreState)?.let(SoundcoreTouch::of), tabRows, controlsSide, rowState, s, theme,
                 ControlsCallbacks(
@@ -1448,118 +1708,221 @@ class DesktopApp(
     }
 
     /**
-     * A profile card was pressed: where applying it would change a setting that restarts the
-     * earbuds, the confirmation comes first and nothing is written before it; otherwise it
-     * applies at once.
-     */
-    /**
-     * One look at the window in front for the game rule, called on a slow timer by the
-     * system entry point. It does nothing unless the rule is on, has games, this system
-     * can watch the foreground window, and the earbuds' control is connected on this
-     * computer: with the control on the phone nothing is applied here, and that is
-     * declared in the section. Entering and leaving are debounced by [gameReading], so
-     * a glance at the taskbar never restarts the earbuds. Sonin's own window in front
-     * holds the state instead of reading as leaving the game.
+     * One look at the window in front for the game rules, called on a slow timer by the
+     * system entry point. Every eligible pair is considered, not only the one shown:
+     * the pair whose control is connected here applies at once, and a present pair
+     * whose control was released (the QCY pair in the tray, or minimised) has its
+     * channel opened only to apply and let go again. A pair that is not present here
+     * gets the skipped notice, once per rule until dismissed. Entering and leaving
+     * are debounced by [gameReading], so a glance at the taskbar never restarts the
+     * earbuds. Sonin's own window in front holds the state instead of reading as
+     * leaving the game. One transition is handled per look; the rest keep their
+     * readings for the next.
      */
     fun pollGameAutomation() {
         if (!host.supportsGameAutomation) return
-        val current = device ?: return
-        val rule = gameRules.load(current.address)
-        if (!rule.enabled || !rule.hasGames) return
+        if (applyingProfile != null || pendingGameApply != null) return
+        val foreground = host.foregroundExecutable()
         val status = connection.status.value
-        if (status !is LinkStatus.Connected || status.device.address != current.address) {
-            if (rule.inGame && !gameSkippedTold) {
-                gameSkippedTold = true
-                val shownName = rule.name.ifBlank { current.name }
-                gameNotice = strings.text("automation_game_skipped_body", shownName)
-                host.notify(strings.text("automation_skipped_title", shownName), gameNotice!!, toastActions())
-                invalidate()
+        val connectedAddress = (status as? LinkStatus.Connected)?.device?.address
+        val eligible = gameRules.eligible(devices.map { it.address }).sortedBy { (address, _) ->
+            when {
+                address == connectedAddress -> 0
+                address == device?.address -> 1
+                address == releasedQcy?.address || address.lowercase() in soundConnected -> 2
+                else -> 3
             }
+        }
+        for ((address, rule) in eligible) {
+            val d = devices.firstOrNull { it.address == address } ?: continue
+            val reading = when {
+                foreground == null -> null
+                executableKey(foreground) in setOf("sonin", "pairfree") -> null
+                else -> isGameExecutable(rule.executables, foreground)
+            }
+            val watch = gameWatch.getOrPut(address) { GameWatchState(inGame = rule.inGame) }
+            val (next, transition) = gameReading(watch, reading)
+            gameWatch[address] = next
+            if (transition == GameTransition.NONE) continue
+            handleGameTransition(d, rule, transition, status)
             return
         }
-        if (applyingProfile != null) return
-        val foreground = host.foregroundExecutable()
-        val reading = when {
-            foreground == null -> null
-            executableKey(foreground) in setOf("sonin", "pairfree") -> null
-            else -> isGameExecutable(rule.executables, foreground)
+    }
+
+    /** A confirmed entering or leaving for [d]'s rule: apply here, open only to apply, or tell it was skipped. */
+    private fun handleGameTransition(d: Paired, rule: GameRule, transition: GameTransition, status: LinkStatus) {
+        val entering = transition == GameTransition.ENTER
+        val exit = if (entering) null else resolveGameExit(rule.exit, rule.previous)
+        val profile = if (entering) UseProfile.GAME else (exit as? GameExitAction.Profile)?.profile ?: UseProfile.GAME
+        val connectedHere = status is LinkStatus.Connected && status.device.address == d.address
+        val values = if (exit is GameExitAction.GameModeOff) {
+            ProfileSettings(gameMode = false)
+        } else {
+            val edited = connection.profileStore(d.address)?.load(profile) ?: Profiles.defaults(profile)
+            val fitted = if (connectedHere) {
+                Profiles.forModel(edited, connection.state.value, connection.settings.value)
+            } else {
+                edited
+            }
+            windowsGameSettings(profile, fitted)
         }
-        val state = gameWatch.getOrPut(current.address) { GameWatchState(inGame = rule.inGame) }
-        val (next, transition) = gameReading(state, reading)
-        gameWatch[current.address] = next
-        when (transition) {
-            GameTransition.ENTER -> {
-                gameSkippedTold = false
-                // Capture the profile the earbuds are in now, where it reads exactly,
-                // so leaving can go back to it; unread falls back to Music on exit.
-                val previous = connection.profileStore(current.address)?.let {
-                    Profiles.activeProfile(connection.state.value, connection.settings.value, it)
-                }
-                gameRules.save(current.address, rule.copy(inGame = true, previous = previous))
-                applyGameProfile(current, UseProfile.GAME)
+        val appliedName = if (exit is GameExitAction.GameModeOff) {
+            strings.text("automation_game_off_applied")
+        } else {
+            strings.text(profileNameKey(profile))
+        }
+        // Capture the profile the earbuds are in now, where it reads exactly, so
+        // leaving can go back to it; unread falls back to Music on exit. Where the
+        // channel still has to open, the capture waits for it in changed().
+        val previous = if (entering && connectedHere) {
+            connection.profileStore(d.address)?.let {
+                Profiles.activeProfile(connection.state.value, connection.settings.value, it)
             }
-            GameTransition.EXIT -> {
-                gameRules.save(current.address, rule.copy(inGame = false))
-                when (val exit = resolveGameExit(rule.exit, rule.previous)) {
-                    is GameExitAction.Profile -> applyGameProfile(current, exit.profile)
-                    GameExitAction.GameModeOff -> applyGameSettings(
-                        current, UseProfile.GAME, ProfileSettings(gameMode = false),
-                        strings.text("automation_game_off_applied"),
-                    )
-                }
+        } else {
+            null
+        }
+        gameRules.update(d.address) {
+            it.copy(inGame = entering, previous = if (entering && connectedHere) previous else it.previous)
+        }
+        when {
+            connectedHere -> applyGameSettings(d, profile, values, appliedName)
+            canOpenForGame(d, status) -> {
+                applyingProfile = profile
+                pendingGameApply = PendingGameApply(
+                    device = d,
+                    profile = profile,
+                    values = values,
+                    appliedName = appliedName,
+                    // Opened only to apply: let go again while the window is still
+                    // out of view, unless the user asked for the channel by hand.
+                    releaseAfter = !windowVisible && !connectingControl,
+                    capturePrevious = entering,
+                )
+                if (d.brand == Maker.QCY && host.qcyControlSupported) releasedQcy = d
+                connectingControl = false
+                val opening = (status is LinkStatus.Connecting && status.device.address == d.address) ||
+                    (status is LinkStatus.Reconnecting && status.device.address == d.address)
+                if (!opening) act { connect(d) }
+                invalidate()
             }
-            GameTransition.NONE -> Unit
+            else -> skippedGameNotice(d, rule)
         }
     }
 
     /**
-     * Applies [profile] for the game rule, adapted for Windows: LDAC does not work on
-     * the PC, so it is never turned on here, entering a game turns it off first where
-     * it came on from the phone, and multipoint stays on ([windowsGameSettings]). The
-     * outcome is told in the section and by the tray: applied, skipped where the model
-     * has none of it, or failed.
+     * True where [d] is present here (connected for sound, or released to the tray)
+     * and its control can be opened for the rule without stealing another pair's
+     * channel or contradicting a disconnect by hand. On view, only the shown pair
+     * is opened, so the screen never shows one pair while writing to another.
      */
-    private fun applyGameProfile(d: Paired, profile: UseProfile) {
-        val edited = connection.profileStore(d.address)?.load(profile) ?: Profiles.defaults(profile)
-        applyGameSettings(d, profile, windowsGameSettings(profile, edited), strings.text(profileNameKey(profile)))
+    private fun canOpenForGame(d: Paired, status: LinkStatus): Boolean {
+        if (manuallyDisconnected && d.address == device?.address) return false
+        if (!isSoundConnected(d) && releasedQcy?.address != d.address) return false
+        if (windowVisible && d.address != device?.address) return false
+        return when (status) {
+            is LinkStatus.Idle, is LinkStatus.Failed -> true
+            is LinkStatus.Connecting -> status.device.address == d.address
+            is LinkStatus.Reconnecting -> status.device.address == d.address
+            else -> false
+        }
     }
 
-    private fun applyGameSettings(d: Paired, profile: UseProfile, values: ProfileSettings, appliedName: String) {
+    /** The skipped notice for [d]'s rule, unless the user dismissed it for this rule and pair. */
+    private fun skippedGameNotice(d: Paired, rule: GameRule) {
+        if (rule.noticeDismissed) return
+        val shownName = rule.name.ifBlank { d.name }
+        val body = strings.text("automation_game_skipped_body", shownName)
+        gameNotice = body
+        gameNoticeAddress = d.address
+        gameNoticeDismissible = true
+        host.notify(
+            strings.text("automation_skipped_title", shownName),
+            body,
+            listOf(dismissGameNoticeAction(d), openAction()),
+        )
+        invalidate()
+    }
+
+    /** The notice's "do not show again": remembered for this rule and pair alone. */
+    private fun dismissGameNoticeAction(d: Paired) = NotifyAction(strings.text("automation_notice_dismiss")) {
+        gameRules.update(d.address) { it.copy(noticeDismissed = true) }
+        if (gameNoticeAddress == d.address) {
+            gameNotice = null
+            gameNoticeDismissible = false
+        }
+        invalidate()
+    }
+
+    /**
+     * Applies the game rule's [values] to [d], bound to its address so a switch
+     * meanwhile writes nothing to the wrong earbuds. The outcome is told in the
+     * section and by the tray: applied, skipped where the model has none of it, or
+     * failed. [releaseAfter] lets a channel opened only for this go again.
+     */
+    private fun applyGameSettings(
+        d: Paired,
+        profile: UseProfile,
+        values: ProfileSettings,
+        appliedName: String,
+        releaseAfter: Boolean = false,
+    ) {
         applyingProfile = profile
         invalidate()
         act {
-            applyProfileSettings(profile, values) { result ->
+            applyProfileSettings(profile, values, d.address) { result ->
                 applyingProfile = null
                 // The notice names the rule the user named, falling back to
                 // the earbuds when the rule still has its default name.
                 val shownName = gameRules.load(d.address).name.ifBlank { d.name }
                 val title: String
                 val body: String
+                val skipped = result.applied == 0 && result.skipped > 0
                 when {
                     result.failed > 0 -> {
                         title = strings.text("automation_failed_title", shownName)
                         body = strings.text("automation_failed_body", shownName)
                     }
-                    result.applied == 0 && result.skipped > 0 -> {
+                    skipped -> {
                         title = strings.text("automation_skipped_title", shownName)
                         body = strings.text("automation_game_skipped_body", shownName)
                     }
                     else -> {
                         title = strings.text("automation_applied_title", shownName)
                         body = strings.text("automation_applied_body", appliedName, shownName)
+                        // It fired cleanly: a dismissed skipped notice may be told again next time.
+                        gameRules.update(d.address) { it.copy(noticeDismissed = false) }
                     }
                 }
                 gameNotice = body
-                profileNotice = body
-                host.notify(title, body, toastActions())
+                gameNoticeAddress = d.address
+                gameNoticeDismissible = skipped
+                if (device?.address == d.address) profileNotice = body
+                host.notify(
+                    title,
+                    body,
+                    if (skipped) listOf(dismissGameNoticeAction(d), openAction()) else toastActions(),
+                )
+                if (releaseAfter && !windowVisible) {
+                    if (d.brand == Maker.QCY && host.qcyControlSupported) {
+                        releasedQcy = d
+                        releasedState = connection.state.value
+                    }
+                    act { disconnect() }
+                }
                 invalidate()
             }
         }
     }
 
+    /**
+     * A profile card was pressed: where applying it would change a setting that restarts the
+     * earbuds, the confirmation comes first and nothing is written before it; otherwise it
+     * applies at once.
+     */
     private fun askProfile(d: Paired, profile: UseProfile) {
         if (applyingProfile != null) return
-        val settings = connection.profileStore(d.address)?.load(profile) ?: Profiles.defaults(profile)
+        val kept = connection.profileStore(d.address)?.load(profile) ?: Profiles.defaults(profile)
+        val settings = Profiles.forModel(kept, connection.state.value, connection.settings.value)
         if (Profiles.needsRestart(settings, connection.state.value, connection.settings.value)) {
             dialog = Dialog(
                 strings.text("profile_restart_title", strings.text(profileNameKey(profile))),
@@ -1579,7 +1942,7 @@ class DesktopApp(
         profileNotice = null
         invalidate()
         act {
-            applyProfile(profile) { result ->
+            applyProfile(profile, d.address) { result ->
                 applyingProfile = null
                 if (device?.address == d.address) {
                     val name = strings.text(profileNameKey(profile))
@@ -1600,7 +1963,7 @@ class DesktopApp(
             BatteryPage(
                 device = d,
                 connection = connection,
-                form = modelOf(d, connection.state.value)?.form ?: Form.EARBUDS,
+                initialForm = modelOf(d, connection.state.value)?.form ?: Form.EARBUDS,
                 s = strings,
                 theme = theme,
                 changed = { invalidate() },
@@ -1645,14 +2008,25 @@ class DesktopApp(
         askProfile(current, next)
     }
 
-    /** The edit page for [d]'s profiles, opened with the values kept for it and the rows it has now. */
+    /**
+     * The edit page for [d]'s profiles, in the Perfis section: a profile kept for
+     * it as this model can take it, and a never-edited one seeded from the
+     * settings in force now ([Profiles.currentSettings]), not another model's
+     * defaults. Only tabs the user changes are saved back.
+     */
     private fun openEditProfiles(d: Paired, state: EarbudState, theme: Theme) {
         val store = connection.profileStore(d.address)
+        val groups = connection.settings.value
+        val current = Profiles.currentSettings(state, groups)
+        if (section != Section.PROFILES) goSection(Section.PROFILES)
         openPage(
             EditProfilesPage(
                 openedState = state,
-                groups = connection.settings.value,
-                initial = UseProfile.entries.associateWith { store?.load(it) ?: Profiles.defaults(it) },
+                groups = groups,
+                initial = UseProfile.entries.associateWith { profile ->
+                    val seed = if (store?.has(profile) == true) store.load(profile) else current
+                    Profiles.forModel(seed, state, groups)
+                },
                 s = strings,
                 theme = theme,
                 words = SettingWords(strings),
@@ -1674,6 +2048,24 @@ class DesktopApp(
                 onClose = { closePage() },
             ),
         )
+    }
+
+    /**
+     * The Sound screen for [d]: the finder where a custom curve exists, the hearing test where this
+     * computer can run one, and plain declarations where Android has a capture or a brand hearing
+     * test the computer cannot run, instead of pretending they are here.
+     */
+    private fun soundScreen(d: Paired, theme: Theme): Widget {
+        val eq = equalizer.state.value
+        val hearing = hearingOpener(d)
+        return SoundScreen(
+            eq, eqActions, eqBand, eqMessage, strings, theme, soundCallbacks, hearing, eqAboutQ,
+            onFinder = eq?.takeIf { it.target.hasCustom }?.let { state ->
+                { openPage(FinderPage(state, eqActions, strings, theme(), { invalidate() }, { closePage() })) }
+            },
+            captureUnavailable = Brands[d.soldAs ?: d.brand].offersRecording,
+            hearingUnavailable = hearing == null && Brands[d.soldAs ?: d.brand].ownHearingTest(d) != null,
+        ).build()
     }
 
     private fun hearingOpener(d: Paired): (() -> Unit)? {
@@ -1736,7 +2128,14 @@ class DesktopApp(
             host.settingsPath,
             host.canInstallUpdates,
             settings.layoutClassic,
-            if (host.supportsAutoStart) host.isAutoStartEnabled() else null,
+            if (host.supportsAutoStart || host.updateChannel == InstallChannel.GITHUB_ALL_USERS) {
+                host.isAutoStartEnabled()
+            } else {
+                null
+            },
+            host.updateChannel,
+            settings.writeError,
+            settings.notes,
         )
         settingsCache?.takeIf { key == settingsKey }?.let { return it }
         fun label(text: String) = Label(text, theme.labelFont, theme.label, caps = true)
@@ -1756,12 +2155,16 @@ class DesktopApp(
                             label(s.text("app_language_title")),
                             segmented("lang", listOf(s.text("app_language_system")) + languageNames, if (currentTag == null) 0 else tags.indexOf(currentTag) + 1, primary = false, perRow = 3) {
                                 settings.language = if (it == 0) null else tags[it - 1]
-                                strings = DesktopStrings(settings.language)
+                                // "Same as the computer" reads the computer's tag again,
+                                // so reselecting it never falls back to English.
+                                strings = DesktopStrings(settings.language ?: host.systemLanguageTag())
+                                clearCaches()
                                 invalidate()
                             },
                             label(s.text("app_look_title")),
                             segmented("look", looks.map { s.text(it.nameKey) }, looks.indexOfFirst { it.id == settings.look }.takeIf { it >= 0 }, primary = false, perRow = 2) {
                                 settings.look = looks[it].id
+                                clearCaches()
                                 invalidate()
                             },
                             label(s.text("desktop_layout")),
@@ -1787,12 +2190,34 @@ class DesktopApp(
                             },
                             toggle("start_min", "desktop_start_minimized", settings.startMinimized) { settings.startMinimized = it },
                             // The entry the installer offers, read as it stands now: on where it starts this program, off elsewhere.
-                            if (host.supportsAutoStart) toggle("autostart", "desktop_autostart", host.isAutoStartEnabled()) { host.setAutoStart(it) } else Spacer(0f),
+                            // An all-users copy's entry is the installer's: its state shows, with why it cannot change here,
+                            // instead of the choice silently vanishing.
+                            when {
+                                host.supportsAutoStart ->
+                                    toggle("autostart", "desktop_autostart", host.isAutoStartEnabled()) { host.setAutoStart(it) }
+                                host.updateChannel == InstallChannel.GITHUB_ALL_USERS -> Column(
+                                    listOf(
+                                        Button(
+                                            s.text(
+                                                "desktop_on_off",
+                                                s.text("desktop_autostart"),
+                                                s.text(if (host.isAutoStartEnabled()) "on" else "off"),
+                                            ),
+                                            "autostart",
+                                            primary = host.isAutoStartEnabled(),
+                                            enabled = false,
+                                        ) {},
+                                        Label(s.text("desktop_autostart_all_users"), theme.small, theme.secondaryText),
+                                    ),
+                                    6f,
+                                )
+                                else -> Spacer(0f)
+                            },
                         ),
                         10f,
                     ),
                 ),
-                if (settings.layoutClassic) null else Panel(automationDevicesButtons()),
+                Panel(automationDevicesButtons(includeProfiles = settings.layoutClassic)),
                 updatesPanel(theme),
                 // Support on Ko-fi: the browser opens only on the click; nothing is fetched or sent before.
                 Panel(
@@ -1806,6 +2231,11 @@ class DesktopApp(
                     ),
                 ),
                 Label(s.text("desktop_settings_file", host.settingsPath), theme.small, theme.secondaryText),
+                // A settings file that could not be written, or lines not understood, said here where the user can act on it.
+                settings.writeError?.let { Label(s.text("desktop_settings_write_error", it), theme.small, theme.destructive) },
+                settings.notes.takeIf { it.isNotEmpty() }?.let {
+                    Label(s.text("desktop_settings_notes", it.joinToString("; ")), theme.small, theme.destructive)
+                },
             ),
             16f,
         ).also {
@@ -1843,35 +2273,52 @@ class DesktopApp(
                 },
             ), 10f))
         }
-        val checking = update == UpdateState.Checking || update == UpdateState.Installing
+        val busy = update is UpdateState.Checking || update is UpdateState.Installing
         val rows = mutableListOf<Widget>(
             Label(s.text("desktop_update_title"), theme.labelFont, theme.label, caps = true),
             Button(s.text("desktop_on_off", s.text("desktop_update_toggle"), s.text(if (settings.checkForUpdates == true) "on" else "off")), "check_updates", primary = settings.checkForUpdates == true) {
                 settings.checkForUpdates = settings.checkForUpdates != true
                 if (settings.checkForUpdates == true) checkForUpdate() else invalidate()
             },
-            Button(s.text("desktop_update_check_now"), "check_now", enabled = !checking) { checkForUpdate() },
+            Button(s.text("desktop_update_check_now"), "check_now", enabled = !busy) { checkForUpdate() },
         )
+        // The release found, with its Install button: shown while available, kept
+        // through a recheck (disabled meanwhile) and after a failure, so installing
+        // again never needs a successful check first.
+        fun installRows(release: ReleaseInfo, installEnabled: Boolean) {
+            rows += Label(s.text("desktop_update_available", release.version), theme.body, theme.accent)
+            if (host.updateChannel == InstallChannel.GITHUB_ALL_USERS) {
+                rows += Label(s.text("desktop_update_all_users"), theme.small, theme.secondaryText)
+                if (host.canInstallUpdates && release.setupUrl != null && release.setupSignatureUrl != null) {
+                    rows += Button(s.text("desktop_update_install"), "install_update", primary = true, enabled = installEnabled) { installUpdate(release) }
+                }
+            } else if (host.canInstallUpdates && release.programUrl != null && release.signatureUrl != null) {
+                rows += Button(s.text("desktop_update_install"), "install_update", primary = true, enabled = installEnabled) { installUpdate(release) }
+            } else if (!host.canInstallUpdates) {
+                rows += Label(s.text("desktop_update_no_key"), theme.small, theme.secondaryText)
+            }
+            rows += Button(s.text("desktop_update_open_page"), "update_page") { host.openUrl(release.pageUrl) }
+        }
         when (val u = update) {
             UpdateState.Idle -> Unit
-            UpdateState.Checking -> rows += Label(s.text("desktop_update_checking"), theme.small, theme.secondaryText)
-            UpdateState.UpToDate -> rows += Label(s.text("desktop_update_latest"), theme.small, theme.secondaryText)
-            UpdateState.Installing -> rows += Label(s.text("desktop_update_installing"), theme.small, theme.secondaryText)
-            is UpdateState.Failed -> rows += Label(s.text("desktop_update_failed", u.why), theme.small, theme.destructive)
-            is UpdateState.Available -> {
-                rows += Label(s.text("desktop_update_available", u.release.version), theme.body, theme.accent)
-                if (host.updateChannel == InstallChannel.GITHUB_ALL_USERS) {
-                    rows += Label(s.text("desktop_update_all_users"), theme.small, theme.secondaryText)
-                    if (host.canInstallUpdates && u.release.setupUrl != null && u.release.setupSignatureUrl != null) {
-                        rows += Button(s.text("desktop_update_install"), "install_update", primary = true) { installUpdate(u.release) }
-                    }
-                } else if (host.canInstallUpdates && u.release.programUrl != null && u.release.signatureUrl != null) {
-                    rows += Button(s.text("desktop_update_install"), "install_update", primary = true) { installUpdate(u.release) }
-                } else if (!host.canInstallUpdates) {
-                    rows += Label(s.text("desktop_update_no_key"), theme.small, theme.secondaryText)
-                }
-                rows += Button(s.text("desktop_update_open_page"), "update_page") { host.openUrl(u.release.pageUrl) }
+            is UpdateState.Checking -> {
+                rows += Label(s.text("desktop_update_checking"), theme.small, theme.secondaryText)
+                u.release?.let { installRows(it, installEnabled = false) }
             }
+            UpdateState.UpToDate -> rows += Label(s.text("desktop_update_latest"), theme.small, theme.secondaryText)
+            is UpdateState.Installing -> {
+                rows += Label(s.text("app_update_downloading_percent", u.percent), theme.small, theme.secondaryText)
+                rows += LevelBar(u.percent / 100f)
+                // Past the download the swap itself cannot be called off, so no Cancel then.
+                if (u.percent < 90) {
+                    rows += Button(s.text("cancel"), "cancel_update") { cancelUpdate() }
+                }
+            }
+            is UpdateState.Failed -> {
+                rows += Label(s.updateFailure(u.why), theme.small, theme.destructive)
+                u.release?.let { installRows(it, installEnabled = true) }
+            }
+            is UpdateState.Available -> installRows(u.release, installEnabled = true)
         }
         return Panel(Column(rows, 10f))
     }
@@ -1938,7 +2385,10 @@ class DesktopApp(
     fun windowHidden() {
         page?.windowHidden()
         windowShown = false
+        windowMinimized = false
         connection.setForeground(false)
+        // A game channel still opening now applies and lets go, like one opened from the tray.
+        pendingGameApply?.releaseAfter = true
         if (!host.qcyControlSupported) {
             invalidate()
             return
@@ -1956,8 +2406,10 @@ class DesktopApp(
                 releasedState = connection.state.value
                 connectingControl = false
                 act { disconnect() }
-                if (status is LinkStatus.Connected && !settings.qcyTrayNoticeShown) {
-                    settings.qcyTrayNoticeShown = true
+                // Once per pair: telling the user about one QCY pair does not
+                // silence the notice for another they own.
+                if (status is LinkStatus.Connected && !settings.qcyTrayNoticeShownFor(held.address)) {
+                    settings.markQcyTrayNoticeShown(held.address)
                     host.notify(strings.text("desktop_qcy_released_title"), strings.text("desktop_qcy_released_body"), listOf(openAction()))
                 }
             }
@@ -1973,6 +2425,7 @@ class DesktopApp(
      */
     fun windowShown() {
         windowShown = true
+        windowMinimized = false
         connection.setForeground(true)
         // Showing the window resumes control automatically, including a QCY pair
         // connected for sound after a restart. A manual disconnect wins, and the
@@ -2009,6 +2462,10 @@ class DesktopApp(
         releasedQcy = null
         manuallyDisconnected = true
         connectingControl = false
+        if (pendingGameApply != null) {
+            pendingGameApply = null
+            applyingProfile = null
+        }
         act { disconnect() }
         invalidate()
     }
@@ -2086,7 +2543,7 @@ class DesktopApp(
             val opening = connectingControl || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
             val reading = lastReadingState(released)
             return listOfNotNull(
-                TrayItem.Info(released.name),
+                TrayItem.Info(released.shownName),
                 batteryLine(reading, modelOf(released, reading)?.form ?: Form.EARBUDS)?.let { TrayItem.Info(it) },
                 releasedDetails(reading)?.let { TrayItem.Info(it) },
                 TrayItem.Info(s.text("desktop_tray_qcy_released")),
@@ -2104,7 +2561,7 @@ class DesktopApp(
         val d = device
         val state = connection.state.value
         if (d != null) {
-            items += TrayItem.Info(d.name)
+            items += TrayItem.Info(d.shownName)
             batteryLine(state, modelOf(d, state)?.form ?: Form.EARBUDS)?.let { items += TrayItem.Info(it) }
             if (state.supports(Command.ANC_MODE)) {
                 items += TrayItem.Separator
@@ -2127,6 +2584,10 @@ class DesktopApp(
             else items += TrayItem.Action(s.text("connect")) { act { connect(d) } }
             items += TrayItem.Separator
         }
+        if (d == null) {
+            items += TrayItem.Info(s.text("desktop_no_device_present"))
+            items += TrayItem.Separator
+        }
         items += TrayItem.Action(s.text("desktop_tray_open")) { host.showWindow() }
         items += TrayItem.Action(s.text("desktop_tray_exit")) { host.exit() }
         return items
@@ -2147,6 +2608,7 @@ class DesktopApp(
     private fun hitAt(x: Float, y: Float): String? = hits.lastOrNull { it.contains(x, y) }?.key
 
     fun pointerMoved(x: Float, y: Float) {
+        pointerX = x
         pressed?.let { k ->
             hits.lastOrNull { it.key == k }?.drag(x, y)
             invalidate()
@@ -2160,6 +2622,7 @@ class DesktopApp(
     }
 
     fun pointerLeft() {
+        pointerX = -1f
         if (hover != null || pressed != null) {
             hover = null
             pressed = null
@@ -2168,6 +2631,7 @@ class DesktopApp(
     }
 
     fun pointerDown(x: Float, y: Float) {
+        pointerX = x
         val hit = hits.lastOrNull { it.contains(x, y) }
         pressed = hit?.key
         hit?.press(x, y)
@@ -2175,6 +2639,7 @@ class DesktopApp(
     }
 
     fun pointerUp(x: Float, y: Float) {
+        pointerX = x
         val k = pressed
         pressed = null
         if (k != null && hitAt(x, y) == k) hits.lastOrNull { it.key == k }?.onClick?.invoke()
@@ -2187,8 +2652,24 @@ class DesktopApp(
         invalidate()
     }
 
-    /** The wheel: [lines] positive scrolls the content up (the way down the page). */
+    /**
+     * The wheel: [lines] positive scrolls up (the way down the page). It scrolls only what is under
+     * it: the classic sidebar's list over the sidebar, the content over the content, and nothing
+     * while a dialog is open or over the new menu.
+     */
     fun wheel(lines: Float) {
+        if (dialog != null) return
+        // No motion yet (a scroll straight after the window opens, or after the
+        // pointer left and came back): ask the system where the pointer is, so
+        // the wheel still scrolls what is under it instead of guessing content.
+        if (pointerX < 0f) host.pointerPosition()?.let { pointerX = it.first }
+        if (pointerX in 0f..<sidebarWidth) {
+            if (!settings.layoutClassic) return
+            val old = sidebarScroll
+            sidebarScroll = (sidebarScroll + lines * 48f).coerceIn(0f, max(0f, sidebarHeight - viewHeight))
+            if (sidebarScroll != old) invalidate()
+            return
+        }
         val old = scroll
         scroll = (scroll + lines * 48f).coerceIn(0f, max(0f, contentHeight - viewHeight))
         if (scroll != old) invalidate()
@@ -2208,7 +2689,7 @@ class DesktopApp(
      * a battery reading exists, so it never invents a number.
      */
     private fun announceConnection(d: Paired) {
-        if (windowShown || announcedConnection == d.address) return
+        if (windowVisible || announcedConnection == d.address) return
         if (releasedQcy?.address == d.address) return
         val state = connection.state.value
         val form = modelOf(d, state)?.form ?: Form.EARBUDS
@@ -2238,18 +2719,45 @@ class DesktopApp(
         val released = releasedQcy
         when (val status = connection.status.value) {
             is LinkStatus.Connected -> {
+                // A channel opened only for the game rule applies now, then lets
+                // go again where the window is still out of view.
+                val pending = pendingGameApply?.takeIf { it.device.address == status.device.address }
                 if (released != null && released.address == status.device.address) {
-                    if (!windowShown && !connectingControl) {
+                    if (!windowShown && !connectingControl && pending == null) {
                         act { disconnect() }
-                    } else {
+                    } else if (windowShown) {
                         releasedQcy = null
                         connectingControl = false
                     }
                 }
-                announceConnection(status.device)
+                if (pending != null) {
+                    pendingGameApply = null
+                    if (pending.capturePrevious) {
+                        val previous = connection.profileStore(pending.device.address)?.let {
+                            Profiles.activeProfile(connection.state.value, connection.settings.value, it)
+                        }
+                        gameRules.update(pending.device.address) { it.copy(previous = previous) }
+                    }
+                    applyGameSettings(
+                        pending.device,
+                        pending.profile,
+                        Profiles.forModel(pending.values, connection.state.value, connection.settings.value),
+                        pending.appliedName,
+                        releaseAfter = pending.releaseAfter,
+                    )
+                } else {
+                    announceConnection(status.device)
+                }
             }
             is LinkStatus.Failed -> {
-                if (connectingControl) {
+                val pending = pendingGameApply?.takeIf { it.device.address == status.device.address }
+                if (pending != null) {
+                    // The channel opened for the rule never came up: the skipped
+                    // notice, dismissible for this rule, and no retry on its own.
+                    pendingGameApply = null
+                    applyingProfile = null
+                    skippedGameNotice(pending.device, gameRules.load(pending.device.address))
+                } else if (connectingControl) {
                     connectingControl = false
                     if (!windowShown) {
                         host.notify(strings.text("desktop_qcy_connect_failed_title"), strings.text("desktop_qcy_connect_failed_body"), listOf(openAction()))
@@ -2258,7 +2766,7 @@ class DesktopApp(
             }
             is LinkStatus.Idle -> {
                 announcedConnection = null
-                if (windowShown && released != null) act { connect(released) }
+                if (windowVisible && released != null && pendingGameApply == null) act { connect(released) }
             }
             else -> Unit
         }

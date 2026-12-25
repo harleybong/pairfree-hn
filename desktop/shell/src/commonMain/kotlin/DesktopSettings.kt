@@ -1,6 +1,7 @@
 package io.github.omegadestroyer.pairfree.shell
 
 import io.github.omegadestroyer.pairfree.eq.TextStore
+import kotlin.random.Random
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -19,8 +20,16 @@ enum class CloseAction { TRAY, EXIT }
  * [writeError] and the settings go on in memory.
  */
 class DesktopSettings(private val path: Path, private val header: String = DEFAULT_HEADER) : TextStore {
+    // The window thread saves bounds and choices while the connection
+    // threads write the store texts (battery history, profiles, the game
+    // rule): every read and write of the document goes through this lock,
+    // and the file is written whole under it, so two saves cannot interleave
+    // into a torn file or lose each other's change.
+    private val lock = PlatformLock()
     private val readNotes = mutableListOf<String>()
     private var doc: TomlDocument = load()
+    private var writeCounter = 0
+    private var writeErrorValue: String? = null
 
     init {
         // One-time Studio to Sonin migration (the rename), as on Android: the old default or no
@@ -29,16 +38,17 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
             val current = doc["app", "look"]
             if (current == null || current == "studio") doc.set("app", "look", "sonin")
             doc.setBoolean("app", "sonin_look_migrated", true)
-            save()
+            lock.withLock { save() }
         }
     }
 
     /** Why the last write failed, or null. The shell shows it once and offers the user's own folder. */
-    var writeError: String? = null
-        private set
+    var writeError: String?
+        get() = lock.withLock { writeErrorValue }
+        private set(value) = lock.withLock { writeErrorValue = value }
 
     /** Lines of the file that were not understood when it was read. */
-    val notes: List<String> get() = readNotes
+    val notes: List<String> get() = lock.withLock { readNotes.toList() }
 
     private fun load(): TomlDocument {
         if (!SystemFileSystem.exists(path)) return TomlDocument()
@@ -58,75 +68,87 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         return document
     }
 
+    /** Writes the whole document beside itself and renames it over. The caller holds [lock]. */
     private fun save() {
-        val temp = Path(path.toString() + ".tmp")
+        // A name of this write's own: two saves (or a second copy of the
+        // program) never write into the same temporary file, and the rename
+        // over the settings is atomic, so a crash leaves the old file whole.
+        val temp = Path(path.toString() + ".tmp." + (++writeCounter) + "." + Random.nextInt(1_000_000_000))
         try {
             SystemFileSystem.sink(temp).buffered().use { it.writeString(doc.write(header)) }
             SystemFileSystem.atomicMove(temp, path)
-            writeError = null
+            writeErrorValue = null
         } catch (e: Exception) {
-            writeError = e.message ?: "could not write the settings file"
+            writeErrorValue = e.message ?: "could not write the settings file"
+            try {
+                SystemFileSystem.delete(temp)
+            } catch (_: Exception) {
+            }
         }
     }
 
-    override fun get(key: String): String? = doc["store", key]
+    override fun get(key: String): String? = lock.withLock { doc["store", key] }
 
     override fun put(key: String, value: String) {
-        doc.set("store", key, value)
-        save()
+        lock.withLock {
+            doc.set("store", key, value)
+            save()
+        }
     }
 
     /** The language tag ("en", "pt-BR"), or null for the computer's own. */
     var language: String?
-        get() = doc["app", "language"]?.takeIf { it.isNotBlank() && it != "system" }
+        get() = lock.withLock { doc["app", "language"]?.takeIf { it.isNotBlank() && it != "system" } }
         set(value) = change { it.set("app", "language", value ?: "system") }
 
     /** The address of the earbuds shown last, opened again the next time they are there. */
     var lastDevice: String?
-        get() = doc["app", "last_device"]?.takeIf { it.isNotBlank() }
+        get() = lock.withLock { doc["app", "last_device"]?.takeIf { it.isNotBlank() } }
         set(value) = change { if (value == null) it.remove("app", "last_device") else it.set("app", "last_device", value) }
 
     /** The look's id ("sonin", "sonin-oled", "studio", "studio-light", "material-you", "sketchbook"). */
     var look: String
-        get() = doc["app", "look"] ?: "sonin"
+        get() = lock.withLock { doc["app", "look"] ?: "sonin" }
         set(value) = change { it.set("app", "look", value) }
 
     /** The classic PC layout instead of the new one; the new layout is the default. */
     var layoutClassic: Boolean
-        get() = doc["app", "layout"] == "classic"
+        get() = lock.withLock { doc["app", "layout"] == "classic" }
         set(value) = change { it.set("app", "layout", if (value) "classic" else "new") }
 
     /** Light or dark forced by the theme button; null follows the computer. */
     var nightOverride: Boolean?
-        get() = doc["app", "night"]?.let { it == "true" }
+        get() = lock.withLock { doc["app", "night"]?.let { it == "true" } }
         set(value) = change { if (value == null) it.remove("app", "night") else it.setBoolean("app", "night", value) }
 
     var closeAction: CloseAction?
-        get() = doc["app", "close"]?.let { v -> CloseAction.entries.firstOrNull { it.name.equals(v, ignoreCase = true) } }
+        get() = lock.withLock { doc["app", "close"]?.let { v -> CloseAction.entries.firstOrNull { it.name.equals(v, ignoreCase = true) } } }
         set(value) = change { if (value == null) it.remove("app", "close") else it.set("app", "close", value.name.lowercase()) }
 
     /** Whether the window goes to the tray when minimised, instead of the taskbar. */
     var minimizeToTray: Boolean
-        get() = doc["app", "minimize_to_tray"] == "true"
+        get() = lock.withLock { doc["app", "minimize_to_tray"] == "true" }
         set(value) = change { it.setBoolean("app", "minimize_to_tray", value) }
 
     var startMinimized: Boolean
-        get() = doc["app", "start_minimized"] == "true"
+        get() = lock.withLock { doc["app", "start_minimized"] == "true" }
         set(value) = change { it.setBoolean("app", "start_minimized", value) }
 
     /** Whether the one tray notice about releasing the QCY control on hiding to the tray has been shown. */
     var qcyTrayNoticeShown: Boolean
-        get() = doc["app", "qcy_tray_notice_shown"] == "true"
+        get() = lock.withLock { doc["app", "qcy_tray_notice_shown"] == "true" }
         set(value) = change { it.setBoolean("app", "qcy_tray_notice_shown", value) }
 
     /** Whether to look for a newer release on GitHub; null until the user was asked (first run). */
     var checkForUpdates: Boolean?
-        get() = doc["app", "check_for_updates"]?.let { it == "true" }
+        get() = lock.withLock { doc["app", "check_for_updates"]?.let { it == "true" } }
         set(value) = change { if (value == null) it.remove("app", "check_for_updates") else it.setBoolean("app", "check_for_updates", value) }
 
     /** The window's place and size in pixels: x, y, width, height; null before it was ever moved. */
     var windowBounds: List<Int>?
-        get() = listOf("x", "y", "width", "height").map { doc["window", it]?.toIntOrNull() ?: return null }
+        get() = lock.withLock {
+            listOf("x", "y", "width", "height").map { doc["window", it]?.toIntOrNull() ?: return@withLock null }
+        }
         set(value) = change { d ->
             listOf("x", "y", "width", "height").forEachIndexed { i, k ->
                 if (value == null) d.remove("window", k) else d.setNumber("window", k, value[i].toLong())
@@ -134,9 +156,32 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         }
 
     private fun change(edit: (TomlDocument) -> Unit) {
-        edit(doc)
-        save()
+        lock.withLock {
+            edit(doc)
+            save()
+        }
     }
+
+    /**
+     * Whether the tray notice about releasing the QCY control has been shown
+     * for the earbuds at [address]: dismissing it for one pair does not
+     * silence it for another. The old whole-app flag still counts, so a user
+     * who was already told is not told again for every pair they own.
+     */
+    fun qcyTrayNoticeShownFor(address: String): Boolean = lock.withLock {
+        doc["app", "qcy_tray_notice_shown"] == "true" ||
+            doc["store", qcyNoticeKey(address)] == "1"
+    }
+
+    /** Remembers the QCY tray notice as shown for the earbuds at [address] alone. */
+    fun markQcyTrayNoticeShown(address: String) {
+        lock.withLock {
+            doc.set("store", qcyNoticeKey(address), "1")
+            save()
+        }
+    }
+
+    private fun qcyNoticeKey(address: String) = "qcy_tray_notice_" + address.lowercase()
 
     companion object {
         const val FILE_NAME = "Sonin.toml"

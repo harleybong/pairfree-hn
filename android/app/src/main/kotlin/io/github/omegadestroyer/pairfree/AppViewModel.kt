@@ -114,7 +114,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
             connection.status.collect {
                 when (it) {
                     is LinkStatus.Connected -> earbudsConnected(it.device)
-                    is LinkStatus.Idle -> _statusUi.value = null
+                    is LinkStatus.Idle -> {
+                        _statusUi.value = null
+                        _statusPrompt.value = null
+                    }
                     else -> Unit
                 }
             }
@@ -133,6 +136,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
      */
     @SuppressLint("MissingPermission") // checked first
     private fun earbudsConnected(device: Paired) {
+        // An automatic switch to another pair leaves nothing of the old one
+        // behind: its prompt and its notification choice are not this pair's.
+        _statusPrompt.value = null
+        if (_statusUi.value?.address != device.address) _statusUi.value = null
         val fastPair = statusSettings.fastPair(device, modelOf(device, connection.state.value))
         val remote = adapter?.takeIf { checkPermission() }?.getRemoteDevice(device.address)
         if (fastPair == null && remote != null && fastPairChecked.add(device.address)) {

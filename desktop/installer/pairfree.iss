@@ -14,7 +14,7 @@
 #define MyAppName "Sonin"
 #define MyAppExeName "Sonin.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "3.0.3"
+  #define MyAppVersion "3.0.4"
 #endif
 #define MyAppPublisher "Sonin"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"
@@ -102,42 +102,120 @@ Source: "..\dist\Sonin.exe"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 ; The AppUserModelID is Sonin's toast identity: Windows reads the toast's name and icon from this shortcut.
 Name: "{autoprograms}\{#MyAppName}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "HarleyNascimento.Sonin"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Fones e Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Perfis dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Automação dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Ajustes"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Earbuds and Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Earbud profiles"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Earbud automation"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Settings"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Auriculares y Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Perfiles de auriculares"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Automatización de auriculares"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"
-Name: "{autoprograms}\{#MyAppName}\Sonin - Ajustes de Sonin"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"
+Name: "{autoprograms}\{#MyAppName}\Sonin - Fones e Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"; Languages: portuguese
+Name: "{autoprograms}\{#MyAppName}\Sonin - Perfis dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"; Languages: portuguese
+Name: "{autoprograms}\{#MyAppName}\Sonin - Automação dos fones"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"; Languages: portuguese
+Name: "{autoprograms}\{#MyAppName}\Sonin - Ajustes"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"; Languages: portuguese
+Name: "{autoprograms}\{#MyAppName}\Sonin - Earbuds and Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"; Languages: english
+Name: "{autoprograms}\{#MyAppName}\Sonin - Earbud profiles"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"; Languages: english
+Name: "{autoprograms}\{#MyAppName}\Sonin - Earbud automation"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"; Languages: english
+Name: "{autoprograms}\{#MyAppName}\Sonin - Settings"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"; Languages: english
+Name: "{autoprograms}\{#MyAppName}\Sonin - Auriculares y Bluetooth"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=earbuds"; Languages: spanish
+Name: "{autoprograms}\{#MyAppName}\Sonin - Perfiles de auriculares"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=profiles"; Languages: spanish
+Name: "{autoprograms}\{#MyAppName}\Sonin - Automatización de auriculares"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=automation"; Languages: spanish
+Name: "{autoprograms}\{#MyAppName}\Sonin - Ajustes de Sonin"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--tab=settings"; Languages: spanish
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "HarleyNascimento.Sonin"; Tasks: desktopicon
 
 [Registry]
 ; HKA is HKCU for an only-me install and HKLM for an all-users install. The marker lets the program
 ; respect the installed scope during its own update check; the Run entry follows the same scope.
-Root: HKA; Subkey: "Software\Sonin"; ValueType: string; ValueName: "InstallScope"; ValueData: "{code:GetInstallScope}"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Sonin"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Sonin"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: startup
+; No uninsdeletevalue here: the uninstaller removes the marker and the Run entry only when they
+; belong to the copy being uninstalled (its folder), never another copy's.
+Root: HKA; Subkey: "Software\Sonin"; ValueType: string; ValueName: "InstallScope"; ValueData: "{code:GetInstallScope}"
+Root: HKA; Subkey: "Software\Sonin"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"
 
 [InstallDelete]
 ; The pre-rename program and shortcuts, so an upgrade leaves only Sonin visible.
 Type: files; Name: "{app}\PairFree.exe"
 Type: files; Name: "{autoprograms}\{#MyAppName}\PairFree.lnk"
 Type: files; Name: "{autoprograms}\{#MyAppName}\PairFree-HN.lnk"
+; The pre-rename Start Menu group, whole: the Sonin group replaces it.
+Type: files; Name: "{autoprograms}\PairFree-HN\*.lnk"
+Type: files; Name: "{autoprograms}\PairFree\*.lnk"
+Type: dirifempty; Name: "{autoprograms}\PairFree-HN"
+Type: dirifempty; Name: "{autoprograms}\PairFree"
+; Function shortcuts of every language from an older install: only the chosen language's four
+; are written back by [Icons], never all twelve again.
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Fones e Bluetooth.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Perfis dos fones.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Automação dos fones.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Ajustes.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Earbuds and Bluetooth.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Earbud profiles.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Earbud automation.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Settings.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Auriculares y Bluetooth.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Perfiles de auriculares.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Automatización de auriculares.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Sonin - Ajustes de Sonin.lnk"
 
 [Code]
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' +
     '{24E15281-BE47-42A6-B6DA-EECE6288F6F2}_is1';
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
+
+var
+  { The folder the previous install is in, when it is a pre-rename folder to migrate away from. }
+  LegacyAppDir: String;
+
+function SamePath(const A, B: String): Boolean;
+begin
+  Result := CompareText(RemoveBackslashUnlessRoot(A), RemoveBackslashUnlessRoot(B)) = 0;
+end;
+
+{ True when the Run value [ValueName] in [Root] starts the copy in [AppDir], under either name.
+  Another copy's entry (a portable one, the other scope) is never touched. }
+function RunValueIsOurs(const Root: Integer; const ValueName, AppDir: String): Boolean;
+var
+  Value: String;
+begin
+  Result := False;
+  if RegQueryStringValue(Root, RunKey, ValueName, Value) then
+  begin
+    Value := Trim(Value);
+    if (Length(Value) > 1) and (Value[1] = '"') then
+      Value := Copy(Value, 2, Pos('"', Copy(Value, 2, Length(Value))) - 1);
+    Result := SamePath(Value, AppDir + '\{#MyAppExeName}')
+      or SamePath(Value, AppDir + '\PairFree.exe');
+  end;
+end;
+
+{ The folder the existing install of this scope is in, from its uninstall entry or scope marker. }
+function PreviousAppDir: String;
+var
+  Value: String;
+begin
+  Result := '';
+  if RegQueryStringValue(HKA, UninstallKey, 'InstallLocation', Value) then
+    Result := Value
+  else if RegQueryStringValue(HKA, 'Software\Sonin', 'InstallDir', Value) then
+    Result := Value;
+end;
+
+{ Starts the copy already installed, so a blocked silent update leaves Sonin running as it was. }
+procedure RelaunchExisting;
+var
+  Dir: String;
+  ResultCode: Integer;
+begin
+  if Pos('/SONINRELAUNCH', Uppercase(GetCmdTail)) = 0 then
+    Exit;
+  Dir := '';
+  if not RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', Dir) then
+    RegQueryStringValue(HKLM, UninstallKey, 'InstallLocation', Dir);
+  if (Dir <> '') and FileExists(Dir + '\{#MyAppExeName}') then
+    ExecAsOriginalUser(Dir + '\{#MyAppExeName}', '--restarted', '',
+      SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
 
 function InitializeSetup: Boolean;
 var
   PerUser, AllUsers: Boolean;
   Waited: Integer;
+  Previous: String;
+  Base: String;
 begin
   Result := True;
   PerUser := RegKeyExists(HKCU, UninstallKey);
@@ -145,10 +223,22 @@ begin
   if (PerUser and AllUsers) or (IsAdminInstallMode and PerUser and not AllUsers)
      or ((not IsAdminInstallMode) and AllUsers and not PerUser) then
   begin
-    if not WizardSilent then
-      MsgBox(ExpandConstant('{cm:ScopeSwitchBlocked}'), mbError, MB_OK);
+    { Even a silent update says why it was blocked: the app launches it without
+      /SUPPRESSMSGBOXES for exactly this, and the running copy comes back. }
+    MsgBox(ExpandConstant('{cm:ScopeSwitchBlocked}'), mbError, MB_OK);
+    RelaunchExisting;
     Result := False;
     Exit;
+  end;
+  { An upgrade over a pre-rename folder migrates to the Sonin folder beside it instead of
+    keeping the old name forever through UsePreviousAppDir. }
+  LegacyAppDir := '';
+  Previous := PreviousAppDir;
+  if Previous <> '' then
+  begin
+    Base := ExtractFileName(RemoveBackslashUnlessRoot(Previous));
+    if (CompareText(Base, 'PairFree-HN') = 0) or (CompareText(Base, 'PairFree') = 0) then
+      LegacyAppDir := RemoveBackslashUnlessRoot(Previous);
   end;
   if WizardSilent and (Pos('/SONINRELAUNCH', Uppercase(GetCmdTail)) > 0) then
   begin
@@ -161,6 +251,17 @@ begin
   end;
 end;
 
+procedure InitializeWizard;
+begin
+  if LegacyAppDir <> '' then
+  begin
+    WizardForm.DirEdit.Text := ExtractFileDir(LegacyAppDir) + '\{#MyAppName}';
+    if (CompareText(WizardForm.GroupEdit.Text, 'PairFree-HN') = 0)
+       or (CompareText(WizardForm.GroupEdit.Text, 'PairFree') = 0) then
+      WizardForm.GroupEdit.Text := '{#MyAppName}';
+  end;
+end;
+
 function GetInstallScope(Param: String): String;
 begin
   if IsAdminInstallMode then
@@ -169,9 +270,6 @@ begin
     Result := 'user';
 end;
 
-{ A pre-rename start-with-Windows entry keeps working under the new name: when the legacy Run value exists,
-  the Sonin value takes over pointing at the installed Sonin.exe and the legacy value goes, whether or not the
-  startup task was ticked this time. Uninstall removes both values from the same scope. }
 procedure MigrateDesktopShortcut(const DesktopDir: String);
 var
   OldLink: String;
@@ -198,22 +296,60 @@ begin
   end;
 end;
 
+{ Start-with-Windows has one source of truth, here: the task the user ticked, or a pre-rename
+  entry of this copy keeping working under the Sonin name. Another copy's entry is left alone,
+  and Windows' StartupApproved switch is cleared when the entry is on. }
+procedure ApplyAutoStart;
+var
+  AppDir: String;
+  LegacyOurs, SoninOurs: Boolean;
+begin
+  AppDir := ExpandConstant('{app}');
+  LegacyOurs := RunValueIsOurs(HKA, 'PairFree', AppDir)
+    or ((LegacyAppDir <> '') and RunValueIsOurs(HKA, 'PairFree', LegacyAppDir));
+  SoninOurs := RunValueIsOurs(HKA, 'Sonin', AppDir)
+    or ((LegacyAppDir <> '') and RunValueIsOurs(HKA, 'Sonin', LegacyAppDir));
+  if IsTaskSelected('startup') or LegacyOurs
+     or ((LegacyAppDir <> '') and RunValueIsOurs(HKA, 'Sonin', LegacyAppDir)) then
+  begin
+    RegWriteStringValue(HKA, RunKey, 'Sonin', '"' + AppDir + '\{#MyAppExeName}"');
+    if LegacyOurs then
+      RegDeleteValue(HKA, RunKey, 'PairFree');
+    RegDeleteValue(HKA, ApprovedKey, 'Sonin');
+    RegDeleteValue(HKA, ApprovedKey, 'PairFree');
+  end
+  else if SoninOurs and not WizardSilent then
+  begin
+    { The user left the task unticked in the wizard. A silent update never turns it off:
+      an entry switched on in the app survives it. }
+    RegDeleteValue(HKA, RunKey, 'Sonin');
+    RegDeleteValue(HKA, ApprovedKey, 'Sonin');
+  end;
+end;
+
+{ The pre-rename folder an upgrade migrated away from: its program and uninstaller go, and the
+  folder itself when nothing else is in it. Anything else the user kept there stays. }
+procedure CleanLegacyAppDir;
+begin
+  if (LegacyAppDir = '') or SamePath(LegacyAppDir, ExpandConstant('{app}')) then
+    Exit;
+  DeleteFile(LegacyAppDir + '\PairFree.exe');
+  DeleteFile(LegacyAppDir + '\{#MyAppExeName}');
+  DeleteFile(LegacyAppDir + '\unins000.exe');
+  DeleteFile(LegacyAppDir + '\unins000.dat');
+  DeleteFile(LegacyAppDir + '\unins000.msg');
+  RemoveDir(LegacyAppDir);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Legacy: String;
   ResultCode: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
     MigrateDesktopShortcut(ExpandConstant('{autodesktop}'));
-    if RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree', Legacy) then
-    begin
-      RegWriteStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin',
-        '"' + ExpandConstant('{app}') + '\{#MyAppExeName}"');
-      RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree');
-    end
-    else if not IsTaskSelected('startup') then
-      RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin');
+    ApplyAutoStart;
+    CleanLegacyAppDir;
   end;
   if (CurStep = ssDone) and WizardSilent
      and (Pos('/SONINRELAUNCH', Uppercase(GetCmdTail)) > 0) then
@@ -222,13 +358,30 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  AppDir, MarkerDir: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sonin');
-    RegDeleteValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PairFree');
-    RegDeleteValue(HKA, 'Software\Sonin', 'InstallScope');
-    RegDeleteValue(HKA, 'Software\Sonin', 'InstallDir');
+    AppDir := ExpandConstant('{app}');
+    { Only this copy's entries go: a Run value or scope marker pointing at another copy
+      (portable, or the other scope) belongs to that copy and stays. }
+    if RunValueIsOurs(HKA, 'Sonin', AppDir) then
+    begin
+      RegDeleteValue(HKA, RunKey, 'Sonin');
+      RegDeleteValue(HKA, ApprovedKey, 'Sonin');
+    end;
+    if RunValueIsOurs(HKA, 'PairFree', AppDir) then
+    begin
+      RegDeleteValue(HKA, RunKey, 'PairFree');
+      RegDeleteValue(HKA, ApprovedKey, 'PairFree');
+    end;
+    if RegQueryStringValue(HKA, 'Software\Sonin', 'InstallDir', MarkerDir)
+       and SamePath(MarkerDir, AppDir) then
+    begin
+      RegDeleteValue(HKA, 'Software\Sonin', 'InstallScope');
+      RegDeleteValue(HKA, 'Software\Sonin', 'InstallDir');
+    end;
   end;
 end;
 

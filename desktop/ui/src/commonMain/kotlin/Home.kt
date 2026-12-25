@@ -67,7 +67,8 @@ internal class HomeScreen(
      * drawing, battery by side and case, the learned prediction), then the
      * two-card grid (noise, game and multipoint rows; the active profile with
      * its LDAC and find chips). What the preview does not show but the app has
-     * (noise levels, in-ear detection) stays below the grid, never dropped.
+     * (the brand's own HOME rows: scene and level, transparency strength, the
+     * AI matrix; in-ear detection) stays below the grid, never dropped.
      */
     private fun previewBuild(wide: Boolean, extra: List<Widget>, top: List<Widget>): Widget {
         val parts = mutableListOf<Widget>()
@@ -80,30 +81,35 @@ internal class HomeScreen(
         } else {
             Column(listOfNotNull(left, right), 16f)
         }
-        if (state.supports(Command.ANC_MODE)) noiseLevels()?.let { parts += it }
         quickSwitches(listOf(Command.IN_EAR_DETECTION))?.let { parts += it }
         parts += extra
         return Column(parts, 16f)
     }
 
     private fun hero(): Widget {
+        // The link state always shows, firmware or not: reconnecting must never hide behind a version number.
         val meta = listOfNotNull(
+            s.text(if (live) "connected" else "reconnecting"),
             state.firmware?.let { s.text("firmware", it.version) },
             s.text("ldac").takeIf { state.switch(Command.LDAC) == true },
             s.text("preview_multipoint_meta").takeIf { state.switch(Command.MULTIPOINT) == true },
-            s.text(if (live) "connected" else "reconnecting").takeIf { state.firmware == null },
         ).joinToString("  ·  ")
         val rows = mutableListOf<Widget>(
-            Label(device.name, Font(17f, bold = true), align = Align.CENTER),
+            Label(device.shownName, Font(17f, bold = true), align = Align.CENTER),
             Spacer(4f),
             Label(meta, Font(12.5f), theme.secondaryText, Align.CENTER),
             Spacer(14f),
             // The preview's Windows drawing: a 300 by 168 box, centred.
             Centered(FormatArt(deviceFormat(form, device.name), 168f), 300f),
         )
-        batteryTiles()?.let {
+        val tiles = batteryTiles()
+        if (tiles != null) {
             rows += Spacer(18f)
-            rows += it
+            rows += tiles
+        } else {
+            // No battery answered yet: say it is being read instead of leaving the hero silent.
+            rows += Spacer(14f)
+            rows += Label(s.text("reading"), Font(12.5f), theme.secondaryText, Align.CENTER)
         }
         predictionLine()?.let {
             rows += Spacer(14f)
@@ -126,14 +132,19 @@ internal class HomeScreen(
         }
         if (items.isEmpty()) return null
         return Row(items.map { b ->
-            val percent = b.reading?.percent
+            val reading = b.reading
+            // Steps stay steps: a fifth is never dressed up as an invented percentage.
+            val stepped = reading != null && reading.level != null && !reading.isPercent
+            val percent = if (stepped) null else reading?.percent
             Tile(
                 Column(
                     listOfNotNull(
-                        Label(percent?.let { s.text("percent", it) } ?: s.text("unknown"), theme.bigNumber, align = Align.CENTER),
+                        if (stepped) Spacer(6f) else Label(percent?.let { s.text("percent", it) } ?: s.text("unknown"), theme.bigNumber, align = Align.CENTER),
                         Label(b.label, Font(11.5f), theme.secondaryText, Align.CENTER),
+                        Label("⚡ " + s.text("battery_charging"), Font(11.5f), theme.accent, Align.CENTER).takeIf { reading?.charging == true },
                         Spacer(4f),
-                        LevelBar(percent?.let { it / 100f }, warnWhenLow = true, barHeight = 5f, previewTrack = true),
+                        if (stepped) StepBar(reading!!.level!!, reading.levels)
+                        else LevelBar(percent?.let { it / 100f }, warnWhenLow = true, barHeight = 5f, previewTrack = true),
                     ),
                     3f,
                 ),
@@ -190,23 +201,49 @@ internal class HomeScreen(
         )
         val rows = mutableListOf<Widget>()
         if (state.supports(Command.ANC_MODE)) {
-            val on = state.number(Command.ANC_MODE)?.let { it != mode("off") } == true
-            val noteKey = when (state.number(Command.ANC_MODE)) {
-                mode("anc") -> "preview_anc_adaptive"
-                mode("transparency") -> "preview_anc_transparency"
-                else -> "preview_anc_off"
+            // The three modes, as Android's noise screen has them: off, cancelling, transparency.
+            // A mode outside the three selects nothing and reads unknown, never off; LDAC blocks the whole control.
+            val modes = listOf("off" to "anc_off", "anc" to "anc_cancelling", "transparency" to "anc_transparency")
+                .filter { state.noiseModeValues?.contains(mode(it.first)) != false }
+            val currentName = Command.ANC_MODE.labels[state.number(Command.ANC_MODE)]
+            val blocked = state.blockedByLdac(Command.ANC_MODE, model)
+            val note = if (blocked) s.text("needs_ldac_off") else s.text(
+                when (currentName) {
+                    "anc" -> "preview_anc_adaptive"
+                    "transparency" -> "preview_anc_transparency"
+                    "off" -> "preview_anc_off"
+                    else -> "preview_anc_unknown"
+                },
+            )
+            val parts = mutableListOf<Widget>(
+                row("anc", "preview_anc_title", note),
+                segmented(
+                    "preview_anc_",
+                    modes.map { s.text(it.second) },
+                    modes.indexOfFirst { it.first == currentName }.takeIf { it >= 0 },
+                    preview = true,
+                    enabled = !blocked,
+                ) { index -> act { set(Command.ANC_MODE, mode(modes[index].first)) } },
+            )
+            // The scene or transparency levels the earbuds report as a command, under the modes as on Android.
+            // Brands that report them as HOME rows (QCY's scene and strength) show those rows below instead.
+            val levels = when (currentName) {
+                "anc" -> Command.ANC_LEVEL
+                "transparency" -> Command.TRANSPARENCY_LEVEL
+                else -> null
             }
-            rows += switchRow(
-                "preview_anc",
-                row("anc", "preview_anc_title", s.text(noteKey)),
-                on,
-                padV = 15f,
-                padH = 4f,
-                gap = 14f,
-            ) { next -> act { set(Command.ANC_MODE, mode(if (next) "anc" else "off")) } }
+            val choices = levels?.let(state::levels).orEmpty()
+            if (levels != null && choices.isNotEmpty()) {
+                parts += label(s.text(if (levels == Command.ANC_LEVEL) "scene" else "transparency_level"))
+                parts += segmented(
+                    "level", choices.map { if (levels == Command.ANC_LEVEL) scene(it.code) else transparency(it.code) },
+                    choices.indexOfFirst { it.active }.takeIf { it >= 0 }, primary = false, perRow = 3, enabled = !blocked,
+                ) { act { set(levels, choices[it].code) } }
+            }
+            rows += Tappable(Column(parts, 10f), "noise_modes_card", enabled = false, padV = 15f, padH = 4f) {}
         }
         for ((command, titleKey, noteKey, icon) in listOf(
-            PreviewSwitch(Command.GAME_MODE, "game_mode", "preview_game_note", "game"),
+            PreviewSwitch(Command.GAME_MODE, "game_mode", if (state.supports(Command.MULTIPOINT)) "preview_game_note" else "preview_game_note_solo", "game"),
             PreviewSwitch(Command.MULTIPOINT, "profile_multipoint", "preview_multipoint_note_desktop", "multipoint"),
         )) {
             if (!state.supports(command)) continue
@@ -214,7 +251,7 @@ internal class HomeScreen(
             val blocked = state.blockedByLdac(command, model)
             rows += switchRow(
                 "preview_${command.name}",
-                row(icon, titleKey, s.text(noteKey)),
+                row(icon, titleKey, if (blocked) s.text("needs_ldac_off") else s.text(noteKey)),
                 on,
                 enabled = !blocked,
                 padV = 15f,
@@ -282,36 +319,12 @@ internal class HomeScreen(
         return Panel(Column(parts, 0f), 20f)
     }
 
-    /** Noise levels alone, below the grid: the modes themselves are the switch row above. */
-    private fun noiseLevels(): Widget? {
-        val current = state.number(Command.ANC_MODE)
-        val levels = when (current) {
-            mode("anc") -> Command.ANC_LEVEL
-            mode("transparency") -> Command.TRANSPARENCY_LEVEL
-            else -> null
-        } ?: return null
-        val choices = state.levels(levels)
-        if (choices.isEmpty()) return null
-        return Panel(
-            Column(
-                listOf(
-                    label(s.text(if (levels == Command.ANC_LEVEL) "scene" else "transparency_level")),
-                    segmented(
-                        "level", choices.map { if (levels == Command.ANC_LEVEL) scene(it.code) else transparency(it.code) },
-                        choices.indexOfFirst { it.active }.takeIf { it >= 0 }, primary = false, perRow = 3,
-                    ) { act { set(levels, choices[it].code) } },
-                ),
-                10f,
-            ),
-        )
-    }
-
     private fun header(): Widget {
         val link = s.text(if (live) "connected" else "reconnecting")
         val firmware = state.firmware?.let { s.text("firmware", it.version) }
         return Column(
             listOf(
-                Label(device.name, theme.title),
+                Label(device.shownName, theme.title),
                 Label(listOfNotNull(link, firmware).joinToString("  ·  "), theme.labelFont, if (live) theme.label else theme.accent, caps = true),
             ),
             4f,
@@ -392,15 +405,17 @@ internal class HomeScreen(
             else -> null
         }
         val choices = levels?.let(state::levels).orEmpty()
+        val blocked = state.blockedByLdac(Command.ANC_MODE, model)
         val parts = mutableListOf<Widget>(
             label(s.text("noise_control")),
-            segmented("anc", modes.map { s.text(it.second) }, current) { act { set(Command.ANC_MODE, mode(modes[it].first)) } },
+            segmented("anc", modes.map { s.text(it.second) }, current, enabled = !blocked) { act { set(Command.ANC_MODE, mode(modes[it].first)) } },
         )
+        if (blocked) parts += Label(s.text("needs_ldac_off"), theme.small, theme.secondaryText)
         if (levels != null && choices.isNotEmpty()) {
             parts += label(s.text(if (levels == Command.ANC_LEVEL) "scene" else "transparency_level"))
             parts += segmented(
                 "level", choices.map { if (levels == Command.ANC_LEVEL) scene(it.code) else transparency(it.code) }, choices.indexOfFirst { it.active }.takeIf { it >= 0 },
-                primary = false, perRow = 3,
+                primary = false, perRow = 3, enabled = !blocked,
             ) { act { set(levels, choices[it].code) } }
         }
         return Panel(Column(parts, 10f))

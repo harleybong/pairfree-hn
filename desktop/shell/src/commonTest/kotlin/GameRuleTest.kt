@@ -65,6 +65,8 @@ class GameRuleTest {
         )
         assertEquals(GameExitAction.GameModeOff, resolveGameExit(GameExitChoice.GAME_OFF, UseProfile.MUSIC))
         assertTrue(isGameExecutable(setOf("C:\\Games\\Hades.exe"), "hades"))
+        assertTrue(isGameExecutable(setOf("C:\\Games\\Hades.exe"), "c:/games/hades.exe"))
+        assertFalse(isGameExecutable(setOf("C:\\Games\\Hades.exe"), "D:\\Other\\Hades.exe"))
         assertFalse(isGameExecutable(setOf("Hades.exe"), "chrome.exe"))
     }
 
@@ -99,4 +101,30 @@ class GameRuleTest {
         assertEquals("x".repeat(60), store.load("EE:FF").name)
     }
 
+
+    @Test
+    fun duplicatesCollapseNoticeIsPerRuleAndEligibleCoversEveryPair() {
+        val store = GameRuleStore(MemoryStore())
+        store.save(
+            "AA:BB",
+            GameRule(
+                enabled = true,
+                executables = setOf("C:\\Games\\Hades.exe", "c:/games/hades.exe", "Hades.exe"),
+                noticeDismissed = true,
+            ),
+        )
+        store.save("CC:DD", GameRule(enabled = true, executables = setOf("retroarch.exe")))
+        store.save("EE:FF", GameRule(enabled = false, executables = setOf("retroarch.exe")))
+        val loaded = store.load("AA:BB")
+        assertEquals(1, loaded.executables.size)
+        assertTrue(loaded.noticeDismissed)
+        assertEquals(false, store.load("CC:DD").noticeDismissed)
+        // Not only the selected pair: every eligible address is considered.
+        assertEquals(
+            listOf("CC:DD", "AA:BB"),
+            store.eligible(listOf("CC:DD", "EE:FF", "AA:BB", "CC:DD")).map { it.first },
+        )
+        val updated = store.update("AA:BB") { it.copy(inGame = true) }
+        assertTrue(updated.inGame && updated.noticeDismissed)
+    }
 }

@@ -65,6 +65,7 @@ data class AutomationRule(
     fun savedCopy(defaultName: String): AutomationRule = copy(
         name = name.trim().ifBlank { defaultName.trim() },
         placeName = placeName.trim(),
+        gamePackages = gamePackages.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
     )
 
     /** A game rule with nothing to watch for never fires, so it cannot be saved that way. */
@@ -103,6 +104,7 @@ class AutomationStore(private val prefs: SharedPreferences) {
             remove(insideKey(id))
             remove(previousKey(id))
             remove(inGameKey(id))
+            remove(noAccessKey(id))
         }
         clearPending(id)
     }
@@ -165,9 +167,25 @@ class AutomationStore(private val prefs: SharedPreferences) {
         prefs.edit { putBoolean(inGameKey(ruleId), inGame) }
     }
 
+    /**
+     * Whether this rule's usage-access notice was already shown for the
+     * earbuds it names, kept across process restarts: dismissing it once is
+     * enough for that rule and device, and pointing the rule at another
+     * pair (a different address) earns the notice again.
+     */
+    fun noAccessTold(rule: AutomationRule): Boolean =
+        prefs.getString(noAccessKey(rule.id), null) == rule.address
+
+    fun setNoAccessTold(rule: AutomationRule, told: Boolean) {
+        prefs.edit {
+            if (told) putString(noAccessKey(rule.id), rule.address) else remove(noAccessKey(rule.id))
+        }
+    }
+
     private fun insideKey(id: Long) = "automation_inside_$id"
     private fun previousKey(id: Long) = "automation_previous_$id"
     private fun inGameKey(id: Long) = "automation_ingame_$id"
+    private fun noAccessKey(id: Long) = "automation_no_access_$id"
 
     companion object {
         private const val KEY_RULES = "automation_rules_v1"

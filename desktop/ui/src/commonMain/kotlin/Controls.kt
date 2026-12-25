@@ -25,9 +25,13 @@ class TextField(
         val ty = y + (h - c.lineHeight(f)) / 2f
         c.pushClip(x + 6f, y, w - 12f, h)
         if (text.isEmpty() && !focused) c.text(hint, x + 10f, ty, f, t.secondaryText)
-        c.text(text, x + 10f, ty, f, t.text)
+        // A long name scrolls sideways so the caret stays inside the box, never past its edge.
+        val caretAt = c.textWidth(text.substring(0, caret.coerceIn(0, text.length)), f)
+        val room = (w - 24f).coerceAtLeast(1f)
+        val shift = if (focused && caretAt > room) caretAt - room else 0f
+        c.text(text, x + 10f - shift, ty, f, t.text)
         if (focused) {
-            val cx = x + 10f + c.textWidth(text.substring(0, caret.coerceIn(0, text.length)), f)
+            val cx = x + 10f + caretAt - shift
             c.line(cx, ty, cx, ty + c.lineHeight(f), t.accent, 1.5f)
         }
         c.popClip()
@@ -90,13 +94,16 @@ class BandCell(private val label: String, private val gain: String, private val 
         c.fillRoundRect(x, y, w, h, t.smallCorner, if (selected) t.accent else if (hot) t.highlight else t.raised)
         c.strokeRoundRect(x + 0.5f, y + 0.5f, w - 1f, h - 1f, t.smallCorner, if (selected) t.accent else t.outline, t.look.hairline)
         val ink = if (selected) t.onAccent else t.secondaryText
-        c.text(label, x + (w - c.textWidth(label, t.labelFont)) / 2f, y + 7f, t.labelFont, ink)
-        c.text(gain, x + (w - c.textWidth(gain, t.bigNumber.copy(size = 14f))) / 2f, y + 24f, t.bigNumber.copy(size = 14f), if (selected) t.onAccent else t.text)
+        val room = (w - 6f).coerceAtLeast(1f)
+        val labelFont = shrunkFont(c, label, t.labelFont, room, floor = 8f) ?: t.labelFont.copy(size = 8f)
+        val gainFont = shrunkFont(c, gain, t.bigNumber.copy(size = 14f), room, floor = 9f) ?: t.bigNumber.copy(size = 9f)
+        c.text(label, x + (w - c.textWidth(label, labelFont)) / 2f, y + 7f, labelFont, ink)
+        c.text(gain, x + (w - c.textWidth(gain, gainFont)) / 2f, y + 24f, gainFont, if (selected) t.onAccent else t.text)
     }
 }
 
 /**
- * The equalizer's curve: each band's difference from stock, bands evenly spaced. When [editable], a press picks a band and dragging
+ * The equalizer's curve: each band's difference from stock, bands evenly spaced. When [editable], a press only picks a band and dragging
  * sets its gain in steps of [stepDb]; the picked band's point is larger and its label in the accent colour.
  */
 class EqGraph(
@@ -139,15 +146,18 @@ class EqGraph(
         return (raw / stepDb).roundToInt() * stepDb
     }
 
-    /** A press picks the band under the pointer and sets its gain; the widget is rebuilt every frame, so the band lives in the app as [selected]. */
+    /** The band this press picked, so a drag before the next frame still moves that band and not the one selected before. */
+    private var pressedBand: Int? = null
+
+    /** A press only picks the band under the pointer; the gain changes when the pointer drags, never from the click alone. */
     override fun press(px: Float, py: Float) {
         val b = bandAt(px)
+        pressedBand = b
         onSelect(b)
-        onGain(b, dbAt(py).coerceIn(-limit.toDouble(), limit.toDouble()))
     }
 
     override fun drag(px: Float, py: Float) {
-        onGain(selected, dbAt(py).coerceIn(-limit.toDouble(), limit.toDouble()))
+        onGain(pressedBand ?: selected, dbAt(py).coerceIn(-limit.toDouble(), limit.toDouble()))
     }
 
     override fun draw(ctx: Ctx) {

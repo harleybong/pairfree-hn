@@ -11,7 +11,18 @@ import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Left
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Return
 import io.github.omegadestroyer.pairfree.linux.gtk.GDK_KEY_Right
 import io.github.omegadestroyer.pairfree.linux.gtk.gdk_keyval_to_unicode
-import io.github.omegadestroyer.pairfree.linux.gtk.G_APPLICATION_FLAGS_NONE
+import io.github.omegadestroyer.pairfree.linux.gtk.G_APPLICATION_HANDLES_COMMAND_LINE
+import io.github.omegadestroyer.pairfree.linux.gtk.GApplicationCommandLine
+import io.github.omegadestroyer.pairfree.linux.gtk.GdkToplevel
+import io.github.omegadestroyer.pairfree.linux.gtk.GDK_TOPLEVEL_STATE_MINIMIZED
+import io.github.omegadestroyer.pairfree.linux.gtk.g_application_activate
+import io.github.omegadestroyer.pairfree.linux.gtk.g_application_get_is_remote
+import io.github.omegadestroyer.pairfree.linux.gtk.g_application_register
+import io.github.omegadestroyer.pairfree.linux.gtk.g_application_command_line_get_arguments
+import io.github.omegadestroyer.pairfree.linux.gtk.gdk_toplevel_get_state
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_native_get_surface
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_minimize
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_window_unminimize
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkApplication
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkDrawingArea
 import io.github.omegadestroyer.pairfree.linux.gtk.GtkEventControllerKey
@@ -22,6 +33,12 @@ import io.github.omegadestroyer.pairfree.linux.gtk.GtkWidget
 import io.github.omegadestroyer.pairfree.linux.gtk.cairo_t
 import io.github.omegadestroyer.pairfree.linux.gtk.g_application_run
 import io.github.omegadestroyer.pairfree.linux.gtk.g_idle_add
+import io.github.omegadestroyer.pairfree.linux.gtk.g_source_remove
+import io.github.omegadestroyer.pairfree.linux.gtk.g_timeout_add
+import io.github.omegadestroyer.pairfree.linux.gtk.gdk_device_get_surface_at_position
+import io.github.omegadestroyer.pairfree.linux.gtk.gdk_display_get_default_seat
+import io.github.omegadestroyer.pairfree.linux.gtk.gdk_seat_get_pointer
+import io.github.omegadestroyer.pairfree.linux.gtk.gtk_widget_get_visible
 import io.github.omegadestroyer.pairfree.linux.gtk.g_object_unref
 import io.github.omegadestroyer.pairfree.linux.gtk.g_signal_connect_data
 import io.github.omegadestroyer.pairfree.linux.gtk.gtk_application_new
@@ -61,6 +78,16 @@ import io.github.omegadestroyer.pairfree.ui.SystemColors
 import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.DoubleVar
+import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.cstr
+import kotlinx.cinterop.get
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.set
+import kotlinx.cinterop.value
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toKString
@@ -85,6 +112,19 @@ private object State {
     var settingsPath: String = ""
     var tray: LinuxTray? = null
     var host: LinuxHost? = null
+
+    /** Whether something shows the tray icon, asked once at the start. */
+    var trayHost: Boolean = false
+
+    /** The section a start asked for, kept until the app exists to open it. */
+    var pendingSection: String? = null
+
+    /** Minimised to the taskbar, as the surface last said; restoring tells the app it is on view again. */
+    var minimized: Boolean = false
+
+    /** The animation timer's source and interval (0 when off), as on Windows. */
+    var timerId: UInt = 0u
+    var timerInterval: Int = 0
 }
 
 private fun invalidate() {
@@ -92,11 +132,55 @@ private fun invalidate() {
     State.tray?.update()
 }
 
+/**
+ * Runs the animation timer only while a page moves and the window is really on
+ * screen: a running test, a profile applying, the battery page's clock tick.
+ * Called on the GTK thread (after a draw, and when visibility changes).
+ */
+private fun syncTimer() {
+    val app = State.app
+    val visible = State.window?.let { gtk_widget_get_visible(it) != 0 } == true && !State.minimized
+    val wanted = if (app != null && app.animating && visible) app.frameDelayMs.coerceAtLeast(16) else 0
+    if (wanted == State.timerInterval) return
+    if (State.timerId != 0u) {
+        g_source_remove(State.timerId)
+        State.timerId = 0u
+    }
+    State.timerInterval = wanted
+    if (wanted > 0) {
+        State.timerId = g_timeout_add(wanted.toUInt(), staticCFunction { _: COpaquePointer? ->
+            State.timerId = 0u
+            State.timerInterval = 0
+            invalidate()
+            syncTimer()
+            0 /* G_SOURCE_REMOVE */
+        }.reinterpret(), null)
+    }
+}
+
 /** Brings the window back and tells the app, which reconnects a QCY control channel released on hiding. */
 private fun presentWindow() {
-    State.window?.let { gtk_window_present(it.reinterpret()) }
+    State.minimized = false
+    State.window?.let {
+        gtk_widget_set_visible(it, 1)
+        gtk_window_unminimize(it.reinterpret())
+        gtk_window_present(it.reinterpret())
+    }
     State.app?.windowShown()
+    syncTimer()
 }
+
+/** Hides the window to the tray and tells the app, which releases what hiding releases. */
+private fun hideToTray() {
+    State.minimized = false
+    State.window?.let { gtk_widget_set_visible(it, 0) }
+    State.app?.windowHidden()
+    syncTimer()
+}
+
+/** True when the window should start hidden in the tray: asked for, and something shows the tray icon. */
+private fun startsInTray(): Boolean =
+    State.settings?.startMinimized == true && State.settings?.minimizeToTray == true && State.trayHost
 
 private fun runOnUi(block: () -> Unit) {
     while (true) {
@@ -129,12 +213,15 @@ private val drawFunc = staticCFunction { _: CPointer<GtkDrawingArea>?, cr: CPoin
     val app = State.app ?: return@staticCFunction
     if (cr == null) return@staticCFunction
     app.render(LinuxCanvas(cr), width.toFloat(), height.toFloat())
+    syncTimer()
 }
 
 private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: COpaquePointer? ->
     if (gapp == null) return@staticCFunction
-    // Starting PairFree again activates this process: show the window there is.
+    // Starting Sonin again activates this process: show the window there is, in the section asked for.
     if (State.window != null) {
+        State.pendingSection?.let { State.app?.openSection(it) }
+        State.pendingSection = null
         presentWindow()
         return@staticCFunction
     }
@@ -145,8 +232,8 @@ private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: C
     g_application_hold(gapp.reinterpret())
     gtk_window_set_title(window.reinterpret(), "Sonin")
     gtk_window_set_icon_name(window.reinterpret(), "audio-headphones")
-    gtk_window_set_default_size(window.reinterpret(), 840, 720)
-    // Fixed size, as Harley asked from the screenshot: 840 x 720, no resizing by the edges, no maximize
+    gtk_window_set_default_size(window.reinterpret(), 860, 720)
+    // Fixed size, the preview's window: 860 x 720, no resizing by the edges, no maximize
     // and no fullscreen. Minimizing and closing to the tray stay. GTK leaves the buttons to the window
     // manager, so a maximize or fullscreen that slips through is undone at once.
     gtk_window_set_resizable(window.reinterpret(), 0)
@@ -178,6 +265,8 @@ private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: C
         )
         tray.show()
         State.tray = tray
+        State.pendingSection?.let { app.openSection(it) }
+        State.pendingSection = null
     }
 
     // Mouse motion
@@ -241,33 +330,161 @@ private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: C
         1 /* TRUE - we handle it */
     })
 
-    gtk_window_present(window.reinterpret())
+    // Minimising goes to the tray where the user asked for that and something shows the tray icon:
+    // the surface's state says when the window manager minimised the window.
+    connect(window, "realize", staticCFunction<CPointer<GtkWidget>?, COpaquePointer?, Unit> { win, _ ->
+        val surface = win?.let { gtk_native_get_surface(it.reinterpret()) }
+        if (surface != null) {
+            connect(surface, "notify::state", staticCFunction<CPointer<GdkToplevel>?, COpaquePointer?, COpaquePointer?, Unit> { top, _, _ ->
+                val minimized = top != null && (gdk_toplevel_get_state(top).toInt() and GDK_TOPLEVEL_STATE_MINIMIZED.toInt()) != 0
+                if (minimized && State.settings?.minimizeToTray == true && State.trayHost) {
+                    hideToTray()
+                } else if (minimized && !State.minimized) {
+                    State.minimized = true
+                    State.app?.windowMinimized()
+                    syncTimer()
+                } else if (!minimized && State.minimized) {
+                    // Restored from the taskbar: back on view, foreground polling again.
+                    State.minimized = false
+                    if (State.window?.let { gtk_widget_get_visible(it) != 0 } == true) {
+                        State.app?.windowShown()
+                    }
+                    syncTimer()
+                }
+            })
+        }
+    })
+
+    // The start the user asked for: hidden in the tray, minimised, or shown.
+    when {
+        startsInTray() -> {
+            gtk_widget_set_visible(window, 0)
+            State.app?.windowHidden()
+        }
+        State.settings?.startMinimized == true -> {
+            gtk_window_present(window.reinterpret())
+            gtk_window_minimize(window.reinterpret())
+            State.minimized = true
+            State.app?.windowMinimized()
+        }
+        else -> gtk_window_present(window.reinterpret())
+    }
     State.app?.started()
 }
 
 private fun onCloseRequest(window: CPointer<GtkWidget>?) {
-    // Without a tray host a hidden window could not be reached from the screen, so PairFree ends.
-    val toTray = State.settings?.closeAction != CloseAction.EXIT && trayHostRegistered()
-    if (toTray) {
-        State.app?.windowHidden()
-        window?.let { gtk_widget_set_visible(it, 0) }
-        State.app?.windowHidden()
+    val settings = State.settings
+    var action = settings?.closeAction
+    if (settings != null && action == null) {
+        // The first close asks, as on Windows, in the language in use; no answer keeps the window.
+        action = askCloseAction() ?: return
+        settings.closeAction = action
+    }
+    // Without a tray host a hidden window could not be reached from the screen, so Sonin ends.
+    if (action != CloseAction.EXIT && State.trayHost) {
+        hideToTray()
     } else {
         State.gtkApp?.let { io.github.omegadestroyer.pairfree.linux.gtk.g_application_quit(it.reinterpret()) }
     }
 }
 
+/** The first close's question through the desktop's dialog program; null when it was not answered. */
+private fun askCloseAction(): CloseAction? {
+    val question = State.app?.closeQuestion ?: return null
+    val language = effectiveLanguageTag(State.settings?.language)
+    val (tray, exit) = when {
+        language.startsWith("pt") -> "Minimizar para a bandeja" to "Fechar o app"
+        language.startsWith("es") -> "Minimizar a la bandeja" to "Cerrar la aplicación"
+        else -> "Minimise to the tray" to "Close the app"
+    }
+    if (hasProgram("zenity")) {
+        val (printed, code) = captureWithCode(
+            listOf(
+                "zenity", "--question", "--title=Sonin", "--text=$question",
+                "--ok-label=$tray", "--cancel-label=$exit", "--extra-button=Cancel",
+            ),
+        ) ?: return null
+        // The extra button prints its label; the exit button prints nothing.
+        return when {
+            code == 0 -> CloseAction.TRAY
+            printed.isNotBlank() -> null
+            else -> CloseAction.EXIT
+        }
+    }
+    if (hasProgram("kdialog")) {
+        val (_, code) = captureWithCode(
+            listOf("kdialog", "--title", "Sonin", "--yes-label", tray, "--no-label", exit, "--yesnocancel", question),
+        ) ?: return null
+        return when (code) {
+            0 -> CloseAction.TRAY
+            1 -> CloseAction.EXIT
+            else -> null
+        }
+    }
+    return null
+}
+
+private val onCommandLine = staticCFunction<CPointer<GtkApplication>?, CPointer<GApplicationCommandLine>?, COpaquePointer?, Int> { gapp, commandLine, _ ->
+    // A second start's arguments reach this copy: its --tab= opens that section here, in whichever
+    // layout is showing, instead of a second window or a lost request.
+    if (commandLine != null) {
+        memScoped {
+            val argc = alloc<IntVar>()
+            val argv = g_application_command_line_get_arguments(commandLine, argc.ptr)
+            if (argv != null) {
+                for (i in 0 until argc.value) {
+                    val arg = argv[i]?.toKString() ?: continue
+                    if (arg.startsWith("--tab=")) State.pendingSection = arg.removePrefix("--tab=")
+                }
+            }
+        }
+    }
+    if (gapp != null) g_application_activate(gapp.reinterpret())
+    0
+}
+
 /**
- * Opens PairFree's GTK window and runs it until the program ends. [create] makes the app once the window exists.
+ * Opens Sonin's GTK window and runs it until the program ends. [create] makes the app once the window
+ * exists. [args] are this start's arguments, so a second start can ask for a section.
  */
-fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (Host, invalidate: () -> Unit) -> DesktopApp) {
+fun runAppWindow(
+    settingsProvider: () -> Pair<DesktopSettings, String>,
+    args: Array<String> = emptyArray(),
+    onPrimaryStart: () -> Unit = {},
+    create: (Host, invalidate: () -> Unit) -> DesktopApp,
+) {
+    State.pendingSection = args.firstOrNull { it.startsWith("--tab=") }?.removePrefix("--tab=")
+    val gtkApp = gtk_application_new("io.github.omegadestroyer.PairFree", G_APPLICATION_HANDLES_COMMAND_LINE) ?: return
+    State.gtkApp = gtkApp
+    // Single instance before anything is migrated or cleaned: a second start only forwards its
+    // arguments (its --tab= section) to the copy running and ends.
+    g_application_register(gtkApp.reinterpret(), null, null)
+    if (g_application_get_is_remote(gtkApp.reinterpret()) != 0) {
+        memScoped {
+            val argv = allocArray<kotlinx.cinterop.CPointerVar<kotlinx.cinterop.ByteVar>>(args.size + 2)
+            argv[0] = "Sonin".cstr.getPointer(this)
+            args.forEachIndexed { i, arg -> argv[i + 1] = arg.cstr.getPointer(this) }
+            argv[args.size + 1] = null
+            g_application_run(gtkApp.reinterpret(), args.size + 1, argv)
+        }
+        g_object_unref(gtkApp)
+        return
+    }
+    onPrimaryStart()
+    val (settings, settingsPath) = settingsProvider()
     State.settings = settings
     State.settingsPath = settingsPath
-    val gtkApp = gtk_application_new("io.github.omegadestroyer.PairFree", G_APPLICATION_FLAGS_NONE) ?: return
-    State.gtkApp = gtkApp
+    State.trayHost = trayHostRegistered()
     pendingCreate = create
     connect(gtkApp, "activate", onActivate)
-    g_application_run(gtkApp.reinterpret(), 0, null)
+    connect(gtkApp, "command-line", onCommandLine)
+    memScoped {
+        val argv = allocArray<kotlinx.cinterop.CPointerVar<kotlinx.cinterop.ByteVar>>(args.size + 2)
+        argv[0] = "Sonin".let { it.cstr.getPointer(this) }
+        args.forEachIndexed { i, arg -> argv[i + 1] = arg.cstr.getPointer(this) }
+        argv[args.size + 1] = null
+        g_application_run(gtkApp.reinterpret(), args.size + 1, argv)
+    }
     // A hearing test still open turned the volume up: put it back.
     State.host?.tones?.end()
     State.host?.close()
@@ -295,6 +512,9 @@ private class LinuxHost(
     override fun showWindow() {
         runOnUi { presentWindow() }
     }
+
+    // Starting hidden in the tray: no control channel is taken until the window first shows.
+    override val startsHidden: Boolean get() = startsInTray()
 
     // QCY has no control channel on Linux yet (LinuxTransport.findQcy), so hiding to the tray releases nothing
     // here and the tray menu never claims the control was released. The window says so on the QCY screen.
@@ -348,8 +568,47 @@ private class LinuxHost(
 
     override fun fetchQcyFirmware(vendorId: Int, current: String): String? = SelfUpdate.fetchQcyFirmware(vendorId, current)
 
-    override fun installUpdate(release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo): String? {
-        val why = SelfUpdate.install(release)
+    override fun systemLanguageTag(): String? = io.github.omegadestroyer.pairfree.linux.systemLanguageTag()
+
+    override fun pointerPosition(): Pair<Float, Float>? {
+        val window = State.window ?: return null
+        val display = gtk_widget_get_display(window) ?: return null
+        val seat = gdk_display_get_default_seat(display) ?: return null
+        val pointer = gdk_seat_get_pointer(seat) ?: return null
+        return memScoped {
+            val x = alloc<DoubleVar>()
+            val y = alloc<DoubleVar>()
+            // The surface under the pointer and where on it: only this window's
+            // own surface gives coordinates the app can scroll by.
+            val surface = gdk_device_get_surface_at_position(pointer, x.ptr, y.ptr)
+            if (surface == null || surface != gtk_native_get_surface(window.reinterpret())) {
+                null
+            } else {
+                x.value.toFloat() to y.value.toFloat()
+            }
+        }
+    }
+
+    override fun installUpdate(
+        release: io.github.omegadestroyer.pairfree.shell.ReleaseInfo,
+        onProgress: (Int) -> Unit,
+        isCancelled: () -> Boolean,
+    ): String? {
+        var lastShown = -25
+        val why = SelfUpdate.install(
+            release,
+            language = effectiveLanguageTag(State.settings?.language),
+            onProgress = { percent ->
+                // The settings screen's bar, and a notice at each quarter where
+                // the user can see it with the window hidden.
+                onProgress(percent)
+                if (percent >= lastShown + 25) {
+                    lastShown = percent
+                    notifyTray("Sonin", "$percent%")
+                }
+            },
+            isCancelled = isCancelled,
+        )
         if (why == null) {
             requestRestartAfterUpdate()
             runOnUi { State.gtkApp?.let { io.github.omegadestroyer.pairfree.linux.gtk.g_application_quit(it.reinterpret()) } }

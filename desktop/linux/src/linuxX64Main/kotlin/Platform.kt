@@ -74,10 +74,28 @@ internal fun requestRestartAfterUpdate() {
 /** True once after an update asked for a restart. */
 fun takeRestartAfterUpdate(): Boolean = restartAfterUpdate.compareAndSet(1, 0)
 
-/** Starts the program at [programPath] again, with the flag that tells it to clean up after the update. */
+/**
+ * Starts the program at [programPath] again, with the flag that tells it to clean up after the update.
+ * When the new copy will not start, the copy it replaced (`.old`, kept for exactly this) starts instead
+ * and the user is told, so an update never leaves Sonin simply gone.
+ */
 fun restartUpdatedProgram(): Boolean {
     val exe = programPath() ?: return false
-    return launchProgram(listOf(exe, "--restarted"))
+    if (launchProgram(listOf(exe, "--restarted"))) return true
+    val old = "$exe.old"
+    if (SystemFileSystem.exists(Path(old)) && launchProgram(listOf(old, "--restarted"))) {
+        if (hasProgram("notify-send")) {
+            val language = effectiveLanguageTag(null)
+            val body = when {
+                language.startsWith("pt") -> "A nova versão não abriu; a anterior foi mantida."
+                language.startsWith("es") -> "La nueva versión no se abrió; se mantuvo la anterior."
+                else -> "The new version did not start; the previous one was kept."
+            }
+            launchProgram(listOf("notify-send", "Sonin", body))
+        }
+        return true
+    }
+    return false
 }
 
 /** Removes the temporary files a self-update leaves beside [executable]. */

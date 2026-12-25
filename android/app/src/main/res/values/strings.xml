@@ -4053,6 +4053,7 @@
     <string name="preview_anc_adaptive">Adaptive, read from the earbuds</string>
     <string name="preview_anc_transparency">Transparency</string>
     <string name="preview_anc_off">Off</string>
+    <string name="preview_anc_unknown">Unknown</string>
     <string name="preview_game_note">Low latency, with multipoint together</string>
     <string name="preview_game_note_solo">Low latency</string>
     <string name="preview_multipoint_note">Phone and PC at the same time</string>
@@ -4067,4 +4068,12 @@
     <string name="automation_default_name_game">%1$s when a game opens</string>
     <string name="automation_default_name_time">%1$s by time</string>
     <string name="automation_default_name_place">%1$s by place</string>
+    <string name="desktop_capture_unavailable">Recording the official app\'s EQ to add it here is only on Android; on this computer, import an EQ file instead.</string>
+    <string name="desktop_hearing_unavailable">This brand\'s own hearing test is only on Android for now; it is not available on this computer.</string>
+    <string name="desktop_devices_empty">These earbuds have not reported any remembered devices.</string>
+    <string name="desktop_settings_write_error">The settings file could not be written: %1$s. Changes stay in memory until it can.</string>
+    <string name="desktop_settings_notes">Lines in the settings file that were not understood: %1$s</string>
+    <string name="desktop_autostart_all_users">This copy was installed for all users, so starting with Windows is set by the installer for everyone and cannot be changed here. Reinstalling Sonin can change it.</string>
+    <string name="automation_notice_dismiss">Do not show again for this rule</string>
+    <string name="desktop_update_cancelled">The update download was cancelled.</string>
 </resources>

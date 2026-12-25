@@ -44,6 +44,9 @@ class AutomationService : Service() {
 
     /** Rule id to what to do: apply its profile, or a game entering or leaving. */
     private val queue = Channel<Pair<Long, String>>(Channel.UNLIMITED)
+
+    /** What is already waiting, so the same moment queued twice applies once. Main thread only. */
+    private val queued = mutableSetOf<Pair<Long, String>>()
     private var worker = false
 
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Languages.wrap(newBase))
@@ -54,7 +57,10 @@ class AutomationService : Service() {
         createChannel(this)
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         val ruleId = intent?.getLongExtra(Automation.EXTRA_RULE, -1) ?: -1
-        if (ruleId >= 0) queue.trySend(ruleId to (intent?.getStringExtra(EXTRA_ACTION) ?: ACTION_APPLY))
+        if (ruleId >= 0) {
+            val job = ruleId to (intent?.getStringExtra(EXTRA_ACTION) ?: ACTION_APPLY)
+            if (queued.add(job)) queue.trySend(job)
+        }
         if (!worker) {
             worker = true
             scope.launch { work() }
@@ -65,10 +71,14 @@ class AutomationService : Service() {
     private suspend fun work() {
         while (true) {
             val (ruleId, action) = queue.tryReceive().getOrNull() ?: break
+            queued.remove(ruleId to action)
             try {
                 apply(ruleId, action)
-            } catch (_: RuntimeException) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 // A rule that failed leaves the earbuds as they were; its notice says so.
+                Automation.store(this).rule(ruleId)?.let { Automation.notifyFailed(this, it) }
             }
         }
         hub.automation(holds = false)
@@ -136,8 +146,10 @@ class AutomationService : Service() {
                 val done = { outcome: ProfileResult ->
                     if (continuation.isActive) continuation.resume(outcome)
                 }
-                if (settings == null) connection.applyProfile(profile, done)
-                else connection.applyProfileSettings(profile, settings, done)
+                // Bound to this rule's earbuds: if the connection moved to
+                // another pair meanwhile, nothing is written to that pair.
+                if (settings == null) connection.applyProfile(profile, device.address, done)
+                else connection.applyProfileSettings(profile, settings, device.address, done)
             }
         }
         // The read-back of the last write lands about three seconds after it; closing sooner

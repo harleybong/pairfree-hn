@@ -257,9 +257,10 @@ private class SpinnerMark(private val color: Int) : Widget() {
 
 /**
  * Editing the three profiles of one device: a tab per profile, one row per setting the model has,
- * and the known LDAC and multipoint conflict named before saving. Saving keeps all three tabs;
- * restoring one profile asks first and takes effect at once, as its confirmation says. The state
- * and rows are the ones the page opened with.
+ * and the known LDAC and multipoint conflict named before saving. Saving keeps only the tabs the
+ * user changed, so a never-edited tab seeded from the settings in force is not written back over
+ * its defaults; restoring one profile asks first and takes effect at once, as its confirmation
+ * says. The state and rows are the ones the page opened with.
  */
 internal class EditProfilesPage(
     private val openedState: EarbudState,
@@ -276,9 +277,11 @@ internal class EditProfilesPage(
 ) : Page(s, theme, onClose) {
     private var tab = UseProfile.GAME
     private var drafts: Map<UseProfile, ProfileSettings> = initial
+    private val edited = mutableSetOf<UseProfile>()
 
     private fun edit(next: ProfileSettings) {
         drafts = drafts + (tab to next)
+        edited += tab
         changed()
     }
 
@@ -348,13 +351,14 @@ internal class EditProfilesPage(
                                 s.text("profile_restore_body"),
                                 s.text("profile_restore_button"),
                             ) {
-                                drafts = drafts + (tab to Profiles.defaults(tab))
+                                drafts = drafts + (tab to Profiles.forModel(Profiles.defaults(tab), openedState, groups))
+                                edited -= tab
                                 onRestore(tab)
                                 changed()
                             }
                         },
                         Button(s.text("save"), "profiles_save", primary = true) {
-                            onSave(drafts)
+                            onSave(drafts.filterKeys { it in edited })
                             close()
                         },
                     ),

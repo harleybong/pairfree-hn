@@ -40,6 +40,21 @@ internal object SelfUpdate {
     private const val MAX_BYTES_TEXT = "209715200"
     private const val NOT_WRITABLE = "the program's folder is not writable, use the installer"
 
+    /** Why an update did not install, in the language in use (the shared screen wraps it in its own sentence). */
+    internal fun reason(language: String, key: String): String {
+        val pt = language.startsWith("pt", ignoreCase = true)
+        val es = language.startsWith("es", ignoreCase = true)
+        return when (key) {
+            "cancelled" -> if (pt) "cancelado" else if (es) "cancelado" else "cancelled"
+            "download" -> if (pt) "o download falhou" else if (es) "la descarga falló" else "download failed"
+            "signature" -> if (pt) "a assinatura não confere" else if (es) "la firma no coincide" else "signature does not match"
+            "write" -> if (pt) "a pasta do programa não permite gravar, use o instalador" else if (es) "la carpeta del programa no permite escribir, usa el instalador" else NOT_WRITABLE
+            "missing" -> if (pt) "a versão não traz o arquivo necessário" else if (es) "la versión no trae el archivo necesario" else "the release has no file for this copy"
+            "tools" -> if (pt) "faltam ferramentas para conferir a atualização (openssl e tar)" else if (es) "faltan herramientas para comprobar la actualización (openssl y tar)" else "openssl and tar are needed to check the update"
+            else -> if (pt) "não foi possível atualizar" else if (es) "no se pudo actualizar" else "could not update"
+        }
+    }
+
     fun fetchLatestRelease(): ReleaseInfo? {
         val text = downloadText(Updates.LATEST_URL) ?: return null
         return Updates.parseLatest(text) { Updates.linuxProgramName(it) }
@@ -68,34 +83,58 @@ internal object SelfUpdate {
      */
     internal fun install(
         release: ReleaseInfo,
-        download: (String, Path) -> Boolean = { url, target -> downloadFile(url, target) },
+        download: ((String, Path) -> Boolean)? = null,
         executable: () -> String? = ::programPath,
         keyX: String = UpdateKey.X,
         keyY: String = UpdateKey.Y,
+        language: String = "en",
+        onProgress: (Int) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
     ): String? {
-        if (keyX.length != 64 || keyY.length != 64) return "no key"
-        val programUrl = release.programUrl ?: return "no program in the release"
-        val signatureUrl = release.signatureUrl ?: return "no signature"
-        if (!programUrl.startsWith("https://") || !signatureUrl.startsWith("https://")) return "the release files are not https"
-        if (!hasProgram("openssl")) return "openssl is needed to check the update"
-        if (!hasProgram("tar")) return "tar is needed to unpack the update"
+        if (keyX.length != 64 || keyY.length != 64) return reason(language, "missing")
+        val programUrl = release.programUrl ?: return reason(language, "missing")
+        val signatureUrl = release.signatureUrl ?: return reason(language, "missing")
+        if (!programUrl.startsWith("https://") || !signatureUrl.startsWith("https://")) return reason(language, "download")
+        if (!hasProgram("openssl") || !hasProgram("tar")) return reason(language, "tools")
 
-        val folder = temporaryFolder() ?: return "could not create a temporary folder"
+        val folder = temporaryFolder() ?: return reason(language, "write")
         try {
             val archive = Path(folder, "PairFree.tar.gz")
             val signature = Path(folder, "PairFree.tar.gz.sig")
-            if (!download(programUrl, archive)) return "download failed"
-            if (!download(signatureUrl, signature)) return "signature download failed"
-            val bytes = readBytes(signature)
-            if (bytes.size != 64) return "the signature is ${bytes.size} bytes, not 64"
-            if (!verify(archive, bytes, folder, keyX, keyY)) return "signature does not match"
-            val fresh = extract(archive, folder, release.version) ?: return "could not unpack the update"
-            val exe = executable() ?: return "could not find the program"
-            return replaceProgram(exe, fresh)
+            // The real download reports its progress and can be cancelled; a test's download is instant.
+            val fetched = if (download == null) {
+                downloadFile(programUrl, archive, onProgress, isCancelled)
+            } else {
+                onProgress(50)
+                download(programUrl, archive)
+            }
+            if (!fetched) return reason(language, if (isCancelled()) "cancelled" else "download")
+            if (!(download?.invoke(signatureUrl, signature) ?: downloadFile(signatureUrl, signature))) return reason(language, "download")
+            if (isCancelled()) return reason(language, "cancelled")
+            val bytes = try {
+                readBytes(signature)
+            } catch (_: Exception) {
+                return reason(language, "download")
+            }
+            if (bytes.size != 64) return reason(language, "signature")
+            val verified = try {
+                verify(archive, bytes, folder, keyX, keyY)
+            } catch (_: Exception) {
+                false
+            }
+            if (!verified) return reason(language, "signature")
+            if (isCancelled()) return reason(language, "cancelled")
+            onProgress(90)
+            val fresh = extract(archive, folder, release.version) ?: return reason(language, "write")
+            val exe = executable() ?: return reason(language, "write")
+            val why = replaceProgram(exe, fresh)
+            if (why == null) onProgress(100)
+            return if (why == null) null else reason(language, "write")
         } finally {
             deleteRecursively(folder)
         }
     }
+
 
     /** Puts [fresh] in [executable]'s place, keeping the old program as `.old` for the next start to remove. */
     internal fun replaceProgram(executable: String, fresh: Path): String? {
@@ -159,7 +198,12 @@ internal object SelfUpdate {
         return null
     }
 
-    private fun downloadFile(url: String, target: Path): Boolean {
+    private fun downloadFile(
+        url: String,
+        target: Path,
+        onProgress: (Int) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
         if (!url.startsWith("https://")) return false
         for (command in listOf(
             listOf(
@@ -169,11 +213,40 @@ internal object SelfUpdate {
             listOf("wget", "-q", "--https-only", "--timeout=60", "-O", target.toString(), url),
         )) {
             if (!hasProgram(command.first())) continue
-            if (capture(command) == null) continue
+            if (isCancelled()) return false
+            // Progress from the size on disk against the size the server declared, to 80 while
+            // downloading; the checking and swapping that follow report the rest. Without a declared
+            // size it still moves, so a long download never looks stuck.
+            val expected = expectedSize(url)
+            var ticks = 0
+            val done = runCancellable(command, isCancelled) {
+                val size = SystemFileSystem.metadataOrNull(target)?.size ?: 0L
+                ticks++
+                onProgress(
+                    if (expected != null && expected > 0) (size * 80 / expected).toInt().coerceIn(0, 80)
+                    else minOf(79, ticks / 5),
+                )
+            }
+            if (!done) {
+                try { SystemFileSystem.delete(target, mustExist = false) } catch (_: Exception) { }
+                if (isCancelled()) return false
+                continue
+            }
             val size = SystemFileSystem.metadataOrNull(target)?.size ?: return false
             return size in 1..MAX_BYTES
         }
         return false
+    }
+
+    /** The size the server declares for [url], from a HEAD request; null when it declares none. */
+    private fun expectedSize(url: String): Long? {
+        if (!hasProgram("curl")) return null
+        val head = capture(listOf("curl", "-fsSIL", "--proto", "=https", "--tlsv1.2", "--connect-timeout", "20", "--max-time", "60", url))
+            ?: return null
+        return head.lineSequence()
+            .map { it.trim() }
+            .lastOrNull { it.startsWith("content-length:", ignoreCase = true) }
+            ?.substringAfter(':')?.trim()?.toLongOrNull()
     }
 
     internal fun verify(archive: Path, signature: ByteArray, folder: Path, keyX: String = UpdateKey.X, keyY: String = UpdateKey.Y): Boolean {

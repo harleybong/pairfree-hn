@@ -82,10 +82,14 @@ internal class SettingRows(
     private val theme: Theme,
     private val state: RowState,
     private val call: RowCallbacks,
+    /** Rows the screen already shows natively (the home's quick switches and noise modes): never shown twice. */
+    private val excludeKeys: Set<String> = emptySet(),
 ) {
     fun panels(): List<Widget> {
         // Where the phone makes the find sound (Soundcore's Space A40 and others), only Android plays it for now.
         val mine = groups.filter { it.tab == tab && it.settings.none { s -> Rows.words.behaviour(s.key) == "find_tone" } }
+            .map { group -> group.copy(settings = group.settings.filter { it.key !in excludeKeys }) }
+            .filter { it.settings.isNotEmpty() }
         val out = mutableListOf<Widget>()
         var i = 0
         while (i < mine.size) {
@@ -145,7 +149,18 @@ internal class SettingRows(
         is Setting.Toggle -> Tappable(
             Split(titleWithNote(setting.key, if (setting.enabled) null else theme.secondaryText), SwitchMark(setting.on, setting.enabled), 50f),
             "row_${setting.key}", setting.enabled,
-        ) { call.change(SettingChange.Toggle(setting.key, !setting.on)) }
+        ) {
+            // A toggle whose row demands confirmation (a codec switch that restarts the earbuds) confirms first, as on Android.
+            val next = !setting.on
+            val send = { call.change(SettingChange.Toggle(setting.key, next)) }
+            if (Rows.words.confirmsChoice(setting.key)) {
+                call.confirm(
+                    words.settingTitle(setting.key),
+                    Rows.words.choiceConfirmBody(setting.key, if (next) "on" else "off")?.let { words.rowText(it) } ?: s.text("setting_restart_body"),
+                    Rows.words.choiceConfirmLabel(setting.key)?.let { words.rowText(it) } ?: s.text("setting_sh_peer_delete_confirm"),
+                ) { send() }
+            } else send()
+        }
         is Setting.Choice -> choice(setting)
         is Setting.Text -> Tappable(
             Split(titleWithNote(setting.key), Label(setting.value.ifEmpty { s.text("unknown") }, theme.body, theme.accent, Align.END), 140f),
@@ -155,7 +170,16 @@ internal class SettingRows(
             val title = words.settingTitle(setting.key)
             val hint = dialog?.hint?.let { s.text(it) } ?: title
             val confirm = s.text(dialog?.confirm ?: "setting_sh_auracast_code_send")
-            call.askText(title, hint, setting.maxLength, confirm) { call.change(SettingChange.Choice(setting.key, it)) }
+            call.askText(title, hint, setting.maxLength, confirm) { typed ->
+                val send = { call.change(SettingChange.Choice(setting.key, typed)) }
+                if (Rows.words.confirmsChoice(setting.key)) {
+                    call.confirm(
+                        title,
+                        Rows.words.choiceConfirmBody(setting.key, typed)?.let { words.rowText(it) } ?: s.text("setting_restart_body"),
+                        Rows.words.choiceConfirmLabel(setting.key)?.let { words.rowText(it) } ?: s.text("setting_sh_peer_delete_confirm"),
+                    ) { send() }
+                } else send()
+            }
         }
         is Setting.Pick -> Tappable(titleWithNote(setting.key, if (setting.enabled) theme.accent else theme.secondaryText), "row_${setting.key}", setting.enabled) {
             call.pickFile("*." + setting.extension)?.let { (name, bytes) -> call.change(SettingChange.Choice(setting.key, PickedFiles.hold(name, bytes))) }

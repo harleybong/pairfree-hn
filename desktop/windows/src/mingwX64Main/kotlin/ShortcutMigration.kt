@@ -20,6 +20,7 @@ import kotlinx.io.files.SystemFileSystem
 import platform.windows.CoCreateInstance
 import platform.windows.CoInitializeEx
 import platform.windows.DeleteFileW
+import platform.windows.RemoveDirectoryW
 import platform.windows.GetEnvironmentVariableW
 import platform.windows.WCHARVar
 
@@ -70,19 +71,84 @@ internal object ShortcutMigration {
         }
     }
 
+    /** Where a shortcut points, or null when it cannot be read. */
+    private fun shortcutTarget(linkPath: String): String? = memScoped {
+        CoInitializeEx(null, 2u /* COINIT_APARTMENTTHREADED */)
+        val created = alloc<COpaquePointerVar>()
+        val hr = comGuid(CLSID_SHELL_LINK).usePinned { clsid ->
+            comGuid(IID_SHELL_LINK_W).usePinned { iid ->
+                CoCreateInstance(clsid.addressOf(0).reinterpret(), null, CLSCTX_INPROC_SERVER.toUInt(), iid.addressOf(0).reinterpret(), created.ptr)
+            }
+        }
+        val link = created.value
+        if (hr != 0 || link == null) return@memScoped null
+        try {
+            val file = comQuery(link, IID_PERSIST_FILE) ?: return@memScoped null
+            try {
+                // IPersistFile Load is slot 5.
+                if (comSlot(file, 5).reinterpret<CFunction<(Com?, kotlinx.cinterop.CPointer<WCHARVar>?, UInt) -> Int>>()(file, linkPath.wcstr.ptr, 0u) != 0) {
+                    return@memScoped null
+                }
+            } finally {
+                comRelease(file)
+            }
+            // IShellLinkW GetPath is slot 3.
+            val buffer = allocArray<WCHARVar>(1024)
+            val ok = comSlot(link, 3).reinterpret<CFunction<(Com?, kotlinx.cinterop.CPointer<WCHARVar>?, Int, COpaquePointerVar?, UInt) -> Int>>()(
+                link, buffer, 1024, null, 0u,
+            ) == 0
+            if (ok) buffer.toKString().takeIf(String::isNotEmpty) else null
+        } finally {
+            comRelease(link)
+        }
+    }
+
+    /** True when [linkPath] is this copy's shortcut: it points at this program, under either name, in this folder. */
+    private fun isOurs(linkPath: String, programPath: String): Boolean {
+        val target = shortcutTarget(linkPath) ?: return false
+        val folder = programPath.substringBeforeLast('\\', "")
+        return target.equals(programPath, ignoreCase = true) ||
+            target.equals("$folder\\PairFree.exe", ignoreCase = true)
+    }
+
     fun migrate(programPath: String) {
-        val folders = listOfNotNull(
-            env("USERPROFILE")?.let { "$it\\Desktop" },
-            env("APPDATA")?.let { "$it\\Microsoft\\Windows\\Start Menu\\Programs" },
-            env("APPDATA")?.let { "$it\\Microsoft\\Windows\\Start Menu\\Programs\\PairFree-HN" },
-            env("APPDATA")?.let { "$it\\Microsoft\\Windows\\Start Menu\\Programs\\PairFree" },
-        )
-        for (folder in folders) {
-            val old = listOf("PairFree-HN.lnk", "PairFree.lnk").map { "$folder\\$it" }.filter { SystemFileSystem.exists(Path(it)) }
+        val programs = env("APPDATA")?.let { "$it\\Microsoft\\Windows\\Start Menu\\Programs" }
+        val desktop = env("USERPROFILE")?.let { "$it\\Desktop" }
+        // Desktop and the Start Menu root: an old shortcut of this copy becomes Sonin.lnk beside it.
+        for (folder in listOfNotNull(desktop, programs)) {
+            val old = listOf("PairFree-HN.lnk", "PairFree.lnk").map { "$folder\\$it" }
+                .filter { SystemFileSystem.exists(Path(it)) && isOurs(it, programPath) }
             if (old.isEmpty()) continue
             val sonin = "$folder\\Sonin.lnk"
             if (SystemFileSystem.exists(Path(sonin)) || createShortcut(sonin, programPath)) {
                 old.forEach { DeleteFileW(it) }
+            }
+        }
+        // The pre-rename Start Menu group moves to the Sonin group: its shortcuts of this copy are
+        // recreated there under the Sonin name and the old group goes when it is empty. Another
+        // copy's shortcuts in the old group are left where they are.
+        if (programs != null) {
+            val soninGroup = "$programs\\Sonin"
+            for (legacy in listOf("PairFree-HN", "PairFree")) {
+                val group = "$programs\\$legacy"
+                if (!SystemFileSystem.exists(Path(group))) continue
+                val links = try {
+                    SystemFileSystem.list(Path(group)).filter { it.name.endsWith(".lnk", ignoreCase = true) }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                var moved = false
+                for (link in links) {
+                    if (!isOurs(link.toString(), programPath)) continue
+                    val name = link.name.replace("PairFree-HN", "Sonin").replace("PairFree", "Sonin")
+                    val target = "$soninGroup\\$name"
+                    try { SystemFileSystem.createDirectories(Path(soninGroup)) } catch (_: Exception) { }
+                    if (SystemFileSystem.exists(Path(target)) || createShortcut(target, programPath)) {
+                        DeleteFileW(link.toString())
+                        moved = true
+                    }
+                }
+                if (moved) RemoveDirectoryW(group)
             }
         }
     }

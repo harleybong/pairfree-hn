@@ -38,6 +38,12 @@ internal class SoundScreen(
     private val onHearingTest: (() -> Unit)? = null,
     /** The note on what Q does is open. */
     private val aboutQ: Boolean = false,
+    /** Opens the A/B sound finder, where the earbuds take a custom curve. */
+    private val onFinder: (() -> Unit)? = null,
+    /** The brand offers recording the official app's EQ on Android; the computer cannot, and says so. */
+    private val captureUnavailable: Boolean = false,
+    /** The brand's own hearing test exists on Android but is not ported here; declared, never faked. */
+    private val hearingUnavailable: Boolean = false,
 ) {
     private fun label(text: String) = Label(text, theme.labelFont, theme.label, caps = true)
 
@@ -147,6 +153,9 @@ internal class SoundScreen(
         }
         parts += label(s.text("eq_on_earbuds", currentName(eq)))
         if (onHearingTest != null) parts += Button(s.text("hearing_test"), "hearing_open") { onHearingTest() }
+        if (onFinder != null && eq.target.hasCustom) parts += Button(s.text("finder_open"), "finder_open") { onFinder() }
+        if (captureUnavailable) parts += note(s.text("desktop_capture_unavailable"))
+        if (hearingUnavailable && onHearingTest == null) parts += note(s.text("desktop_hearing_unavailable"))
         if (!eq.known) parts += note(s.text(if (eq.target.reportsEq) "eq_reading" else "eq_unknown_hint"))
         if (!eq.target.confirmed) {
             val message = if ((eq.target as? BandEqTarget)?.source is SoundcoreBandEq) "eq_unconfirmed" else "eq_verification_pending"
@@ -177,7 +186,13 @@ internal class SoundScreen(
 
         if (editable) {
             val cells = eq.bands.mapIndexed { i, b -> BandCell(bandShort(b), signed(gains[i]), i == selected, "band$i") { call.selectBand(i) } as Widget }
-            parts += Row(cells, 6f)
+            // Many bands split over two rows so no cell is squeezed past reading.
+            if (cells.size > 6) {
+                val half = (cells.size + 1) / 2
+                parts += Column(cells.chunked(half).map { Row(it, 6f) as Widget }, 6f)
+            } else {
+                parts += Row(cells, 6f)
+            }
             val gain = gains[selected]
             val step = eq.target.gainStepDb
             val r = eq.layout.userRangeDb

@@ -10,6 +10,7 @@ import io.github.omegadestroyer.pairfree.bluetooth.BatterySample
 import io.github.omegadestroyer.pairfree.bluetooth.EarbudsConnection
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.brands.LocalTime
+import io.github.omegadestroyer.pairfree.brands.modelOf
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Form
@@ -40,12 +41,17 @@ internal fun batteryLineParts(form: Form): List<Pair<String?, Command>> =
 internal class BatteryPage(
     private val device: Paired,
     private val connection: EarbudsConnection,
-    private val form: Form = Form.EARBUDS,
+    private val initialForm: Form = Form.EARBUDS,
     s: DesktopStrings,
     theme: Theme,
     private val changed: () -> Unit,
     onClose: () -> Unit,
 ) : Page(s, theme, onClose) {
+    // The clock on the page (last reading, the graph's edge) keeps up while it
+    // is open: a slow tick, not a frame rate.
+    override val animating: Boolean get() = true
+    override val frameDelayMs: Int get() = 30_000
+
     private var rangeDays = 1
     private var alert: BatteryAlertSettings = connection.batteryAlertSettings(device.address)
     private var picked: Pair<BatteryPart, BatterySample>? = null
@@ -57,6 +63,11 @@ internal class BatteryPage(
     }
 
     override fun build(state: EarbudState): Widget {
+        // The model as it reads now, not as it read when the page opened: the
+        // firmware answer that names a headphone or a speaker can land after
+        // the page is already showing earbuds and a case.
+        val model = modelOf(device, state)
+        val form = model?.form ?: initialForm
         val now = Clock.System.now().epochSeconds
         val local = connection.localTime()
         val store = connection.batteryHistory(device.address)
@@ -66,7 +77,11 @@ internal class BatteryPage(
                 Column(
                     listOf(
                         Label(s.text("battery"), theme.title),
-                        Label(device.shownName, theme.small, theme.secondaryText),
+                        Label(
+                            model?.names?.firstOrNull()?.takeIf { it != device.shownName }
+                                ?.let { device.shownName + " · " + it } ?: device.shownName,
+                            theme.small, theme.secondaryText,
+                        ),
                     ),
                     2f,
                 ),
@@ -76,7 +91,7 @@ internal class BatteryPage(
         )
 
         val current = mutableListOf<Widget>(Label(s.text("battery"), theme.labelFont, theme.label, caps = true))
-        for (part in BatteryParts.of(form)) current += partRow(part, state, store, now, local)
+        for (part in BatteryParts.of(form)) current += partRow(form, part, state, store, now, local)
         parts += Panel(Column(current, 12f))
 
         val shown = samples.filter { it.epochSeconds >= now - rangeDays * 86_400L }
@@ -209,6 +224,7 @@ internal class BatteryPage(
     }
 
     private fun partRow(
+        form: Form,
         part: BatteryPart,
         state: EarbudState,
         store: BatteryHistoryStore?,

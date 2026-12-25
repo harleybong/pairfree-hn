@@ -4035,6 +4035,7 @@
     <string name="preview_anc_adaptive">Adaptativo, releído de los auriculares</string>
     <string name="preview_anc_transparency">Transparencia</string>
     <string name="preview_anc_off">Desactivado</string>
+    <string name="preview_anc_unknown">Desconocido</string>
     <string name="preview_game_note">Latencia baja, con multipoint a la vez</string>
     <string name="preview_game_note_solo">Latencia baja</string>
     <string name="preview_multipoint_note">Teléfono y PC al mismo tiempo</string>
@@ -4049,4 +4050,12 @@
     <string name="automation_default_name_game">%1$s al abrir un juego</string>
     <string name="automation_default_name_time">%1$s por horario</string>
     <string name="automation_default_name_place">%1$s por lugar</string>
+    <string name="desktop_capture_unavailable">Grabar el EQ de la app oficial para añadirlo aquí es solo en Android; en este ordenador, importa un archivo de EQ.</string>
+    <string name="desktop_hearing_unavailable">La prueba de audición de la propia marca es solo en Android por ahora; no está disponible en este ordenador.</string>
+    <string name="desktop_devices_empty">Estos auriculares no han informado ningún dispositivo recordado.</string>
+    <string name="desktop_settings_write_error">No se pudo escribir el archivo de ajustes: %1$s. Los cambios quedan en memoria hasta que se pueda.</string>
+    <string name="desktop_settings_notes">Líneas del archivo de ajustes que no se entendieron: %1$s</string>
+    <string name="desktop_autostart_all_users">Esta copia se instaló para todos los usuarios, así que el inicio con Windows lo define el instalador para todos y no se puede cambiar aquí. Reinstalar Sonin puede cambiarlo.</string>
+    <string name="automation_notice_dismiss">No mostrar de nuevo para esta regla</string>
+    <string name="desktop_update_cancelled">La descarga de la actualización se canceló.</string>
 </resources>

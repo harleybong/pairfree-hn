@@ -169,4 +169,72 @@ class BatteryHistoryTest {
         val thin = listOf(BatterySample(0, left = 90), BatterySample(600, left = 85))
         assertEquals(BatteryForecast(), BatteryEstimates.forecast(thin, BatteryPart.LEFT, 600))
     }
+
+    @Test fun seededBatteryIsNotRecordedAgainNorAlerts() {
+        val store = BatteryHistoryStore(MapStore(), "AA")
+        store.saveSettings(BatteryAlertSettings(enabled = true, threshold = 20))
+        val t0 = 5_000_000L
+        // The kept low reading, seeded while the channel opens: no new
+        // sample at now, and no alert for the old percent.
+        val seeded = state(70, 70, 10).copy(
+            seededBattery = setOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE),
+        )
+        assertNull(store.record(seeded, t0))
+        assertTrue(store.samples(t0).isEmpty())
+        // The same percent actually received records and alerts once.
+        assertEquals(10, store.record(state(70, 70, 10), t0 + 60))
+        assertEquals(1, store.samples(t0 + 60).size)
+        // A partly seeded state records only the part that arrived.
+        val partly = state(60, 70, 10).copy(seededBattery = setOf(Command.BATTERY_CASE))
+        assertNull(store.record(partly, t0 + 3600))
+        val last = store.samples(t0 + 3600).last()
+        assertEquals(60, last.left)
+        assertNull(last.case)
+    }
+
+    @Test fun sevenDaysFitByThinningOlderSamples() {
+        val backing = MapStore()
+        val store = BatteryHistoryStore(backing, "AA")
+        val day = 86_400L
+        val now = 100 * day
+        // A steady minute cadence for a whole week, written as an older
+        // build kept it, still reads back covering the seven days.
+        val dense = (0..7 * 24 * 60).joinToString(";") { minute ->
+            "${now - 7 * day + minute * 60L},70,70,65,-,-,-"
+        }
+        backing.map["battery_history_AA"] = dense
+        val samples = store.samples(now)
+        assertTrue(samples.size < 2_500, "compacted to ${samples.size}")
+        assertTrue(samples.first().epochSeconds <= now - 7 * day + 15 * 60)
+        assertEquals(now, samples.last().epochSeconds)
+    }
+
+    @Test fun forecastCountsSteadySecondsAndExpires() {
+        val hour = 3600L
+        // Drain of 10 points over 3 observed hours, steady hours included:
+        // the pace is 10 points in 3 hours, not 10 an hour.
+        val samples = listOf(
+            BatterySample(0, left = 80, leftCharging = false),
+            BatterySample(hour, left = 80, leftCharging = false),
+            BatterySample(2 * hour, left = 70, leftCharging = false),
+            BatterySample(3 * hour, left = 70, leftCharging = false),
+        )
+        assertEquals(1260, BatteryEstimates.forecast(samples, BatteryPart.LEFT, 3 * hour).minutesToEmpty)
+        // A rise with no charging flag is charging; a fall while flagged
+        // charging counts for neither side.
+        val charging = listOf(
+            BatterySample(0, left = 40),
+            BatterySample(hour, left = 60),
+            BatterySample(2 * hour, left = 80),
+        )
+        assertEquals(60, BatteryEstimates.forecast(charging, BatteryPart.LEFT, 2 * hour).minutesToFull)
+        // A stale level forecasts nothing as if it were current.
+        assertEquals(
+            BatteryForecast(),
+            BatteryEstimates.forecast(samples, BatteryPart.LEFT, 3 * hour + 25 * hour),
+        )
+        // Full is full, with no pace needed.
+        val full = listOf(BatterySample(0, left = 100, leftCharging = true))
+        assertEquals(0, BatteryEstimates.forecast(full, BatteryPart.LEFT, 0).minutesToFull)
+    }
 }

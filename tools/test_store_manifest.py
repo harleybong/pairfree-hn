@@ -51,7 +51,7 @@ class StoreManifestTest(unittest.TestCase):
     def test_version_rewrite_touches_identity_only(self):
         # Regression: the pack script once rewrote every Version="x.y.z.w",
         # which also matched inside MinVersion="10.0.19041.0" and shipped a
-        # package whose Windows floor was the app version (3.0.3.0).
+        # package whose Windows floor was the app version (3.0.4.0).
         script = (ROOT / "desktop/store/build-msix.ps1").read_text(encoding="utf-8")
         self.assertNotIn("-replace 'Version=", script)
         pattern = re.search(r"\[regex\]::new\('([^']+)'\)", script)

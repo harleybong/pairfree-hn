@@ -2,6 +2,7 @@ package io.github.omegadestroyer.pairfree.shell
 
 import io.github.omegadestroyer.pairfree.bluetooth.GameExitChoice
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
+import io.github.omegadestroyer.pairfree.bluetooth.dedupeExecutables
 import io.github.omegadestroyer.pairfree.eq.TextStore
 
 /**
@@ -21,6 +22,12 @@ data class GameRule(
     val inGame: Boolean = false,
     /** The rule's own name, trimmed and at most 60 characters; empty means the default name. */
     val name: String = "",
+    /**
+     * The user dismissed this rule's skipped notice for these earbuds: it is
+     * not shown again for this rule and device, and another pair's rule has
+     * its own. Cleared where the rule is edited back on or fires cleanly.
+     */
+    val noticeDismissed: Boolean = false,
 ) {
     /** A rule with no game chosen never fires. */
     val hasGames: Boolean get() = executables.isNotEmpty()
@@ -28,7 +35,14 @@ data class GameRule(
 
 /** [GameRule] kept per earbuds address in the settings texts. */
 class GameRuleStore(private val store: TextStore) {
-    fun load(address: String): GameRule {
+    // The automation poll and the settings screen read-modify-write the
+    // same rule from different threads; the lock keeps one from losing the
+    // other's change (inGame, the dismissed notice, an edited game list).
+    private val lock = PlatformLock()
+
+    fun load(address: String): GameRule = lock.withLock { loadLocked(address) }
+
+    private fun loadLocked(address: String): GameRule {
         val text = store.get(key(address))?.takeIf { it.isNotEmpty() } ?: return GameRule()
         val parts = text.split("|")
         if (parts.size < 5) return GameRule()
@@ -37,15 +51,23 @@ class GameRuleStore(private val store: TextStore) {
             exit = GameExitChoice.entries.firstOrNull { it.name == parts[1] } ?: GameExitChoice.MUSIC,
             previous = UseProfile.entries.firstOrNull { it.name == parts[2] },
             inGame = parts[3] == "1",
-            executables = parts[4].takeIf { it.isNotEmpty() }
-                ?.split(";")?.map { unescape(it) }?.filter { it.isNotBlank() }?.toSet().orEmpty(),
+            executables = dedupeExecutables(
+                parts[4].takeIf { it.isNotEmpty() }
+                    ?.split(";")?.map { unescape(it) }?.filter { it.isNotBlank() }.orEmpty(),
+            ),
             // The name is a sixth field, escaped like an executable: a rule
             // saved before it existed has five fields and loads unnamed.
             name = parts.getOrNull(5)?.let { unescape(it) }?.trim()?.take(60).orEmpty(),
+            // A seventh field, as the name was a sixth: older rules load undismissed.
+            noticeDismissed = parts.getOrNull(6) == "1",
         )
     }
 
     fun save(address: String, rule: GameRule) {
+        lock.withLock { saveLocked(address, rule) }
+    }
+
+    private fun saveLocked(address: String, rule: GameRule) {
         store.put(
             key(address),
             listOf(
@@ -53,10 +75,30 @@ class GameRuleStore(private val store: TextStore) {
                 rule.exit.name,
                 rule.previous?.name ?: "-",
                 if (rule.inGame) "1" else "0",
-                rule.executables.sorted().joinToString(";") { escape(it) },
+                dedupeExecutables(rule.executables).sorted().joinToString(";") { escape(it) },
                 escape(rule.name.trim().take(60)),
+                if (rule.noticeDismissed) "1" else "0",
             ).joinToString("|"),
         )
+    }
+
+    /** [transform] applied to the rule at [address] and saved, as one locked step; the rule as saved. */
+    fun update(address: String, transform: (GameRule) -> GameRule): GameRule = lock.withLock {
+        val next = transform(loadLocked(address))
+        saveLocked(address, next)
+        next.copy(executables = dedupeExecutables(next.executables), name = next.name.trim().take(60))
+    }
+
+    /**
+     * The enabled rules with games among [addresses], in the order given:
+     * the automation considers every eligible pair, not only the one the
+     * window happens to show, so a rule for earbuds connected for sound
+     * still fires while another pair is selected on screen.
+     */
+    fun eligible(addresses: Collection<String>): List<Pair<String, GameRule>> = lock.withLock {
+        addresses.distinct().mapNotNull { address ->
+            loadLocked(address).takeIf { it.enabled && it.hasGames }?.let { address to it }
+        }
     }
 
     private fun key(address: String) = "game_rule_" + address.lowercase()

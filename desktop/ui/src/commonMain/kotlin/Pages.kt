@@ -6,6 +6,8 @@ import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.FitResult
 import io.github.omegadestroyer.pairfree.eq.EqState
+import io.github.omegadestroyer.pairfree.eq.EqActions
+import io.github.omegadestroyer.pairfree.protocol.hearing.EqFinder
 import io.github.omegadestroyer.pairfree.protocol.hearing.HearingEq
 import io.github.omegadestroyer.pairfree.protocol.hearing.HearingTable
 import io.github.omegadestroyer.pairfree.protocol.hearing.SealCheck
@@ -300,6 +302,95 @@ internal class HearingTestPage(
                     apply(name, gains)
                     close()
                 }
+            }
+        }
+        return Column(parts, 16f)
+    }
+}
+
+/**
+ * The A/B sound finder, as on Android: the user plays their own music and
+ * switches between two curves on the earbuds, then keeps the one they prefer;
+ * at the end the best curve can be saved. Leaving early (the X included) puts
+ * the earbuds back as they were.
+ */
+internal class FinderPage(
+    private val eq: EqState,
+    private val actions: EqActions,
+    s: DesktopStrings,
+    theme: Theme,
+    private val invalidate: () -> Unit,
+    onClose: () -> Unit,
+) : Page(s, theme, onClose) {
+    private val finder = EqFinder(eq.layout.bands.map { it.hz }, eq.layout.userRangeDb, eq.setting.gains.map { it.roundToInt() })
+    private val originalProfile = eq.selected
+    private val originalSetting = eq.setting
+    private var started = false
+    private var listeningB = false
+    private var kept = false
+
+    override fun stop() {
+        if (started && !kept) {
+            val profile = originalProfile
+            if (profile != null) actions.select(profile) else actions.previewDb(originalSetting.gains, originalSetting.tune)
+        }
+        started = false
+    }
+
+    override fun build(state: EarbudState): Widget {
+        val parts = mutableListOf<Widget>(head("finder_title"))
+        when {
+            !started -> {
+                parts += Label(s.text("finder_intro"), theme.body, theme.secondaryText)
+                parts += Button(s.text("hearing_test_start"), "finder_start", primary = true) {
+                    started = true
+                    listeningB = false
+                    actions.preview(finder.best)
+                    invalidate()
+                }
+            }
+            !finder.finished -> {
+                parts += Panel(
+                    Column(
+                        listOf(
+                            Label(s.text("finder_round", finder.answered + 1, EqFinder.MAX_TRIALS), theme.heading),
+                            LevelBar(finder.progress),
+                            note(s.text("finder_listen")),
+                        ),
+                        10f,
+                    ),
+                )
+                parts += Row(
+                    listOf(
+                        Button(s.text("finder_a"), "finder_a", primary = !listeningB) {
+                            listeningB = false
+                            actions.preview(finder.best)
+                            invalidate()
+                        } as Widget,
+                        Button(s.text("finder_b"), "finder_b", primary = listeningB) {
+                            listeningB = true
+                            finder.candidate?.let(actions::preview)
+                            invalidate()
+                        } as Widget,
+                    ),
+                    12f,
+                )
+                parts += Button(s.text("finder_keep"), "finder_keep", primary = true) {
+                    finder.choose(listeningB)
+                    listeningB = false
+                    actions.preview(finder.best)
+                    invalidate()
+                }
+            }
+            else -> {
+                val name = s.text("finder_result")
+                parts += Label(s.text("finder_done"), theme.body, theme.secondaryText)
+                parts += Button(s.text("finder_save", name), "finder_save", primary = true) {
+                    actions.applyCurve(name, finder.best)
+                    kept = true
+                    close()
+                }
+                parts += Button(s.text("finder_discard"), "finder_discard") { close() }
             }
         }
         return Column(parts, 16f)

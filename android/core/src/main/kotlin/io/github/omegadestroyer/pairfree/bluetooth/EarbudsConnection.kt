@@ -171,8 +171,28 @@ class EarbudsConnection(
         foreground = visible
     }
 
-    /** The profile application under way, by token; a second [applyProfile] meanwhile does not start. */
+    /**
+     * The profile application (or reapply) under way, by token. One at a
+     * time: a manual profile, an automation profile and the reapply after
+     * connecting never write interleaved; later profile calls queue in
+     * [profileQueue] and run in order, replanned against the state then.
+     */
     private var applyingProfile: Any? = null
+    private val profileQueue = ArrayDeque<ProfileJob>()
+
+    /** One queued profile application; [settings] null loads the profile's kept values when it runs. */
+    private class ProfileJob(
+        val profile: UseProfile,
+        val settings: ProfileSettings?,
+        val expectedAddress: String?,
+        val onDone: ((ProfileResult) -> Unit)?,
+    ) {
+        /** Set once the outcome was reported, so no path reports it twice. */
+        var finished = false
+    }
+
+    /** The profile job writing now, so a disconnect can conclude it even before its coroutine ran. */
+    private var activeProfileJob: ProfileJob? = null
 
     /** The once-per-connection guard of the reapply; a fresh one on every [connect]. */
     private var reapplyGate = OnceGate()
@@ -392,7 +412,7 @@ class EarbudsConnection(
             sample.rightCharging?.let { put(Command.BATTERY_RIGHT, it) }
             sample.caseCharging?.let { put(Command.BATTERY_CASE, it) }
         }
-        return EarbudState(values = values, batteryCharging = charging)
+        return EarbudState(values = values, batteryCharging = charging, seededBattery = values.keys)
     }
 
     /** Changes one of the [settings]: it shows at once, and the earbuds' acknowledgement or next state confirms it. */
@@ -438,7 +458,10 @@ class EarbudsConnection(
         val tick = flow {
             while (true) {
                 emit(Unit)
-                delay(RECORD_TICK_MS)
+                // Minimised or hidden, the steady-reading tick slows to the
+                // background rhythm; a changed reading still records at once
+                // through the state flow, so no alert waits for the tick.
+                delay(if (foreground) RECORD_TICK_MS else BACKGROUND_RECORD_TICK_MS)
             }
         }
         combine(_state, _status, tick) { state, status, _ -> state to status }.collect { (state, status) ->
@@ -484,66 +507,190 @@ class EarbudsConnection(
      * multipoint back on the QCY models after their restart.
      *
      * The returned result is the plan; [onDone] receives what actually went out, on the
-     * session's thread. While a profile is applying, another call starts nothing and
-     * reports its asked settings as failed, as does a call with no channel open. The
-     * screens warn about a restart before calling this, from [Profiles.needsRestart].
+     * session's thread, exactly once. While a profile or the reapply is writing,
+     * another call queues behind it instead of interleaving or failing; a call
+     * with no channel open reports its asked settings as failed. The screens
+     * warn about a restart before calling this, from [Profiles.needsRestart].
      */
-    fun applyProfile(profile: UseProfile, onDone: ((ProfileResult) -> Unit)? = null): ProfileResult {
-        val device = currentDevice()
-        val settings = device?.let { profileStore(it.address)?.load(profile) } ?: Profiles.defaults(profile)
-        return applyProfileSettings(profile, settings, onDone)
-    }
+    fun applyProfile(profile: UseProfile, onDone: ((ProfileResult) -> Unit)? = null): ProfileResult =
+        enqueueProfile(ProfileJob(profile, null, null, onDone))
+
+    /**
+     * [applyProfile] bound to the earbuds at [expectedAddress]: where the
+     * connection has moved to another pair since the user or the rule chose
+     * these, nothing is written to the wrong earbuds and the result reports
+     * the asked settings as failed.
+     */
+    fun applyProfile(
+        profile: UseProfile,
+        expectedAddress: String,
+        onDone: ((ProfileResult) -> Unit)? = null,
+    ): ProfileResult = enqueueProfile(ProfileJob(profile, null, expectedAddress, onDone))
 
     /**
      * [applyProfile] with the values given instead of the profile's kept ones, for an
      * automation that asks for part of a profile (leaving a game turning only game mode
-     * off). [profile] still names the result. The same one-at-a-time guard, write order
+     * off). [profile] still names the result. The same one-at-a-time queue, write order
      * and restart waits apply.
      */
     fun applyProfileSettings(
         profile: UseProfile,
         settings: ProfileSettings,
         onDone: ((ProfileResult) -> Unit)? = null,
-    ): ProfileResult {
-        val device = currentDevice()
-        if (device == null || session == null || _status.value !is LinkStatus.Connected || applyingProfile != null) {
-            val refused = ProfileResult(profile, applied = 0, skipped = 0, failed = settings.asked)
-            onDone?.invoke(refused)
-            return refused
+    ): ProfileResult = enqueueProfile(ProfileJob(profile, settings, null, onDone))
+
+    /** [applyProfileSettings] bound to the earbuds at [expectedAddress], as [applyProfile] with an address. */
+    fun applyProfileSettings(
+        profile: UseProfile,
+        settings: ProfileSettings,
+        expectedAddress: String,
+        onDone: ((ProfileResult) -> Unit)? = null,
+    ): ProfileResult = enqueueProfile(ProfileJob(profile, settings, expectedAddress, onDone))
+
+    /**
+     * Queues [job] behind any profile or reapply already writing, or starts
+     * it now. The returned result is the plan as it stands at the call;
+     * [ProfileJob.onDone] always receives the outcome exactly once, also
+     * where a write throws, the channel never comes back, the device changed
+     * or the connection ends while the job waits.
+     */
+    private fun enqueueProfile(job: ProfileJob): ProfileResult {
+        val settings = job.settings ?: settingsFor(job)
+        val planned = plannedResult(job.profile, settings)
+        if (!profileJobCanRun(job)) {
+            finishProfile(job, ProfileResult(job.profile, applied = 0, skipped = 0, failed = settings.asked))
+            return planned.copy(applied = 0, failed = settings.asked)
         }
-        val plan = planProfile(settings, _state.value, _settings.value)
-        val planned = ProfileResult(
-            profile, applied = plan.steps.size, skipped = plan.skippedFields.size,
-            unchanged = plan.unchanged, skippedFields = plan.skippedFields,
-        )
+        if (applyingProfile != null) {
+            profileQueue.addLast(job)
+            return planned
+        }
+        startProfile(job)
+        return planned
+    }
+
+    private fun settingsFor(job: ProfileJob): ProfileSettings {
+        val address = job.expectedAddress ?: currentDevice()?.address
+        return address?.let { profileStore(it)?.load(job.profile) } ?: Profiles.defaults(job.profile)
+    }
+
+    private fun plannedResult(profile: UseProfile, settings: ProfileSettings): ProfileResult =
+        try {
+            val plan = planProfile(settings, _state.value, _settings.value)
+            ProfileResult(
+                profile, applied = plan.steps.size, skipped = plan.skippedFields.size,
+                unchanged = plan.unchanged, skippedFields = plan.skippedFields,
+            )
+        } catch (e: Exception) {
+            log?.invoke("profile plan failed: $e")
+            ProfileResult(profile, applied = 0, skipped = 0, failed = settings.asked)
+        }
+
+    private fun profileJobCanRun(job: ProfileJob): Boolean {
+        val device = currentDevice() ?: return false
+        if (job.expectedAddress != null && job.expectedAddress != device.address) return false
+        // Connecting and reconnecting count: the writes wait for the channel
+        // in awaitChannel, which is what a queued profile behind a restart
+        // that dropped the channel needs.
+        return session?.coroutineContext?.get(Job)?.isActive == true &&
+            _status.value !is LinkStatus.Idle && _status.value !is LinkStatus.Failed
+    }
+
+    private fun finishProfile(job: ProfileJob, result: ProfileResult) {
+        if (job.finished) return
+        job.finished = true
+        if (activeProfileJob === job) activeProfileJob = null
+        try {
+            job.onDone?.invoke(result)
+        } catch (e: Exception) {
+            // A screen's callback failing must not strand the queue behind it.
+            log?.invoke("profile result callback failed: $e")
+        }
+    }
+
+    private fun startProfile(job: ProfileJob) {
         val applying = Any()
         applyingProfile = applying
-        session?.launch {
+        activeProfileJob = job
+        val launched = session?.launch {
             var applied = 0
             var failed = 0
+            var planned = ProfileResult(job.profile, applied = 0, skipped = 0, failed = 0)
+            var steps = 0
             try {
-                for ((index, step) in plan.steps.withIndex()) {
-                    if (!awaitChannel()) {
-                        failed += plan.steps.size - index
-                        break
-                    }
-                    writeStep(step)
-                    applied++
-                    if (index < plan.steps.lastIndex) {
-                        delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
+                // Replanned when it actually runs: queued behind another
+                // profile or the reapply, the state it meets is the fresh one.
+                val settings = job.settings ?: settingsFor(job)
+                if (!profileJobCanRun(job)) {
+                    failed = settings.asked
+                } else {
+                    val plan = planProfile(settings, _state.value, _settings.value)
+                    steps = plan.steps.size
+                    planned = ProfileResult(
+                        job.profile, applied = steps, skipped = plan.skippedFields.size,
+                        unchanged = plan.unchanged, skippedFields = plan.skippedFields,
+                    )
+                    for ((index, step) in plan.steps.withIndex()) {
+                        if (!awaitChannel()) {
+                            failed += plan.steps.size - index
+                            break
+                        }
+                        if (job.expectedAddress != null && currentDevice()?.address != job.expectedAddress) {
+                            failed += plan.steps.size - index
+                            break
+                        }
+                        writeStep(step)
+                        applied++
+                        if (index < plan.steps.lastIndex) {
+                            delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
+                        }
                     }
                 }
             } catch (e: CancellationException) {
                 // A disconnect mid-profile: the writes still owed are failed, and the
                 // screens still hear the outcome before the cancellation goes on.
-                onDone?.invoke(planned.copy(applied = applied, failed = plan.steps.size - applied))
-                throw e
-            } finally {
                 if (applyingProfile === applying) applyingProfile = null
+                finishProfile(job, planned.copy(applied = applied, failed = maxOf(failed, steps - applied)))
+                drainProfileQueue()
+                throw e
+            } catch (e: Exception) {
+                // A driver write throwing ends this profile, never the queue:
+                // the outcome is reported and the next job still runs.
+                log?.invoke("profile apply failed: $e")
+                failed = maxOf(failed, steps - applied)
             }
-            onDone?.invoke(planned.copy(applied = applied, failed = failed))
-        } ?: run { if (applyingProfile === applying) applyingProfile = null }
-        return planned
+            if (applyingProfile === applying) applyingProfile = null
+            finishProfile(job, planned.copy(applied = applied, failed = failed))
+            drainProfileQueue()
+        }
+        if (launched == null) {
+            if (applyingProfile === applying) applyingProfile = null
+            val settings = job.settings ?: settingsFor(job)
+            finishProfile(job, ProfileResult(job.profile, applied = 0, skipped = 0, failed = settings.asked))
+            drainProfileQueue()
+        }
+    }
+
+    /** Starts the next queued profile, failing the ones that can no longer run. */
+    private fun drainProfileQueue() {
+        while (applyingProfile == null && profileQueue.isNotEmpty()) {
+            val next = profileQueue.removeFirst()
+            if (profileJobCanRun(next)) {
+                startProfile(next)
+            } else {
+                val settings = next.settings ?: settingsFor(next)
+                finishProfile(next, ProfileResult(next.profile, applied = 0, skipped = 0, failed = settings.asked))
+            }
+        }
+    }
+
+    /** Every queued profile concludes as failed; used when the connection ends. */
+    private fun failQueuedProfiles() {
+        while (profileQueue.isNotEmpty()) {
+            val job = profileQueue.removeFirst()
+            val settings = job.settings ?: settingsFor(job)
+            finishProfile(job, ProfileResult(job.profile, applied = 0, skipped = 0, failed = settings.asked))
+        }
     }
 
     /** The device of the current attempt, connecting, connected or reconnecting; null otherwise. */
@@ -605,7 +752,9 @@ class EarbudsConnection(
         // The first read: something the earbuds reported, not the empty state connect starts from.
         combine(_state, _settings, _status) { state, groups, status -> Triple(state, groups, status) }
             .first { (state, groups, status) ->
-                state.values.isNotEmpty() || groups.any { it.settings.isNotEmpty() } ||
+                // Seeded battery alone is not a first read: the comparison
+                // waits for something the earbuds actually reported.
+                state.withoutSeededBattery().values.isNotEmpty() || groups.any { it.settings.isNotEmpty() } ||
                     status is LinkStatus.Failed || status is LinkStatus.Idle
             }
         if (attempt !== token) return
@@ -622,23 +771,46 @@ class EarbudsConnection(
             seen = now
         }
         if (attempt !== token) return
-        val reapply = ReapplyStore(store, device.address)
-        val steps = planReapply(reapply.loadSettings(), reapply.loadDesired(), _state.value, _settings.value)
-        if (steps.isEmpty() || !reapplyGate.claim()) return
-        var applied = 0
-        var failed = 0
-        for ((index, step) in steps.withIndex()) {
-            if (!awaitChannel()) {
-                failed += steps.size - index
-                break
-            }
-            writeStep(step)
-            applied++
-            if (index < steps.lastIndex) {
-                delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
-            }
+        // The reapply writes through the same one-at-a-time gate as a manual
+        // or automation profile: it waits for the one under way, claims the
+        // gate before planning (so the comparison is against the state it
+        // will write to), and queued profiles run after it, never interleaved.
+        while (applyingProfile != null) {
+            delay(REAPPLY_SETTLE_STEP_MS)
+            if (attempt !== token) return
         }
-        if (applied > 0 || failed > 0) _lastReapply.value = ReapplyResult(applied, failed)
+        if (attempt !== token) return
+        val applying = Any()
+        applyingProfile = applying
+        try {
+            val reapply = ReapplyStore(store, device.address)
+            val steps = planReapply(reapply.loadSettings(), reapply.loadDesired(), _state.value, _settings.value)
+            if (steps.isEmpty() || !reapplyGate.claim()) return
+            var applied = 0
+            var failed = 0
+            try {
+                for ((index, step) in steps.withIndex()) {
+                    if (!awaitChannel()) {
+                        failed += steps.size - index
+                        break
+                    }
+                    writeStep(step)
+                    applied++
+                    if (index < steps.lastIndex) {
+                        delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log?.invoke("reapply failed: $e")
+                failed = maxOf(failed, steps.size - applied)
+            }
+            if (applied > 0 || failed > 0) _lastReapply.value = ReapplyResult(applied, failed)
+        } finally {
+            if (applyingProfile === applying) applyingProfile = null
+            drainProfileQueue()
+        }
     }
 
     /** Sends one EQ write, built by the Sound tab's target for these earbuds, as their brand sends it. */
@@ -665,6 +837,14 @@ class EarbudsConnection(
     fun disconnect(keepFailure: Boolean = false) {
         attempt = null
         applyingProfile = null
+        // Queued profiles and the one under way conclude as failed here;
+        // the active one's cancellation reports nothing twice. None is
+        // left waiting forever, even where its coroutine never ran.
+        activeProfileJob?.let { job ->
+            val settings = job.settings ?: settingsFor(job)
+            finishProfile(job, ProfileResult(job.profile, applied = 0, skipped = 0, failed = settings.asked))
+        }
+        failQueuedProfiles()
         link?.close()             // unblocks a pending connect or read
         link = null
         driver = null
@@ -742,6 +922,7 @@ class EarbudsConnection(
 
         /** How often [recordBattery] re-checks a steady reading. */
         const val RECORD_TICK_MS = 30_000L
+        const val BACKGROUND_RECORD_TICK_MS = 5L * 60_000
 
         /** A steady reading recorded again this often, on view and hidden. */
         const val FOREGROUND_REPEAT_SECONDS = 60L

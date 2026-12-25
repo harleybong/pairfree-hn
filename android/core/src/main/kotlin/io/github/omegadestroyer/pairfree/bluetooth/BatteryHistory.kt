@@ -138,7 +138,7 @@ object BatteryMonths {
  */
 class BatteryHistoryStore(private val store: TextStore, private val address: String) {
     fun samples(nowSeconds: Long): List<BatterySample> =
-        decode(store.get(historyKey)).filter { it.epochSeconds >= nowSeconds - KEEP_SECONDS }
+        compact(decode(store.get(historyKey)).filter { it.epochSeconds >= nowSeconds - KEEP_SECONDS }, nowSeconds)
 
     fun lastReading(part: BatteryPart, nowSeconds: Long): BatterySample? =
         samples(nowSeconds).lastOrNull { it.percent(part) != null }
@@ -168,11 +168,16 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
      * Returns the case percent to announce when the low alert fires, else null.
      */
     fun record(
-        state: EarbudState,
+        received: EarbudState,
         nowSeconds: Long,
         month: Int? = null,
         repeatSeconds: Long = REPEAT_SECONDS,
     ): Int? {
+        // A seeded battery (the last reading shown while the channel opens) is
+        // not a reading received now: recording it would move the last reading
+        // to now and could fire the low case alert for an old percent. Only
+        // the parts this connection actually received are recorded or alerted.
+        val state = received.withoutSeededBattery()
         val sample = BatterySample(
             epochSeconds = nowSeconds,
             left = state.batteryLeft,
@@ -192,7 +197,7 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
             val replacing = last != null && nowSeconds <= last.epochSeconds
             if (replacing) kept.removeAt(kept.lastIndex)
             kept += sample
-            store.put(historyKey, encode(kept.takeLast(MAX_SAMPLES)))
+            store.put(historyKey, encode(compact(kept, nowSeconds).takeLast(MAX_SAMPLES)))
             if (!replacing && last != null) {
                 recordMonthly(last, sample, month ?: BatteryMonths.utcKey(nowSeconds), kept)
             } else {
@@ -256,12 +261,12 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
             val to = after.percent(part) ?: continue
             val index = summaries.indexOfFirst { it.month == month && it.part == part }
             val old = if (index >= 0) summaries[index] else BatteryMonthlySummary(month, part)
-            val next = when {
-                after.charging(part) == true && to > from ->
-                    old.copy(chargePoints = old.chargePoints + (to - from), chargeSeconds = old.chargeSeconds + gap)
-                after.charging(part) != true && to < from ->
-                    old.copy(drainPoints = old.drainPoints + (from - to), drainSeconds = old.drainSeconds + gap)
-                else -> old
+            val next = when (batteryInterval(from, to, before.charging(part), after.charging(part))) {
+                BatteryInterval.CHARGE ->
+                    old.copy(chargePoints = old.chargePoints + maxOf(0, to - from), chargeSeconds = old.chargeSeconds + gap)
+                BatteryInterval.DRAIN ->
+                    old.copy(drainPoints = old.drainPoints + maxOf(0, from - to), drainSeconds = old.drainSeconds + gap)
+                null -> old
             }
             if (next == old && index < 0) continue
             if (index >= 0) summaries[index] = next else summaries += next
@@ -316,6 +321,37 @@ class BatteryHistoryStore(private val store: TextStore, private val address: Str
         private const val REPEAT_SECONDS = 15L * 60
         private const val MIN_SECONDS = 60L
         private const val MAX_SAMPLES = 2_500
+
+        /** The last day stays at the recorded cadence; older samples thin to one a quarter hour, so seven days fit. */
+        private const val DENSE_SECONDS = 24L * 60 * 60
+        private const val OLD_BUCKET_SECONDS = 15L * 60
+
+        /**
+         * Seven days at a steady foreground minute would be over ten thousand
+         * samples and the cap would quietly keep only the last day or two.
+         * Older than a day, one sample a quarter hour (the last of each
+         * bucket, plus the very first) still draws the week and feeds the
+         * forecast, and the whole week fits under [MAX_SAMPLES].
+         */
+        private fun compact(samples: List<BatterySample>, nowSeconds: Long): List<BatterySample> {
+            val denseFrom = nowSeconds - DENSE_SECONDS
+            val old = samples.filter { it.epochSeconds < denseFrom }
+            if (old.size <= 2) return samples
+            val kept = mutableListOf(old.first())
+            var bucket = Long.MIN_VALUE
+            for (sample in old) {
+                val at = sample.epochSeconds / OLD_BUCKET_SECONDS
+                if (at != bucket) {
+                    kept += sample
+                    bucket = at
+                } else {
+                    kept[kept.lastIndex] = sample
+                }
+            }
+            return (kept + samples.filter { it.epochSeconds >= denseFrom })
+                .distinctBy { it.epochSeconds }
+                .sortedBy { it.epochSeconds }
+        }
         private const val REALERT_DROP = 10
 
         private fun fields(text: String?): Map<String, String> = text.orEmpty().split(';').mapNotNull { part ->
@@ -406,7 +442,12 @@ object BatteryEstimates {
      */
     fun forecast(samples: List<BatterySample>, part: BatteryPart, nowSeconds: Long): BatteryForecast {
         val recent = samples.filter { it.epochSeconds >= nowSeconds - 7L * 24 * 60 * 60 && it.percent(part) != null }
-        val level = recent.lastOrNull()?.percent(part) ?: return BatteryForecast()
+            .sortedBy { it.epochSeconds }
+        val last = recent.lastOrNull() ?: return BatteryForecast()
+        // A level last seen long ago is not the level now: no forecast is
+        // presented as current from a stale reading.
+        if (nowSeconds - last.epochSeconds > MAX_FORECAST_AGE_SECONDS) return BatteryForecast()
+        val level = last.percent(part) ?: return BatteryForecast()
         var drainPoints = 0; var drainSeconds = 0L
         var chargePoints = 0; var chargeSeconds = 0L
         for ((a, b) in recent.zipWithNext()) {
@@ -414,13 +455,15 @@ object BatteryEstimates {
             if (gap <= 0 || gap > 2L * 60 * 60) continue
             val before = a.percent(part) ?: continue
             val after = b.percent(part) ?: continue
-            when {
-                b.charging(part) == true && after > before -> { chargePoints += after - before; chargeSeconds += gap }
-                b.charging(part) != true && after < before -> { drainPoints += before - after; drainSeconds += gap }
+            when (batteryInterval(before, after, a.charging(part), b.charging(part))) {
+                BatteryInterval.CHARGE -> { chargePoints += maxOf(0, after - before); chargeSeconds += gap }
+                BatteryInterval.DRAIN -> { drainPoints += maxOf(0, before - after); drainSeconds += gap }
+                null -> Unit
             }
         }
         fun minutes(points: Int, seconds: Long, remaining: Int): Int? {
-            if (points < 5 || seconds < 30L * 60 || remaining <= 0) return null
+            if (remaining <= 0) return 0
+            if (points < 5 || seconds < 30L * 60) return null
             val perHour = points / (seconds / 3600.0)
             return if (perHour > 0) (remaining / perHour * 60).roundToInt().coerceAtLeast(1) else null
         }
@@ -443,8 +486,10 @@ object BatteryEstimates {
         currentMonth: Int,
     ): BatteryForecast {
         val short = forecast(samples, part, nowSeconds)
-        val level = samples.filter { it.percent(part) != null }.maxByOrNull { it.epochSeconds }?.percent(part)
+        val last = samples.filter { it.percent(part) != null }.maxByOrNull { it.epochSeconds }
             ?: return short
+        if (nowSeconds - last.epochSeconds > MAX_FORECAST_AGE_SECONDS) return short
+        val level = last.percent(part) ?: return short
         fun monthlyPace(charge: Boolean): Double? {
             for (month in listOf(currentMonth, currentMonth - 1)) {
                 val summary = monthly.firstOrNull { it.part == part && it.month == month } ?: continue
@@ -453,17 +498,43 @@ object BatteryEstimates {
             }
             return null
         }
-        fun minutes(pace: Double?, remaining: Int): Int? =
-            if (pace != null && pace > 0 && remaining > 0) (remaining / pace * 60).roundToInt().coerceAtLeast(1) else null
+        fun minutes(pace: Double?, remaining: Int): Int? = when {
+            remaining <= 0 -> 0
+            pace != null && pace > 0 -> (remaining / pace * 60).roundToInt().coerceAtLeast(1)
+            else -> null
+        }
         return BatteryForecast(
             minutesToEmpty = short.minutesToEmpty ?: minutes(monthlyPace(false), level),
             minutesToFull = short.minutesToFull ?: minutes(monthlyPace(true), 100 - level),
         )
     }
 
+    private const val MAX_FORECAST_AGE_SECONDS = 24L * 60 * 60
+
     /** One decimal, without pretending the history knows more than it does. */
     fun rounded(value: Double): String {
         val tenths = (value * 10).roundToInt()
         return if (tenths % 10 == 0) (tenths / 10).toString() else "${tenths / 10}.${tenths % 10}"
     }
+}
+
+/** Which pace an interval between two readings belongs to, or null where it belongs to neither. */
+internal enum class BatteryInterval { CHARGE, DRAIN }
+
+/**
+ * Charge and drain are kept apart. A rise is charging and a fall is draining,
+ * including where the earbuds report no charging flag (many brands do not);
+ * a fall while flagged charging, or a rise while flagged not charging, is a
+ * transition or a recalibration and counts for neither. A steady interval
+ * still counts its seconds toward the pace its flag names, so the pace is
+ * points over all the observed time in that state, not only over the
+ * intervals where the quantized percent happened to move. With no flag and
+ * no movement, nothing is claimed.
+ */
+internal fun batteryInterval(before: Int, after: Int, chargingBefore: Boolean?, chargingAfter: Boolean?): BatteryInterval? = when {
+    after > before -> if (chargingAfter != false) BatteryInterval.CHARGE else null
+    after < before -> if (chargingAfter != true) BatteryInterval.DRAIN else null
+    chargingAfter == true || chargingBefore == true -> BatteryInterval.CHARGE
+    chargingAfter == false || chargingBefore == false -> BatteryInterval.DRAIN
+    else -> null
 }

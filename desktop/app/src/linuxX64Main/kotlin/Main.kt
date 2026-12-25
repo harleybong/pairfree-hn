@@ -59,19 +59,26 @@ private fun settingsFilePath(): Path {
 }
 
 fun main(args: Array<String>) {
-    io.github.omegadestroyer.pairfree.linux.afterUpdateCleanUp("--restarted" in args)
-    val settingsPath = settingsFilePath()
-    val settings = DesktopSettings(settingsPath)
-    runAppWindow(settings, settingsPath.toString()) { host, invalidate ->
+    // The settings are only read (and migrated) by the copy that actually runs; a second start
+    // forwards its --tab= section to that copy and ends. The same for the update clean-up.
+    lateinit var settings: DesktopSettings
+    runAppWindow(
+        settingsProvider = {
+            val settingsPath = settingsFilePath()
+            settings = DesktopSettings(settingsPath)
+            settings to settingsPath.toString()
+        },
+        args = args,
+        onPrimaryStart = { io.github.omegadestroyer.pairfree.linux.afterUpdateCleanUp("--restarted" in args) },
+    ) { host, invalidate ->
         // One thread for the connection, as on Android where it is the main thread's: EarbudsConnection and Equalizer are not thread safe.
         val scope = CoroutineScope(newSingleThreadContext("pairfree") + SupervisorJob())
         val transport = LinuxTransport()
         val connection = EarbudsConnection(scope, transport, LinuxTransport.platform, textStore = settings)
         io.github.omegadestroyer.pairfree.brands.WmKeys.store = settings
-        val equalizer = Equalizer(settings, scope, { frames -> connection.sendEq(frames) }, { DesktopStrings(settings.language).text("eq_imported_name") })
+        val equalizer = Equalizer(settings, scope, { frames -> connection.sendEq(frames) }, { DesktopStrings(io.github.omegadestroyer.pairfree.linux.effectiveLanguageTag(settings.language)).text("eq_imported_name") })
         val opener = EqOpener(connection, equalizer, scope)
         val app = DesktopApp(connection, equalizer, settings, host, ::linuxSystemColors, invalidate) { block -> scope.launch { block() } }
-        app.openSection(args.firstOrNull { it.startsWith("--tab=") }?.removePrefix("--tab="))
         scope.launch {
             combine(connection.status, connection.state) { s, e -> s to e }.collect { (status, state) ->
                 // The equalizer opens for the connected earbuds as Android's screens open it, and a new channel gets the curve this computer last set.
