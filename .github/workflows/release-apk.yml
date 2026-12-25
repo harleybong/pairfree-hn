@@ -66,19 +66,22 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --no-configuration-cache --stacktrace -Psoundpeter.storeFile=keystore.jks -Psoundpeter.storePassword="$KEYSTORE_PASSWORD" -Psoundpeter.keyAlias="$KEY_ALIAS" -Psoundpeter.keyPassword="$KEY_PASSWORD"
+        run: ./gradlew :app:assembleRelease :wear:assembleRelease --no-configuration-cache --stacktrace -Psoundpeter.storeFile=keystore.jks -Psoundpeter.storePassword="$KEYSTORE_PASSWORD" -Psoundpeter.keyAlias="$KEY_ALIAS" -Psoundpeter.keyPassword="$KEY_PASSWORD"
       - name: Rename the APK for the release
         run: |
           version=$(grep -oP 'versionName = "\K[0-9.]+' android/app/build.gradle.kts)
           cp android/app/build/outputs/apk/release/app-release.apk "pairfreehn-v$version.apk"
+          cp android/wear/build/outputs/apk/release/wear-release.apk "sonin-wear-v$version.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pairfreehn-release-apk
-          path: pairfreehn-v*.apk
+          path: |
+            pairfreehn-v*.apk
+            sonin-wear-v*.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload the APK to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
-        run: gh release upload "$TAG_NAME" pairfreehn-v*.apk --clobber
+        run: gh release upload "$TAG_NAME" pairfreehn-v*.apk sonin-wear-v*.apk --clobber

@@ -125,6 +125,7 @@ def main(argv=None):
     o, n = ".".join(map(str, old)), ".".join(map(str, new))
     print(f"version {o} -> {n} (versionCode {code(old)} -> {code(new)})")
     rewrite(GRADLE, [(f"versionCode = {code(old)}", f"versionCode = {code(new)}"), (f'versionName = "{o}"', f'versionName = "{n}"')], a.dry_run)
+    rewrite(ROOT / "android/wear/build.gradle.kts", [(f"versionCode = {code(old)}", f"versionCode = {code(new)}"), (f'versionName = "{o}"', f'versionName = "{n}"')], a.dry_run)
     rewrite(APP_VERSION, [(f'APP_VERSION = "{o}"', f'APP_VERSION = "{n}"')], a.dry_run)
     rewrite(ROOT / "README.md", [(f"Latest release: v{o}", f"Latest release: v{n}")], a.dry_run)
     rewrite(ROOT / "tools/install_linux.sh", [(f"RELEASE_VERSION={o}", f"RELEASE_VERSION={n}"), (f"/pairfree-hn/v{o}/tools/install_linux.sh", f"/pairfree-hn/v{n}/tools/install_linux.sh")], a.dry_run)

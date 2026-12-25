@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sonin</string>
+    <string name="connected_phone">Connected on phone</string>
+    <string name="left_short">L</string>
+    <string name="case_label">Case</string>
+    <string name="right_short">R</string>
+    <string name="anc_on">ANC on</string>
+    <string name="transparency">Transparency</string>
+    <string name="noise_off">Noise off</string>
+    <string name="noise_off_short">Off</string>
+    <string name="anc_short">ANC</string>
+    <string name="transparency_short">Transp.</string>
+    <string name="tap_cycle_noise">tap to cycle noise</string>
+    <string name="game_on">Game mode on</string>
+    <string name="game_off">Game mode off</string>
+    <string name="profile_game">Game</string>
+    <string name="profile_music">Music</string>
+    <string name="profile_street">Street</string>
+    <string name="pc_control">Control released to the PC.\nSound stays on the phone.</string>
+    <string name="resume_control">Resume control</string>
+    <string name="no_earbuds">No earbuds connected on the phone</string>
+    <string name="open_phone">Open Sonin on the phone</string>
+</resources>

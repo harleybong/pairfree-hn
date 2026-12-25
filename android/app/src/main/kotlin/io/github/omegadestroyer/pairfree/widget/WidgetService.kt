@@ -68,6 +68,7 @@ class WidgetService : Service() {
             ACTION_SYNC -> Tap(-1, SYNC, intent.getStringExtra(EXTRA_ADDRESS).orEmpty())
             ACTION_CYCLE_NOISE -> Tap(-1, CYCLE_NOISE, intent.getStringExtra(EXTRA_ADDRESS).orEmpty())
             ACTION_FLIP -> Tap(-1, FLIP, intent.getStringExtra(EXTRA_ADDRESS).orEmpty(), intent.getStringExtra(EXTRA_KEY))
+            ACTION_SET_NOISE -> Tap(-1, SET_NOISE, intent.getStringExtra(EXTRA_ADDRESS).orEmpty(), intent.getStringExtra(EXTRA_KEY))
             else -> null
         }
         if (tap == null) {
@@ -122,6 +123,11 @@ class WidgetService : Service() {
         if (tap.slot == SYNC) return sync(device)
         if (tap.slot == CYCLE_NOISE) {
             bareNoiseChoices(device)?.let { change(device, WidgetSlot.NoiseCycle(it)) }
+            return PairFreeWidget.requestRefresh(this)
+        }
+        if (tap.slot == SET_NOISE) {
+            val choice = bareNoiseChoices(device)?.firstOrNull { it.mode == tap.key }
+            if (choice != null) change(device, WidgetSlot.Noise(choice))
             return PairFreeWidget.requestRefresh(this)
         }
         if (tap.slot == FLIP) {
@@ -331,6 +337,7 @@ class WidgetService : Service() {
         private const val ACTION_SYNC = "io.github.omegadestroyer.pairfree.widget.SYNC"
         private const val ACTION_CYCLE_NOISE = "io.github.omegadestroyer.pairfree.widget.CYCLE_NOISE"
         private const val ACTION_FLIP = "io.github.omegadestroyer.pairfree.widget.FLIP"
+        private const val ACTION_SET_NOISE = "io.github.omegadestroyer.pairfree.widget.SET_NOISE"
         private const val EXTRA_KEY = "key"
         private const val EXTRA_WIDGET = "widget"
         private const val EXTRA_SLOT = "slot"
@@ -349,6 +356,7 @@ class WidgetService : Service() {
         private const val SYNC = -2
         private const val CYCLE_NOISE = -3
         private const val FLIP = -4
+        private const val SET_NOISE = -5
         private const val AUDIO_STEP_MS = 250L
         private const val EQ_MS = 10_000L
         private const val EQ_STEP_MS = 500L
@@ -397,6 +405,18 @@ class WidgetService : Service() {
          */
         fun cycleNoise(context: Context, address: String): Boolean {
             val intent = Intent(context, WidgetService::class.java).setAction(ACTION_CYCLE_NOISE).putExtra(EXTRA_ADDRESS, address)
+            return try {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (_: IllegalStateException) {
+                false
+            }
+        }
+
+        /** Sets noise mode [mode] (off, anc, transparency) for the watch companion. */
+        fun setNoise(context: Context, address: String, mode: String): Boolean {
+            val intent = Intent(context, WidgetService::class.java).setAction(ACTION_SET_NOISE)
+                .putExtra(EXTRA_ADDRESS, address).putExtra(EXTRA_KEY, mode)
             return try {
                 androidx.core.content.ContextCompat.startForegroundService(context, intent)
                 true

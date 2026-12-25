@@ -125,8 +125,8 @@ android {
         minSdk = 31
         targetSdk = 37
         // x.y.z, and the code is x * 1,000,000 + y * 1,000 + z (tools/test_version.py checks it).
-        versionCode = 3001000
-        versionName = "3.1.0"
+        versionCode = 3002000
+        versionName = "3.2.0"
         buildConfigField("String[]", "LANGUAGES", builtInLanguages.joinToString(prefix = "{", postfix = "}") { "\"$it\"" })
     }
 
@@ -220,6 +220,8 @@ dependencies {
     implementation(libs.hiddenapibypass)
     // Installs the Baseline Profile in src/main/baseline-prof.txt at first run on older Androids.
     implementation(libs.profileinstaller)
+    // Wear OS companion data layer (docs/WEAR.md): state to the watch, commands back.
+    implementation(libs.play.services.wearable)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

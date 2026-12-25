@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "PairFree"
-include(":app", ":protocol", ":core")
+include(":app", ":protocol", ":core", ":wear")

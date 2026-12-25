@@ -87,6 +87,7 @@ class PairFreeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        io.github.omegadestroyer.pairfree.wear.WearBridge.start(this)
         // Search shortcuts are published from MainActivity in the foreground only:
         // background publishes burn the ShortcutManager rate limit.
     }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sonin</string>
+    <string name="connected_phone">Conectado no celular</string>
+    <string name="left_short">Esq.</string>
+    <string name="case_label">Estojo</string>
+    <string name="right_short">Dir.</string>
+    <string name="anc_on">ANC ligado</string>
+    <string name="transparency">Transparência</string>
+    <string name="noise_off">Ruído desligado</string>
+    <string name="noise_off_short">Desl.</string>
+    <string name="anc_short">ANC</string>
+    <string name="transparency_short">Transp.</string>
+    <string name="tap_cycle_noise">toque para girar o ruído</string>
+    <string name="game_on">Modo jogo ligado</string>
+    <string name="game_off">Modo jogo desligado</string>
+    <string name="profile_game">Jogo</string>
+    <string name="profile_music">Música</string>
+    <string name="profile_street">Rua</string>
+    <string name="pc_control">Controle liberado para o PC.\nO som continua no celular.</string>
+    <string name="resume_control">Retomar controle</string>
+    <string name="no_earbuds">Nenhum fone conectado no celular</string>
+    <string name="open_phone">Abra o Sonin no celular</string>
+</resources>

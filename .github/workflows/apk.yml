@@ -37,7 +37,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - name: Build dev APK
         working-directory: android
-        run: ./gradlew :app:assembleDev --no-configuration-cache --stacktrace
+        run: ./gradlew :app:assembleDev :wear:assembleDev --no-configuration-cache --stacktrace
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PairFree-dev-apk
