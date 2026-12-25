@@ -66,7 +66,10 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease :wear:assembleRelease --no-configuration-cache --stacktrace -Psoundpeter.storeFile=keystore.jks -Psoundpeter.storePassword="$KEYSTORE_PASSWORD" -Psoundpeter.keyAlias="$KEY_ALIAS" -Psoundpeter.keyPassword="$KEY_PASSWORD"
+        # Absolute storeFile: a relative one resolves inside each module, so
+        # :wear would look for android/wear/keystore.jks instead of the
+        # restored android/app/keystore.jks both modules must sign with.
+        run: ./gradlew :app:assembleRelease :wear:assembleRelease --no-configuration-cache --stacktrace -Psoundpeter.storeFile="$GITHUB_WORKSPACE/android/app/keystore.jks" -Psoundpeter.storePassword="$KEYSTORE_PASSWORD" -Psoundpeter.keyAlias="$KEY_ALIAS" -Psoundpeter.keyPassword="$KEY_PASSWORD"
       - name: Rename the APK for the release
         run: |
           version=$(grep -oP 'versionName = "\K[0-9.]+' android/app/build.gradle.kts)
