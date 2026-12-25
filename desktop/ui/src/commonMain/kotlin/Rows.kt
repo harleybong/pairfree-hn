@@ -64,6 +64,7 @@ internal fun switchRow(
 internal class RowCallbacks(
     val change: (SettingChange) -> Unit,
     val confirm: (title: String, body: String, confirm: String, onConfirm: () -> Unit) -> Unit,
+    val notice: (title: String, body: String) -> Unit,
     val askText: (title: String, hint: String, maxLength: Int, confirm: String, onDone: (String) -> Unit) -> Unit,
     val openUrl: (String) -> Unit,
     val pickFile: (pattern: String) -> Pair<String, ByteArray>?,
@@ -150,16 +151,22 @@ internal class SettingRows(
             Split(titleWithNote(setting.key, if (setting.enabled) null else theme.secondaryText), SwitchMark(setting.on, setting.enabled), 50f),
             "row_${setting.key}", setting.enabled,
         ) {
-            // A toggle whose row demands confirmation (a codec switch that restarts the earbuds) confirms first, as on Android.
-            val next = !setting.on
-            val send = { call.change(SettingChange.Toggle(setting.key, next)) }
-            if (Rows.words.confirmsChoice(setting.key)) {
-                call.confirm(
-                    words.settingTitle(setting.key),
-                    Rows.words.choiceConfirmBody(setting.key, if (next) "on" else "off")?.let { words.rowText(it) } ?: s.text("setting_restart_body"),
-                    Rows.words.choiceConfirmLabel(setting.key)?.let { words.rowText(it) } ?: s.text("setting_sh_peer_delete_confirm"),
-                ) { send() }
-            } else send()
+            if (setting.blocked) {
+                // Another setting must change first: explain instead of sending, as on Android.
+                val body = Rows.words.blockedNote(setting.key)?.let { words.rowText(it) } ?: s.text("needs_ldac_off")
+                call.notice(words.settingTitle(setting.key), body)
+            } else {
+                // A toggle whose row demands confirmation (a codec switch that restarts the earbuds) confirms first, as on Android.
+                val next = !setting.on
+                val send = { call.change(SettingChange.Toggle(setting.key, next)) }
+                if (Rows.words.confirmsChoice(setting.key)) {
+                    call.confirm(
+                        words.settingTitle(setting.key),
+                        Rows.words.choiceConfirmBody(setting.key, if (next) "on" else "off")?.let { words.rowText(it) } ?: s.text("setting_restart_body"),
+                        Rows.words.choiceConfirmLabel(setting.key)?.let { words.rowText(it) } ?: s.text("setting_sh_peer_delete_confirm"),
+                    ) { send() }
+                } else send()
+            }
         }
         is Setting.Choice -> choice(setting)
         is Setting.Text -> Tappable(

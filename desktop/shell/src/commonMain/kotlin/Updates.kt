@@ -42,7 +42,10 @@ object Updates {
     fun legacyProgramName(extension: String = "exe") = "PairFree.$extension"
 
     /** The Linux release's tarball, whose name carries the version. */
-    fun linuxProgramName(version: String) = "PairFree-$version-linux-x86_64.tar.gz"
+    fun linuxProgramName(version: String, arch: String = "x86_64") = "PairFree-$version-linux-$arch.tar.gz"
+
+    /** The Linux release's AppImage, which a copy running from an AppImage replaces itself with. */
+    fun linuxAppImageName(version: String, arch: String = "x86_64") = "PairFree-$version-linux-$arch.AppImage"
 
     /** Reads GitHub's answer for the latest release, or null when it is not one. [extension] is the program's file type on this system. */
     fun parseLatest(text: String, extension: String = "exe"): ReleaseInfo? =

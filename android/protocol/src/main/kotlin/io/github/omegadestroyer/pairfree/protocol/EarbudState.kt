@@ -17,6 +17,8 @@ public data class EarbudState(
     val fitTest: Boolean = false,
     /** The fit test needs a sound from the phone while the earbuds measure (QCY's): the screen plays it for as long as the test runs. */
     val fitSound: Boolean = false,
+    /** Which sound that is ([FitSoundKind]). */
+    val fitSoundKind: FitSoundKind = FitSoundKind.COMPACTNESS,
     /** Shared noise modes a known model supports, or null to use the platform's default choices. */
     val noiseModeValues: List<Int>? = null,
     /** Charging by battery command, only where the earbuds report it (QCY bit 7, Nothing bit 7). */
@@ -33,6 +35,8 @@ public data class EarbudState(
      * one carrying the same percent, clears its mark in [update].
      */
     val seededBattery: Set<Command> = emptySet(),
+    /** Commands the app should explain instead of changing now, because another setting must change first (EarFun's two devices while LDAC is on). */
+    val blocked: Set<Command> = emptySet(),
 ) {
     /** Applies one received frame. Frames that are not replies the app understands are ignored. */
     public fun update(frame: Frame): EarbudState {

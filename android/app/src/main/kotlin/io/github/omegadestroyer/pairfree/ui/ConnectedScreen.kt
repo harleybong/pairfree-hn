@@ -889,7 +889,7 @@ private fun HomeScreen(
     val art = remember(state.firmware?.code, device.name, form) { deviceArt(state.firmware?.code, device.name, form) }
     // Battery by part: earbuds show left, case and right; headphones and speakers show their one
     // battery and no case or sides (BatteryParts).
-    val wholeProduct = AppleModels.b2p(device.name) != null
+    val wholeProduct = AppleModels.b2p(device.name) != null || model?.wholeBattery == true
     val reported = buildSet {
         if (state.supports(Command.BATTERY_LEFT)) add(BatteryPart.LEFT)
         if (state.supports(Command.BATTERY_RIGHT)) add(BatteryPart.RIGHT)
@@ -1532,13 +1532,20 @@ private fun SwitchTile(
     val shape = Look.shape.control
     val on = state.switch(command) == true
     val blocked = state.blockedByLdac(command, model)
+    val explain = command in state.blocked
+    var blockedNotice by remember { mutableStateOf(false) }
+    if (blockedNotice) NoticeDialog(title, stringResource(R.string.needs_ldac_off)) { blockedNotice = false }
     Column(
         modifier
             .fillMaxHeight()
             .surface(shape, c.raised, if (on && !blocked) c.accent else c.outline, raised = !blocked)
             .toggleable(value = on, enabled = !blocked, role = Role.Switch) {
-                actions.set(command, if (it) 1 else 0)
-                if (it) onTurnedOn()
+                if (it && explain) {
+                    blockedNotice = true
+                } else {
+                    actions.set(command, if (it) 1 else 0)
+                    if (it) onTurnedOn()
+                }
             }
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1549,7 +1556,7 @@ private fun SwitchTile(
         }
         Text(
             when {
-                blocked -> stringResource(R.string.needs_ldac_off)
+                blocked || explain -> stringResource(R.string.needs_ldac_off)
                 on -> stringResource(R.string.on)
                 else -> stringResource(R.string.off)
             },

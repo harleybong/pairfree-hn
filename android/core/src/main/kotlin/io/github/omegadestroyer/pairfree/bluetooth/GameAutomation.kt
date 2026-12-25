@@ -89,9 +89,11 @@ fun executableKey(nameOrPath: String): String =
  * lowercased, `.exe` dropped, repeated separators and a trailing separator gone.
  * A bare name stays a bare name.
  */
+private val SEPARATORS = Regex("/+")
+
 fun executablePathKey(nameOrPath: String): String {
     val path = nameOrPath.trim().trim('"').replace('\\', '/').lowercase()
-        .replace(Regex("/+"), "/").trimEnd('/')
+        .replace(SEPARATORS, "/").trimEnd('/')
     return path.removeSuffix(".exe")
 }
 

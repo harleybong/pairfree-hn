@@ -262,5 +262,29 @@
     "page": "docs/devices/xiaomi.md",
     "slug": "xiaomi",
     "table": "gen_xiaomi_table"
+  },
+  "tozo": {
+    "maker": "TOZO",
+    "name": "TOZO",
+    "class": "Tozo",
+    "page": "docs/devices/tozo.md",
+    "slug": "tozo",
+    "table": "gen_tozo_table"
+  },
+  "walkers": {
+    "maker": "WALKERS",
+    "name": "Walker's",
+    "class": "Walkers",
+    "page": "docs/devices/walkers.md",
+    "slug": "walkers",
+    "table": "gen_walkers_table"
+  },
+  "epos": {
+    "maker": "EPOS",
+    "name": "EPOS",
+    "class": "Epos",
+    "page": "docs/devices/epos.md",
+    "slug": "epos",
+    "table": "gen_epos_table"
   }
 }

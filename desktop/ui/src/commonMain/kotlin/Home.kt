@@ -36,6 +36,8 @@ internal class HomeScreen(
     private val activeProfile: UseProfile? = null,
     private val applyingProfile: UseProfile? = null,
     private val onProfile: (UseProfile) -> Unit = {},
+    /** Explains a switch another setting blocks (EarFun's two devices while LDAC is on) instead of changing it. */
+    private val notice: (title: String, body: String) -> Unit = { _, _ -> },
 ) {
     private val model = modelOf(device, state)
     private val form = model?.form ?: Form.EARBUDS
@@ -335,7 +337,9 @@ internal class HomeScreen(
 
     private fun battery(): Widget? {
         val items = when (form) {
-            Form.EARBUDS -> listOfNotNull(
+            Form.EARBUDS -> if (model?.wholeBattery == true) listOfNotNull(
+                Battery(s.text("earbuds_battery"), state.battery(Command.BATTERY_LEFT), art.bud, false, BatteryPart.LEFT).takeIf { state.supports(Command.BATTERY_LEFT) },
+            ) else listOfNotNull(
                 Battery(s.text("left"), state.battery(Command.BATTERY_LEFT), art.bud, false, BatteryPart.LEFT).takeIf { state.supports(Command.BATTERY_LEFT) },
                 Battery(s.text("case_label"), state.battery(Command.BATTERY_CASE), art.case, false, BatteryPart.CASE).takeIf { state.supports(Command.BATTERY_CASE) },
                 Battery(s.text("right"), state.battery(Command.BATTERY_RIGHT), art.bud, true, BatteryPart.RIGHT).takeIf { state.supports(Command.BATTERY_RIGHT) },
@@ -457,11 +461,14 @@ internal class HomeScreen(
     private fun switchTile(command: Command, title: String): Widget {
         val on = state.switch(command) == true
         val blocked = state.blockedByLdac(command, model)
+        val explain = command in state.blocked
         return Button(
             "$title  ·  ${s.text(if (on) "on" else "off")}",
             "switch_${command.name}",
             primary = on && !blocked,
             enabled = !blocked,
-        ) { act { set(command, if (on) 0 else 1) } }
+        ) {
+            if (!on && explain) notice(title, s.text("needs_ldac_off")) else act { set(command, if (on) 0 else 1) }
+        }
     }
 }

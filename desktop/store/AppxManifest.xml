@@ -3,7 +3,7 @@
   Sonin Microsoft Store package manifest.
   Identity values are the exact ones Partner Center reserved for Sonin
   (Store ID 9NBT8PNP4GVG, package family name HarleyBong.Sonin_f4jeq1rrp7yn0).
-  Version is four-part for MSIX: Sonin 3.0.4 becomes 3.0.4.0, and build-msix.ps1
+  Version is four-part for MSIX: Sonin 3.1.0 becomes 3.1.0.0, and build-msix.ps1
   rewrites it from android/app/build.gradle.kts so it can never drift.
   The package is packed unsigned on purpose: Partner Center signs the accepted
   package, and a locally signed copy must never be submitted.
@@ -19,7 +19,7 @@
   <Identity
     Name="HarleyBong.Sonin"
     Publisher="CN=F5A3D2FC-5764-4FCB-A507-BCA4C1215B5A"
-    Version="3.0.4.0"
+    Version="3.1.0.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

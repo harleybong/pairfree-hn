@@ -88,10 +88,13 @@ class SearchSuggestionProvider : ContentProvider() {
             }
         }
 
+        private val MARKS = Regex("\\p{Mn}+")
+        private val NON_WORD = Regex("[^a-z0-9]+")
+
         private fun normalize(value: String): String =
             Normalizer.normalize(value.lowercase().trim(), Normalizer.Form.NFD)
-                .replace(Regex("\\p{Mn}+"), "")
-                .replace(Regex("[^a-z0-9]+"), " ")
+                .replace(MARKS, "")
+                .replace(NON_WORD, " ")
                 .trim()
     }
 }

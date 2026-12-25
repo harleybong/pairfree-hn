@@ -65,6 +65,7 @@ internal fun DeviceScreen(
     var picker by remember { mutableStateOf<Picker?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
     var ldacDialog by remember { mutableStateOf(false) }
+    var blockedNotice by remember { mutableStateOf<Int?>(null) }
     var copied by remember { mutableStateOf(false) }
     var choosingReport by remember { mutableStateOf(false) }
     var firmwareDialog by remember { mutableStateOf(false) }
@@ -148,16 +149,21 @@ internal fun DeviceScreen(
                 connection.forEachIndexed { i, (command, title) ->
                     if (i > 0) Divider()
                     val blocked = state.blockedByLdac(command, model)
+                    val explain = command in state.blocked
                     val on = state.switch(command) == true
                     SwitchRow(
                         stringResource(title),
                         on = on,
-                        onChange = {
-                            actions.set(command, if (it) 1 else 0)
-                            if (it && command == Command.LDAC) ldacDialog = true
+                        onChange = { wanted ->
+                            if (wanted && explain) {
+                                blockedNotice = title
+                            } else {
+                                actions.set(command, if (wanted) 1 else 0)
+                                if (wanted && command == Command.LDAC) ldacDialog = true
+                            }
                         },
                         note = when {
-                            blocked -> stringResource(R.string.needs_ldac_off)
+                            blocked || explain -> stringResource(R.string.needs_ldac_off)
                             command == Command.LE_AUDIO -> stringResource(R.string.le_audio_note)
                             command == Command.LDAC && on -> stringResource(R.string.ldac_phone_note)
                             else -> null
@@ -337,6 +343,9 @@ internal fun DeviceScreen(
         )
     }
     if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
+    blockedNotice?.let { title ->
+        NoticeDialog(stringResource(title), stringResource(R.string.needs_ldac_off)) { blockedNotice = null }
+    }
     if (confirmReset) {
         ConfirmDialog(
             title = stringResource(R.string.factory_reset_title),

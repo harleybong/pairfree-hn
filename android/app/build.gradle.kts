@@ -125,8 +125,8 @@ android {
         minSdk = 31
         targetSdk = 37
         // x.y.z, and the code is x * 1,000,000 + y * 1,000 + z (tools/test_version.py checks it).
-        versionCode = 3000004
-        versionName = "3.0.4"
+        versionCode = 3001000
+        versionName = "3.1.0"
         buildConfigField("String[]", "LANGUAGES", builtInLanguages.joinToString(prefix = "{", postfix = "}") { "\"$it\"" })
     }
 
@@ -218,6 +218,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     // Switches Android's hidden-API protection off for BluetoothSocket only, to open the AirPods' channel (Apache-2.0; docs/apple/PROTOCOL.md section 7).
     implementation(libs.hiddenapibypass)
+    // Installs the Baseline Profile in src/main/baseline-prof.txt at first run on older Androids.
+    implementation(libs.profileinstaller)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

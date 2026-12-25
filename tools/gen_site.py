@@ -360,6 +360,41 @@ BRANDS = [
         ],
         notes="Xiaomi support is read from the Xiaomi Earbuds app and covers Xiaomi, Redmi and POCO models. It has not been tried with PairFree on any product yet, so every model awaits a hardware test.",
     ),
+    dict(
+        slug="tozo", page="tozo", name="TOZO", app="TOZO Tech",
+        title="Open-source TOZO Tech alternative",
+        lead="PairFree is a free, open-source Android and Windows app that controls TOZO earbuds and headphones without the TOZO Tech app: no account, no internet access.",
+        does=[
+            "Battery of each earbud and the noise control (off, noise cancelling, transparency, adaptive, wind, leisure and custom pattern with its level), with the modes of the product's own list.",
+            "The ten-band equalizer with the app's 32 presets, the senior parametric curve and Airoha's equalizer coefficients where the product has them.",
+            "Every touch gesture of both earbuds with the actions the product's version of the app allows.",
+            "Game mode, wear detection, two devices at once, LDAC, voice wake-up, spatial sound with head tracking and its calibration, volume balance, the start-up mode and the nod and shake call switch.",
+        ],
+        notes="TOZO support is read from the TOZO Tech app (5.5.2), for the 189 earbuds on its unified Bluetooth LE protocol. The speakers, the smart charging case's screen, the products on the app's Airoha serial and JuXin stacks, the ear fit test and the voice assistants (they need TOZO's servers) are not built; firmware update, factory reset and power off are never sent. It has not been tried with PairFree on any product yet.",
+    ),
+    dict(
+        slug="walkers", page="walkers", name="Walker's", app="Walker's Link",
+        title="Open-source Walker's Link alternative",
+        lead="PairFree is a free, open-source Android, Windows and Linux app that controls Walker's electronic earmuffs and earbuds without the Walker's Link app: no account, no internet access.",
+        does=[
+            "Battery, the ambient volume and, on the models that have it, the balance between the left and right ear.",
+            "Listening Mode (Universal, Clear Voice, HF Boost, Power Boost) and Auto Off.",
+            "On the Disrupter: Listening Focus, Max Protection or Life Style with noise cancelling, and a ten-band equalizer with preamp.",
+            "On the walkie-talkie muffs: main, sub and priority channel, VOX sensitivity and saved channel presets. The radio itself is not touched.",
+        ],
+        notes="Walker's support is read from the Walker's Link app (6.0.4): the Razor, Firemax BT, Recon BT and XCel muffs, the walkie-talkie muffs, the Silencer BT, Silencer BT 2.0, Razor XV 3.0, ATACS, Raptor, Restrictor BT, Disrupter and Suppressor earbuds. The Shotsync wristband, the Bullseye cameras and the walkie-talkie radio are not covered, and firmware update and restore defaults are never sent. It has not been tried with PairFree on any product yet.",
+    ),
+    dict(
+        slug="epos", page="epos", name="EPOS", app="EPOS Connect",
+        title="Open-source EPOS Connect alternative",
+        lead="PairFree is a free, open-source Android, Windows and Linux app that controls EPOS headsets and earbuds without the EPOS Connect app: no account, no internet access.",
+        does=[
+            "Battery and charging, noise cancelling, TalkThrough and their levels, on the models that have them.",
+            "Sound presets, the Director preset's boost, spatial, reverb and loudness settings, sidetone, call enhancement, the audio limiter and media mode.",
+            "Call and wear settings, voice prompts and their language, busylight, smart pause, two devices at once and auto power off.",
+        ],
+        notes="EPOS support is read from the EPOS Connect app (2.5.0): the ADAPT, IMPACT and MB 660 headsets, the ADAPT E1 earbuds and the C20 and C50. Speakerphones are not covered, and factory reset, pairing list changes and firmware update are never sent. It has not been tried with PairFree on any product yet.",
+    ),
 ]
 
 QUESTIONS = [

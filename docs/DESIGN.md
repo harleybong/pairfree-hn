@@ -38,7 +38,7 @@ These came from the owner and are not up for trade.
 - The protocol code sits in its own module with no Android dependencies, so iOS can
   reuse it through Kotlin Multiplatform or reimplement it against
   `data/soundpeats/test_vectors.json`.
-- Permissions: `BLUETOOTH_CONNECT`. Add `POST_NOTIFICATIONS`, and what the companion
+- Permissions: `BLUETOOTH_CONNECT`, and the old `BLUETOOTH` (a normal permission, no prompt; an MIUI phone on Android 12 refused the serial channel without it, issue #469). Add `POST_NOTIFICATIONS`, and what the companion
   device setup and the background connection need, when the notification ships. And for JBL
   alone, `BLUETOOTH_SCAN` with `neverForLocation` (owner, 2026-10-15): most JBL models take
   their settings over Bluetooth LE, and when their LE side does not answer on the paired
@@ -225,6 +225,8 @@ whatever the connected model needs. The labels above are the official app's
 generic custom layout. The H3's is 50, 160, 350, 800, 1.6k, 2.8k, 4.6k, 8k, 12k and
 17k, from -6 to +6 dB in whole dB.
 
+Gain range (owner, 2026-12-23, after a report that SOUNDPEATS Engine 4 can use 12 dB): each brand offers the range its vendor's app offers, per model, not one number for all. The range may be asymmetric (`BandEq.eqLowestDb` and `eqHighestDb`, `EqLayout.userMinDb` and `userMaxDb`): Dell -6 to +4, Cambridge Audio -9 to +3, Moondrop earbuds -12 to +3. The audit is `eq-range-vendor-apps` in `data/completeness.json`; SOUNDPEATS' own apps allow only -6 to +6 on every model. Per product: Moondrop's catalogue entries with a gain range (`eq_min_db`, `eq_max_db` in `data/moondrop/commands.json`) override the route's default; Jabra's bands each have their own maximum (`EqLayout.bandLimitsDb`, the screen's range is the largest and each band is held to its own). Beyond the apps by the owner's choice (2026-12-24): SOUNDPEATS models whose own presets reach 12 dB offer 12, and Soundcore's A3909 family keeps 12 where its app offers 6.
+
 Gain steps (owner, 2026-11-13): the gains are in dB and move in the step the earbuds' wire takes, which the brand's `BandEq` states
 (`eqGainStepDb`): half a dB for SOUNDPEATS (the layout's frames carry hundredths of a dB), Soundcore models whose values are tenths of a dB,
 Nothing and CMF (the filters' gains are floats), the Pixel Buds (Google's own sliders move in halves) and Melomania Connect (tenths of a dB on
@@ -242,6 +244,7 @@ change both (`BandEq.eqTuning`, `eqTunedFrames`; `protocol/EqTuning.kt`):
 | 1MORE | models with a custom curve | 0.1 to 10 | the earbuds report where their bands are |
 | JBL | the A2, protocol 4, Realtek and Airoha writes | 0.1 to 10; whole numbers from 1 on the plain A2 write | the earbuds report their bands; JBL's calibration is worked out from the moved curve |
 | Baseus | the filter-row models and the Bowie MH1 | 0.1 to 10 | |
+| TOZO | the products with the senior equalizer (unified protocol, not Airoha chips) | none: the frequency only, over the app's 91-value grid from 20 Hz to 12.8 kHz | the app has no Q control for this curve, so the Q byte the earbuds report goes back as it came (`EqTuning.qFixed`) |
 | Skullcandy | the Airoha models | 0.1 to 10 | the curve is read back with its bands |
 | Skullcandy | the BES models | 0.1 to 5.4 (Q is one byte) | defaults are the app's five bands at Q 0.91 |
 | Skullcandy | Bragi's parametric equalizer, where it has five bands | 0.1 to 10 | the same defaults |
@@ -546,6 +549,11 @@ PairFree decides the **brand** of each paired audio device first, then lets that
 3. Else a service only one brand's devices list decides (Soundcore's vendor service, the Galaxy Buds' own services,
    Sony's, Bose's, Apple's, Nothing's, the Pixel Buds' two, QCY's JieLi service). The standard serial service and Airoha's decide nothing: many brands
    offer them.
+3. Else a whole word of the name that names one brand (`brand_words`: "JBL", "Galaxy", "soundcore", ...).
+4. Else the name is exactly one brand's model name (Sony's, whose names hold no brand word, as Sony matches them).
+5. Else a brand word that is also a person's name (`weak_brands`: "Walker's"), so that "Walker's AirPods" stays Apple's.
+
+One exception to step 2: EPOS' headsets open the same serial service as Sennheiser's Nautilus headphones (EPOS was Sennheiser's headset line), so a name of EPOS' (a model of its app, or the word EPOS) decides over that service, and "C20" or "C50" alone, which name no maker, are EPOS' only with it.
 
 A name two brands claim is left to a single listed service, else left out rather than guess. The **model** comes from the earbuds once
 connected wherever their protocol reports one (product ids, model ids, firmware codes); the name only gives the

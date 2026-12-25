@@ -19,7 +19,42 @@ so nothing is a surprise.
 
 ## Getting it
 
-This fork's releases do not include the Linux tarball yet, so on Linux build it from source ([Building it](#building-it) below) and run the program it makes. If it will not start, say which distribution and what it printed in a [new issue](https://github.com/harleybong/pairfree-hn/issues).
+This fork's releases do not include the Linux tarball or the AppImage yet, so on Linux build it from source ([Building it](#building-it) below)
+and run the program it makes, or package it yourself as the tarball or the AppImage described there. If it will not start, say which distribution
+and what it printed in a [new issue](https://github.com/harleybong/pairfree-hn/issues).
+
+A tarball you package yourself holds `./PairFree` and `./install.sh`. The installer checks the libraries the program needs and offers to install
+the missing ones with the distribution's own package manager (`apt-get` on Debian and Ubuntu, `dnf` or `yum` on Fedora and RHEL, `pacman` on Arch;
+any other distribution is told what is missing and left to install it itself), then copies PairFree to `~/.local` with an icon and a menu entry (no
+root needed). `./install.sh --check` only reports, `--system` installs into `/usr/local` instead (it uses `sudo` for the files only when the folders
+are not yours to write), `--uninstall` removes it again (the installer leaves a copy of itself as `pairfree-uninstall` beside the program, so
+`~/.local/bin/pairfree-uninstall --uninstall` works whatever the prefix).
+
+**The package step runs `sudo`.** When libraries are missing, the installer names the packages and asks first; if you say yes (or pass `--yes`) it runs
+`sudo apt-get install -y ...` (Debian, Ubuntu), `sudo dnf install -y ...` (or `yum`) or `sudo pacman -S --noconfirm --needed ...`, as root. Say no, or
+use `--no-deps`, and no package is touched; the command is printed so you can run it yourself. Run without an unpacked release beside it, the same
+installer instead downloads that version's `PairFree-<version>-linux-x86_64.tar.gz` and its `.sig` from this fork's GitHub release files and
+**checks the signature against this fork's release key before it unpacks or installs anything**; since this fork publishes no Linux tarball yet,
+that download finds nothing for now. To check a downloaded file by hand: `sh install.sh --verify PairFree-<version>-linux-x86_64.tar.gz` (reads
+the `.sig` beside it).
+
+**The AppImage needs nothing installed.** An AppImage packaged from this tree carries GTK 4, BlueZ, Cairo and the rest of the libraries the program
+links to, so it runs on a distribution without the development packages. Make it executable and run it:
+
+```
+chmod +x PairFree-<version>-linux-x86_64.AppImage
+./PairFree-<version>-linux-x86_64.AppImage
+```
+
+It is built on Ubuntu 22.04, so it needs glibc 2.35 or newer; the tarball is the choice for a system older than that. The AppImage is not sandboxed: it
+uses the system's BlueZ service and writes its settings to `~/.config/pairfree/`. PairFree's own **Install and restart** button updates it: it
+downloads the new AppImage and its `.sig`, checks the signature against the release key the program carries, and replaces the AppImage file. Gear
+Lever and AppImageUpdate can also update it from the `.zsync` file published beside it, but they do not check the `.sig`, so the button is the
+checked route.
+
+It is a 64-bit program linked to GTK 4, BlueZ and Cairo, so those libraries must be installed for the tarball (every mainstream desktop has them);
+nothing is installed system-wide unless you ask for it. Nobody has tried a release build on real earbuds on every distribution: if it will not
+start, say which distribution and what it printed in a [new issue](https://github.com/harleybong/pairfree-hn/issues).
 
 ## Building it
 
@@ -37,6 +72,41 @@ Then run it from the repository root:
 ```
 
 `:app:linkReleaseExecutableLinuxX64` makes the optimised one, in `releaseExecutable/` beside it.
+
+The AppImage is made from that executable with `tools/package_appimage.py`; build it on the oldest distribution the release supports, because the
+bundled libraries must not need a newer glibc:
+
+```
+python tools/package_appimage.py \
+  desktop/app/build/bin/linuxX64/releaseExecutable/PairFree.kexe 3.1.0 out --arch x86_64
+```
+
+The script downloads pinned `linuxdeploy` and `appimagetool` releases (or uses `--linuxdeploy` and `--appimagetool`), bundles GTK 4's schemas, the
+Adwaita PNG icons and GdkPixbuf's loaders, copies the copyright files of every bundled Debian package into `usr/share/licenses/pairfree`, and writes
+`PairFree-<version>-linux-x86_64.AppImage`, its `.zsync`, a CycloneDX SBOM and `THIRD-PARTY.md`. `--arch aarch64` builds the ARM64 AppImage, with
+`desktop/app/build/bin/linuxArm64/releaseExecutable/PairFree.kexe`; the update information and the file name carry that architecture. The update
+information points at `GITHUB_REPOSITORY` (or `--repo owner/name`), so a fork's build updates from the fork rather than from upstream. It needs
+`libgdk-pixbuf2.0-bin` for `gdk-pixbuf-query-loaders`, `zsync` for `zsyncmake`, and Pillow for the icon. It refuses to finish without a `.zsync`:
+an AppImage without one cannot be updated.
+
+`tools/check_glibc.py squashfs-root --max 2.35` checks the extracted bundle. CI's `appimage` job does this on Ubuntu 22.04 and checks that the
+extracted program has no missing library. Before a release, start the AppImage under Xvfb and in a minimal Ubuntu 22.04 container (the checklist below).
+
+## Releasing an AppImage
+The owner builds, signs and uploads the AppImage by hand with the rest of the release; the signing key never goes into GitHub (no workflow signs or
+publishes a release). From a fresh clone of the tag, in the Linux build image (as for the tarball):
+
+1. `:app:linkReleaseExecutableLinuxX64`, then `python tools/package_appimage.py PairFree.kexe X.Y.Z OUT --repo harleybong/pairfree-hn`.
+2. `tools/check_glibc.py` on the extracted bundle (`--appimage-extract`, then `--max 2.35`), `ldd` on the extracted program, and a start under Xvfb
+   and in a minimal Ubuntu 22.04 container.
+3. `python tools/release_signing.py sign PairFree-X.Y.Z-linux-x86_64.AppImage --private <release key>`, then `... verify` on the same file.
+4. Upload the AppImage, its `.sig` and `.zsync` to the release, and add the AppImage's SHA-256 to the notes. The SBOM (`.cdx.json`) and `THIRD-PARTY.md` are
+   not uploaded: the AppImage carries the bundled packages' licence files itself, and the release's file list stays short.
+5. The notes start with a download table: one link each for Android, Windows, the Linux AppImage and the Linux tarball.
+
+The ARM64 AppImage (`--arch aarch64`, target `linuxArm64`) is not part of the checklist: Kotlin/Native's Linux ARM64 link has not been shown to work
+here (issue #388), so build it only on an ARM64 machine, and say in the notes that it is untried. `PAIRFREE_UPDATE_REPOSITORY=owner/name` overrides the
+repository the built program checks for updates (it defaults to `GITHUB_REPOSITORY`, then to `Omega-Destroyer/PairFree`).
 
 The Linux tests need the same headers, plus the multiarch include folder on Debian and Ubuntu (Kotlin/Native's clang does not search it by itself):
 
@@ -76,12 +146,16 @@ What is not there yet:
 
 ## Updates
 
-On the first run PairFree asks once whether it may look for updates on GitHub; **Check now** in About always asks again. It reads the latest
+On the first run PairFree asks once whether it may look for updates on GitHub; **Check now** in About always asks again. In the tarball, it reads the latest
 release from `api.github.com`, downloads `PairFree-<version>-linux-x86_64.tar.gz` and its `.sig`, checks the signature against the release key
 carried in the program, and replaces only the program beside the running copy. The tarball must have the release layout, `PairFree-<version>/PairFree`;
-any other layout is refused. Settings in `$XDG_CONFIG_HOME/pairfree/PairFree.toml` are not touched, and the program restarts itself. This fork's releases do not include the Linux tarball yet, so the check finds nothing to download.
+any other layout is refused. Settings in `$XDG_CONFIG_HOME/pairfree/PairFree.toml` are not touched, and the program restarts itself. This fork's releases do not include the Linux tarball or AppImage yet, so the check finds nothing to download.
 
-The swap needs write access to the program's folder. A copy in `/usr/bin` or `/usr/local/bin` owned by root cannot be replaced from the window;
+An AppImage is mounted read-only, so there the swap replaces the AppImage file itself (`$APPIMAGE`): PairFree downloads
+`PairFree-<version>-linux-<arch>.AppImage` and its `.sig`, checks the signature with the same key, and restarts from the new file. Gear Lever and
+AppImageUpdate, which use the `.zsync` and do not check the signature, are optional.
+
+For the tarball, the swap needs write access to the program's folder. A copy in `/usr/bin` or `/usr/local/bin` owned by root cannot be replaced from the window;
 use the installer or get the new version from the [releases page](https://github.com/harleybong/pairfree-hn/releases/latest) yourself. The check
 needs `curl` or `wget`, `tar` and `openssl`, the same tools the installer uses. If one is missing, PairFree says why and leaves the release page
 available.

@@ -5,6 +5,7 @@ package io.github.omegadestroyer.pairfree.windows
 import io.github.omegadestroyer.pairfree.bluetooth.Brand
 import io.github.omegadestroyer.pairfree.bluetooth.ControlLink
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
+import io.github.omegadestroyer.pairfree.brands.TozoSighting
 import io.github.omegadestroyer.pairfree.brands.GattChannel
 import io.github.omegadestroyer.pairfree.brands.GattSpec
 import io.github.omegadestroyer.pairfree.brands.LeTarget
@@ -143,6 +144,10 @@ class WindowsTransport(settings: TextStore? = null) : Transport {
     override suspend fun findSennheiser(names: List<String>, address: String, log: (String) -> Unit): LeTarget? = LeScan.findSennheiser(names, address, log)
 
     override suspend fun findNamedLe(names: List<String>, address: String, log: (String) -> Unit): LeTarget? = LeScan.findNamedLe(names, address, log)
+
+    override suspend fun findTozoAdvert(address: String, log: (String) -> Unit): TozoSighting? = LeScan.findTozoAdvert(address, log)
+
+    override suspend fun findTozoCase(id: String, log: (String) -> Unit): LeTarget? = LeScan.findTozoCase(id, log)
 
     companion object {
         /** What the connection and the reports say about this computer. */

@@ -13,7 +13,7 @@ Why Sonin:
 
 Supported brands (models; tried on):
 
-• SOUNDPEATS: 88; H3, Air5 Pro+, C30, T3 Pro, TRUEFREE Clip C10, Clip1, POP Clip2
+• SOUNDPEATS: 88; H3, Air5 Pro+, C30, T3 Pro, TRUEFREE Clip C10, Clip1, POP Clip2, Aura Nebula
 • Soundcore (Anker): 83; Space A40, AeroClip, Q20i, Sleep A20, P30i, R50i NC. With the open-source OpenSCQ30
 • Samsung Galaxy Buds: 16, from the 2019 Buds to the Buds4 Pro
 • Sony: 24, WH-1000XM2 to XM6; WF-1000XM5, WF-1000XM6, WH-1000XM4
@@ -42,6 +42,9 @@ Supported brands (models; tried on):
 • KZ: KZ Carol and KZ Carol Pro, none tried yet
 • Edifier: 269 models; W820NB Plus tried on Windows
 • Xiaomi, Redmi and POCO: 36 models, none tried yet
+• TOZO: 189 models, none tried yet
+• Walker's: 15 earmuffs and earbuds, none tried yet
+• EPOS: 22 headsets and earbuds (ADAPT, IMPACT, MB 660, C20, C50), none tried yet
 
 Each is built from the brand's own app, checked against open-source projects and device reports.
 
@@ -64,4 +67,4 @@ Close the brand's own app before using Sonin: only one app can control the earbu
 
 Thanks to everyone who sent device reports: CONTRIBUTORS.md on GitHub.
 
-Sonin is an independent project. It is not affiliated with or endorsed by SOUNDPEATS, Anker, Samsung, Sony, Bose, Harman (JBL), Apple, Nothing, Google, QCY, 1MORE, EarFun, Cambridge Audio, OnePlus, OPPO, Sennheiser, Jabra, Skullcandy, Huawei, Baseus, Dell, Fairphone, Moondrop, Yandex, Beyerdynamic, Teufel, Motorola, KZ, Edifier or Xiaomi.
+Sonin is an independent project. It is not affiliated with or endorsed by SOUNDPEATS, Anker, Samsung, Sony, Bose, Harman (JBL), Apple, Nothing, Google, QCY, 1MORE, EarFun, Cambridge Audio, OnePlus, OPPO, Sennheiser, Jabra, Skullcandy, Huawei, Baseus, Dell, Fairphone, Moondrop, Yandex, Beyerdynamic, Teufel, Motorola, KZ, Edifier, Xiaomi, TOZO, Walkers or EPOS.

@@ -565,6 +565,9 @@ object Brands {
             MotorolaSpec,
             KzSpec,
             XiaomiSpec,
+            TozoSpec,
+            WalkersSpec,
+            EposSpec,
         )
     }
 

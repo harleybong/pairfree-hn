@@ -118,7 +118,8 @@ internal fun SoundScreen(
             }
         }
     }
-    val r = eq.layout.userRangeDb
+    val lowest = eq.layout.userMinDb
+    val highest = eq.layout.userMaxDb
     val gains = eq.setting.gains
     val selected = band.coerceIn(gains.indices)
 
@@ -184,11 +185,10 @@ internal fun SoundScreen(
                 }
                 Physical {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StepButton(plus = false, { actions.setGain(selected, gain - step) }, enabled = gain > -r)
+                        StepButton(plus = false, { actions.setGain(selected, gain - step) }, enabled = gain > lowest)
                         // The slider counts steps (whole dB, or half dB where the earbuds take them).
-                        val steps = (r / step).roundToInt()
-                        AppSlider((gain / step).roundToInt(), -steps..steps, { actions.setGain(selected, it * step) }, Modifier.weight(1f), bandName(eq.bands[selected]), origin = 0)
-                        StepButton(plus = true, { actions.setGain(selected, gain + step) }, enabled = gain < r)
+                        AppSlider((gain / step).roundToInt(), (lowest / step).roundToInt()..(highest / step).roundToInt(), { actions.setGain(selected, it * step) }, Modifier.weight(1f), bandName(eq.bands[selected]), origin = 0)
+                        StepButton(plus = true, { actions.setGain(selected, gain + step) }, enabled = gain < highest)
                     }
                 }
             }
@@ -336,7 +336,8 @@ private fun EqGraph(eq: EqState, selected: Int, editable: Boolean, onSelect: (In
     val axis = Look.type.label.copy(letterSpacing = 0.sp, color = c.label)
     val gains = eq.curve
     val r = scaleFor(eq)
-    val user = eq.layout.userRangeDb
+    val lowest = eq.layout.userMinDb.toDouble()
+    val highest = eq.layout.userMaxDb.toDouble()
     val stepDb = eq.target.gainStepDb
     val n = gains.size
     val labels = eq.curveBands.map { bandShort(it) }
@@ -375,7 +376,7 @@ private fun EqGraph(eq: EqState, selected: Int, editable: Boolean, onSelect: (In
                 var dragged = 0
                 detectDragGestures(onDragStart = { dragged = geo.band(it.x); select(dragged) }) { change, _ ->
                     change.consume()
-                    gain(dragged, geo.db(change.position.y).coerceIn(-user.toDouble(), user.toDouble()))
+                    gain(dragged, geo.db(change.position.y).coerceIn(lowest, highest))
                 }
             },
     ) {

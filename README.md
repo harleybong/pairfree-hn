@@ -1,6 +1,6 @@
 # Sonin: open-source app for earbuds and headphones, on Android, Windows and Linux
 
-**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream v0.31.0.** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
+**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream main after v0.32.0 (the unreleased 0.33.0 and 0.34.0 work, head 629c134).** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
 
 ## Sonin x PairFree original
 
@@ -17,6 +17,23 @@ Sonin is a fork of the original PairFree, kept in sync with it every week. The p
 - **Android battery and RAM.** The status notification and the device screen poll less often when nothing is changing.
 - **Weekly sync.** The fork is synced with the original PairFree every week, so upstream fixes and new brands arrive here too, under the Sonin name and version.
 
+### New from PairFree after v0.32.0 (unreleased 0.33.0 and 0.34.0)
+
+These come from the original project's main branch and are now in Sonin as well:
+
+- **Walker's.** 15 earmuffs, walkie-talkie muffs and earbuds catalogued, none tried on real hardware yet.
+- **EPOS.** 22 headsets and earbuds catalogued (ADAPT, IMPACT, MB 660, C20, C50), none tried on real hardware yet.
+- **Reported-bug fixes.** SOUNDPEATS settings follow each model's feature list, Wave Beam 2 other-earbud battery, HONOR Earbuds A Pro read only, Motorola Fusion dual connection and TOZO connection by advert address.
+
+### New from PairFree v0.32.0
+
+These come from the original project and are now in Sonin as well:
+
+- **TOZO.** 189 models catalogued, with battery, noise control, equalizer, touch controls and switches where each model offers them. None has been tried on real earbuds yet, so support awaits a hardware test.
+- **Linux AppImage packaging.** The source tree can package the Linux program as an AppImage (x86_64 or aarch64) carrying its own GTK 4 and BlueZ, beside the tarball. This fork's releases still include neither Linux build, so on Linux it is build-it-yourself for now.
+- **Colombian Spanish.** A complete `es-rCO` translation of the original text joins the fork's Spanish.
+- **More tried models.** Soundcore Life Note 3i, Note 3i and Motion+ tried on real earbuds.
+
 ### New from PairFree v0.31.0
 
 These come from the original project and are now in Sonin as well:
@@ -31,7 +48,7 @@ These come from the original project and are now in Sonin as well:
 PairFree is a free, open-source app that controls wireless earbuds and headphones of many brands from one place, on **Android, Windows and Linux**. It
 is an alternative to the Soundcore, Bose Music, JBL Headphones, Sony | Sound Connect, Galaxy Wearable, Nothing X, PeatsAudio (SOUNDPEATS), QCY,
 1MORE, EarFun, Melomania (Cambridge Audio), Sennheiser Smart Control, Jabra Sound+, Skullcandy, HUAWEI AI Life, HeyMelody and realme Link (OnePlus, OPPO and realme), Baseus,
-Dell Audio, Fairbuds, Edifier Connect and Xiaomi Earbuds apps, and a way to change AirPods and Pixel Buds settings on Android: noise cancelling, the equalizer, touch controls and more,
+Dell Audio, Fairbuds, Edifier Connect, Xiaomi Earbuds, TOZO Tech, Walker’s Link and EPOS Connect apps, and a way to change AirPods and Pixel Buds settings on Android: noise cancelling, the equalizer, touch controls and more,
 with no account, no analytics and no server in between.
 
 ## Interface
@@ -65,9 +82,9 @@ does what the Android app does for the same earbuds, in a window made for a mous
 |---|---|
 | **Android** 12 or later | The release APK (`pairfreehn-v<version>.apk`) from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest), or the debug APK (its id ends in `.dev`, so it installs next to the release app) for testers |
 | **Windows** 10 or 11, 64-bit | `sonin-v<version>-setup.exe` (installer) or portable `Sonin.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
-| **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball yet. See [PairFree for Linux](docs/LINUX.md). |
+| **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball or AppImage yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v3.0.4. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v3.1.0. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 
@@ -127,13 +144,15 @@ On Windows, the Bose QuietComfort Ultra Headphones (2nd Gen) can also be set ove
 
 ## On Linux
 
-This fork's releases do not include the Linux tarball yet; on Linux, build this fork from source (see [PairFree for Linux](docs/LINUX.md)).
+This fork's releases do not include the Linux tarball or AppImage yet; on Linux, build this fork from source (see [PairFree for Linux](docs/LINUX.md)).
 
 New in 0.23.0, contributed by [@YoannDev90](https://github.com/YoannDev90) ([pull request #94](https://github.com/Omega-Destroyer/PairFree/pull/94)): the same
 screens and the same earbuds' settings, drawn with GTK 4, on X11 and Wayland, with a tray icon on desktops that show one and the settings in one readable file
-under `~/.config/pairfree/`.
+under `~/.config/pairfree/`. The source tree can also package it as an AppImage carrying its own GTK 4, BlueZ and Cairo, or as the tarball
+with `install.sh`; this fork does not publish either Linux build yet, so both are build-it-yourself for now
+(see [PairFree for Linux](docs/LINUX.md)).
 
-It needs GTK 4 and BlueZ, which every mainstream desktop has, and the earbuds paired in the system's Bluetooth settings.
+The tarball needs GTK 4 and BlueZ, which every mainstream desktop has; the AppImage brings both with it. The earbuds must be paired in the system's Bluetooth settings.
 It talks to the earbuds over BlueZ, both the classic serial channel most brands use and Bluetooth LE command services.
 
 **Left out for now:** QCY (its protocol is read one characteristic at a time, which the Linux build does not do yet), AirPods and the Beats on
@@ -161,8 +180,8 @@ comes from the brands' own apps, other open-source projects and the reports of p
 <!-- devices-summary:start (generated by tools/device_pages.py; do not edit) -->
 | Brand | Models | Tried on real earbuds |
 |-------|--------|-----------------------|
-| [SOUNDPEATS](docs/devices/soundpeats.md) | 88 | Air4 Pro, Air5 Pro+, C30, Clip1, H3, POP Clip2, T3 Pro, TRUEFREE Clip C10 |
-| [Soundcore (Anker)](docs/devices/soundcore.md) | 83 | AeroClip, Liberty 4 NC, Life Tune, Tune, Life Tune XR, P30i, R50i NC, Q20I, Sleep A20, Space A40, soundcore H30i, soundcore P42i |
+| [SOUNDPEATS](docs/devices/soundpeats.md) | 88 | Air4 Pro, Air5 Pro+, Aura Nebula, C30, Clip1, H3, POP Clip2, T3 Pro, TRUEFREE Clip C10 |
+| [Soundcore (Anker)](docs/devices/soundcore.md) | 83 | AeroClip, Liberty 4 NC, Life Note 3i, Note 3i, Life Tune, Tune, Life Tune XR, Motion+, P30i, R50i NC, Q20I, Sleep A20, Space A40, soundcore H30i, soundcore P42i |
 | [Samsung Galaxy Buds](docs/devices/samsung.md) | 16 | Buds3 Pro |
 | [Sony](docs/devices/sony.md) | 24 | WF-1000XM5, WF-1000XM6, WF-C500, WH-1000XM4 |
 | [Bose](docs/devices/bose.md) | 22 | QC Ultra 2 HP, QuietComfort Headphones |
@@ -170,15 +189,15 @@ comes from the brands' own apps, other open-source projects and the reports of p
 | [AirPods and Beats](docs/devices/apple.md) | 30 | AirPods Max 2, AirPods Pro 2 (USB-C), AirPods Pro 3 |
 | [Nothing and CMF](docs/devices/nothing.md) | 26 | CMF Buds 2a, CMF Buds Neo, CMF Buds Pro 2, Nothing Ear, Nothing Ear (3) (B201), Nothing Ear (open), Nothing Headphone (1), Nothing Headphone (a) |
 | [Google Pixel Buds](docs/devices/pixel.md) | 5 | Pixel Buds Pro |
-| [QCY](docs/devices/qcy.md) | 194 | QCY H3 Pro, QCY MeloBuds N65, QCY MeloBuds Pro, QCY T13 ANC2, QCY T18 |
+| [QCY](docs/devices/qcy.md) | 194 | QCY H3 Pro, QCY MeloBuds N30, QCY MeloBuds N65, QCY MeloBuds Pro, QCY T13 ANC2, QCY T18 |
 | [1MORE](docs/devices/1more.md) | 48 | — |
 | [EarFun](docs/devices/earfun.md) | 27 | — |
 | [Cambridge Audio](docs/devices/cambridge.md) | 8 | — |
-| [OnePlus, OPPO and realme](docs/devices/oneplus.md) | 119 | OPPO Enco Buds2 Pro, OnePlus Buds 4, OnePlus Nord Buds 3 Pro, realme Buds Air7, realme Buds T200 Lite, realme Buds T310 |
-| [Sennheiser](docs/devices/sennheiser.md) | 29 | Momentum 5 Wireless |
+| [OnePlus, OPPO and realme](docs/devices/oneplus.md) | 119 | OPPO Enco Buds2 Pro, OnePlus Buds 4, OnePlus Nord Buds 3 Pro, realme Buds Air7, realme Buds T200 Lite, realme Buds T300, realme Buds T310 |
+| [Sennheiser](docs/devices/sennheiser.md) | 29 | Momentum 4 Wireless, Momentum 5 Wireless |
 | [Jabra](docs/devices/jabra.md) | 34 | Jabra Elite 7 Active, Jabra Elite Active 75t |
 | [Skullcandy](docs/devices/skullcandy.md) | 56 | — |
-| [Huawei and Honor](docs/devices/huawei.md) | 54 | HUAWEI Eyewear 2 |
+| [Huawei and Honor](docs/devices/huawei.md) | 55 | HUAWEI Eyewear 2 |
 | [Baseus](docs/devices/baseus.md) | 140 | — |
 | [Dell Audio](docs/devices/dell.md) | 9 | EB525 |
 | [Fairphone](docs/devices/fairbuds.md) | 5 | — |
@@ -190,7 +209,10 @@ comes from the brands' own apps, other open-source projects and the reports of p
 | [KZ](docs/devices/kz.md) | 2 | — |
 | [Edifier](docs/devices/edifier.md) | 269 | W820NB Plus |
 | [Xiaomi](docs/devices/xiaomi.md) | 36 | — |
-| **Total: 29 brands** | **1571** | **62 tried** |
+| [TOZO](docs/devices/tozo.md) | 189 | — |
+| [Walker's](docs/devices/walkers.md) | 15 | — |
+| [EPOS](docs/devices/epos.md) | 22 | — |
+| **Total: 32 brands** | **1798** | **68 tried** |
 <!-- devices-summary:end -->
 
 ## Coming next
@@ -269,6 +291,9 @@ Each brand also has a page on the [web site](https://omega-destroyer.github.io/P
 - [Open-source KZ Audio alternative](https://omega-destroyer.github.io/PairFree/open-source-kz-app/)
 - [Open-source Edifier Connect alternative](https://omega-destroyer.github.io/PairFree/open-source-edifier-app/)
 - [Open-source Xiaomi Earbuds alternative](https://omega-destroyer.github.io/PairFree/open-source-xiaomi-app/)
+- [Open-source TOZO Tech alternative](https://omega-destroyer.github.io/PairFree/open-source-tozo-app/)
+- [Open-source Walker's Link alternative](https://omega-destroyer.github.io/PairFree/open-source-walkers-app/)
+- [Open-source EPOS Connect alternative](https://omega-destroyer.github.io/PairFree/open-source-epos-app/)
 <!-- site-links:end -->
 
 ## Is this allowed?
@@ -295,7 +320,7 @@ be read promptly and anything that is your protected material will be removed. A
 PairFree will use it and credit you.
 
 PairFree is an independent project. It is not affiliated with or endorsed by SOUNDPEATS, Anker, Samsung, Sony, Bose, Harman (JBL), Apple, Nothing (and its
-CMF brand), Google, QCY, 1MORE, EarFun, Cambridge Audio, Sennheiser, Jabra, Skullcandy, Huawei, Honor, OnePlus, OPPO, Baseus, Dell, Fairphone, Moondrop, Yandex, Beyerdynamic, Teufel, Motorola, KZ, Edifier or Xiaomi.
+CMF brand), Google, QCY, 1MORE, EarFun, Cambridge Audio, Sennheiser, Jabra, Skullcandy, Huawei, Honor, OnePlus, OPPO, Baseus, Dell, Fairphone, Moondrop, Yandex, Beyerdynamic, Teufel, Motorola, KZ, Edifier, Xiaomi, TOZO, Walker’s or EPOS.
 
 ## Credits
 
@@ -352,7 +377,8 @@ The Galaxy Buds code in `android/protocol/src/main/kotlin/io/github/omegadestroy
 is ported from GalaxyBudsClient, which is licensed under version 3 of the GPL only, so those
 files are GPL-3.0-only. The app built with them is shared under version 3.
 
-The Linux program links to GTK 4, GLib, Cairo, Pango and BlueZ's library, which your system provides; PairFree does not ship them.
+The Linux tarball links to GTK 4, GLib, Cairo, Pango and BlueZ's library, which your system provides; PairFree does not ship them. The AppImage
+bundles those libraries, each under its own license.
 
 The Android app uses one library besides AndroidX and Kotlin: [hiddenapibypass](https://github.com/LSPosed/AndroidHiddenApiBypass) by LSPosed (Apache-2.0),
 which lets it open the AirPods' Bluetooth channel on phones where Android hides the needed socket (see the note under the

@@ -296,6 +296,9 @@ internal class WinRtGattChannel(private val address: String, private val spec: G
         val limit = spec.maxWriteBytes
         val pieces = if (limit != null && frame.size > limit) frame.toList().chunked(limit).map { it.toByteArray() } else listOf(frame)
         for (piece in pieces) if (!w.write(piece, true)) throw IOException("write failed")
+        // With [GattSpec.writeByProperty] the characteristic's own kind of write: without a response where it offers that (0x04), as Android's default.
+        val withResponse = !(spec.writeByProperty && w.properties and WRITE_WITHOUT_RESPONSE != 0)
+        if (!w.write(frame, withResponse)) throw IOException("write failed")
         log("send " + frame.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') })
     }
 
@@ -315,6 +318,7 @@ internal class WinRtGattChannel(private val address: String, private val spec: G
         /** The raw characteristic JBL's security modes 1 and 3 use for their extra handshake steps. */
         const val RAW = "65786365-6c70-6f69-6e74-2e636f6d0003"
         const val BOND_MS = 60_000L
+        const val WRITE_WITHOUT_RESPONSE = 0x04
     }
 }
 

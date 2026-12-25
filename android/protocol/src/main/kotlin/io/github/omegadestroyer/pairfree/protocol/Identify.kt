@@ -5,6 +5,7 @@ import io.github.omegadestroyer.pairfree.protocol.beyerdynamic.BeyerModels
 import io.github.omegadestroyer.pairfree.protocol.cambridge.CambridgeModels
 import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierModels
 import io.github.omegadestroyer.pairfree.protocol.edifier.EdifierServices
+import io.github.omegadestroyer.pairfree.protocol.epos.EposModels
 import io.github.omegadestroyer.pairfree.protocol.fairbuds.FairbudsModel
 import io.github.omegadestroyer.pairfree.protocol.kz.KzModels
 import io.github.omegadestroyer.pairfree.protocol.motorola.MotorolaModels
@@ -42,12 +43,14 @@ import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyModels
 import io.github.omegadestroyer.pairfree.protocol.skullcandy.SkullcandyServices
 import io.github.omegadestroyer.pairfree.protocol.soundcore.SoundcoreModels
 import io.github.omegadestroyer.pairfree.protocol.teufel.TeufelModels
+import io.github.omegadestroyer.pairfree.protocol.tozo.TozoModels
+import io.github.omegadestroyer.pairfree.protocol.walkers.WalkersModels
 import io.github.omegadestroyer.pairfree.protocol.xiaomi.XiaomiModels
 import io.github.omegadestroyer.pairfree.protocol.yandex.YandexModels
 import io.github.omegadestroyer.pairfree.protocol.yandex.YandexWire
 
 /** The brands PairFree controls. */
-public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE, NOTHING, PIXEL, QCY, ONEMORE, EARFUN, CAMBRIDGE, ONEPLUS, SENNHEISER, JABRA, SKULLCANDY, HUAWEI, BASEUS, DELL, FAIRBUDS, MOONDROP, EDIFIER, YANDEX, BEYERDYNAMIC, TEUFEL, MOTOROLA, KZ, XIAOMI }
+public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE, NOTHING, PIXEL, QCY, ONEMORE, EARFUN, CAMBRIDGE, ONEPLUS, SENNHEISER, JABRA, SKULLCANDY, HUAWEI, BASEUS, DELL, FAIRBUDS, MOONDROP, EDIFIER, YANDEX, BEYERDYNAMIC, TEUFEL, MOTOROLA, KZ, XIAOMI, TOZO, WALKERS, EPOS }
 
 /**
  * Which brand a paired device is, from what Android keeps for it: its Bluetooth name and the services it lists
@@ -55,11 +58,10 @@ public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE
  * picks the model, and its protocol reports the model once connected.
  *
  * 1. A name in the not-ours list ([IdentifyTables.NOT_OURS]) is no brand of ours.
- * 2. A whole word of the name that is one brand's ([IdentifyTables.BRAND_WORDS]), or the name as exactly one
- *    brand's model name, decides over a listed service: services collide across brands (a QCY MeloBuds A30 on
- *    Windows listed a UUID the Edifier catalogue claims for its ZX3, and was taken for Edifier), while the
- *    name the earbuds announce is theirs. Sony's model names match as Sony matches them: they hold no brand word.
- * 3. Else a service only one brand's devices list decides; with two such brands and a silent name, nothing.
+ * 2. A service only one brand's devices list decides; with two such brands the name (steps 3 and 4) decides between those two, else nothing.
+ * 3. Else a whole word of the name that is one brand's ([IdentifyTables.BRAND_WORDS]).
+ * 4. Else the name is exactly a model name of one brand (Sony's as Sony matches them: its names hold no brand word).
+ * 5. Else a brand word that is also a person's name ([IdentifyTables.WEAK_BRANDS]: "Walker's"), so that "Walker's AirPods" stays Apple's.
  *
  * Two brands claiming a device by name leave it out rather than guess, unless one listed service decides.
  */
@@ -70,21 +72,25 @@ public object Identify {
     public fun maker(name: String, uuids: List<String>): Maker? {
         val n = name.trim()
         val words = words(n)
-        if (notOursWords.any { phrase -> containsPhrase(words, phrase) }) return null
-        val serviceUuids = uuids.map { it.lowercase() }
-        val byService = Maker.entries.filter { hasOwnService(it, serviceUuids) }
-        // The name decides over a listed service: services collide across brands (OnePlus's may sit on other
-        // makers' OPPO-based chips, issue #30; a QCY MeloBuds A30 on Windows listed a UUID the Edifier
-        // catalogue claims for its ZX3 and was taken for Edifier), while the announced name is the earbuds' own.
-        byName(Maker.entries, n, words)?.value?.let { return it }
-        // A silent or ambiguous name leaves it to the services: one brand's service decides, two leave it out.
-        return byService.singleOrNull()
+        if (IdentifyTables.NOT_OURS.any { phrase -> containsPhrase(words, words(phrase)) }) return null
+        val byService = Maker.entries.filter { hasOwnService(it, uuids.map { u -> u.lowercase() }) }
+        // Two brands' services on one device (a user's "Nothing Ear" listed Nothing's and another brand's, issue #30) are told apart by the name, never guessed.
+        val only = byService.singleOrNull()
+        // EPOS' headsets open the same serial service as Sennheiser's Nautilus headphones (EPOS was Sennheiser's headset line), so a name of EPOS' decides over it.
+        if (only == Maker.SENNHEISER && (EposModels.fromName(n) != null || byName(listOf(Maker.EPOS), n, words)?.value == Maker.EPOS)) return Maker.EPOS
+        if (only != null && only != Maker.ONEPLUS && only != Maker.EDIFIER && only != Maker.QCY) return only
+        // OnePlus's service may sit on other makers' OPPO-based chips (a hypothesis for issue #30), Edifier's search service sits on a QCY MeloBuds A30 (Windows report 2026-12-16) and QCY's JieLi service sits on other JieLi brands, so a name that is another brand's decides over those.
+        if (only == Maker.ONEPLUS || only == Maker.EDIFIER || only == Maker.QCY) return byName(Maker.entries.filter { it != only }, n, words)?.value ?: only
+        return byName(byService.ifEmpty { Maker.entries }, n, words)?.value
     }
 
-    /** Step 2 over [candidates]: a brand word of the name, else the name as a model name; null when neither says. */
-    private fun byName(candidates: List<Maker>, name: String, words: List<String>): Claim? =
-        single(candidates.filter { m -> IdentifyTables.BRAND_WORDS.getValue(m.name).any { w -> containsPhrase(words, words(w)) } })
+    /** Steps 3 to 5 over [candidates]: a brand word of the name, else the name as a model name, else a word that is also a person's name; null when none says. */
+    private fun byName(candidates: List<Maker>, name: String, words: List<String>): Claim? {
+        fun byWord(m: Maker) = IdentifyTables.BRAND_WORDS.getValue(m.name).any { w -> containsPhrase(words, words(w)) }
+        return single(candidates.filter { it.name !in IdentifyTables.WEAK_BRANDS && byWord(it) })
             ?: single(candidates.filter { modelName(it, name) })
+            ?: single(candidates.filter { it.name in IdentifyTables.WEAK_BRANDS && byWord(it) })
+    }
 
     /** The one maker in [makers]; null inside when two or more claim it (left out), and no result when none does. */
     private fun single(makers: List<Maker>): Claim? = when (makers.size) {
@@ -114,7 +120,7 @@ public object Identify {
             // Skullcandy's own serial services: the AT one its Airoha earbuds list and Bragi's RPC one (docs/skullcandy/PROTOCOL.md section 9).
             Maker.SKULLCANDY -> SkullcandyServices.AT.lowercase() in list || SkullcandyServices.RPC.lowercase() in list
             Maker.BEYERDYNAMIC -> BeyerModels.ownService(list) != null
-            Maker.SOUNDPEATS, Maker.JBL, Maker.ONEMORE, Maker.EARFUN, Maker.CAMBRIDGE, Maker.JABRA, Maker.HUAWEI, Maker.BASEUS, Maker.DELL, Maker.FAIRBUDS, Maker.MOONDROP, Maker.TEUFEL, Maker.MOTOROLA, Maker.KZ, Maker.XIAOMI -> false
+            Maker.SOUNDPEATS, Maker.JBL, Maker.ONEMORE, Maker.EARFUN, Maker.CAMBRIDGE, Maker.JABRA, Maker.HUAWEI, Maker.BASEUS, Maker.DELL, Maker.FAIRBUDS, Maker.MOONDROP, Maker.TEUFEL, Maker.MOTOROLA, Maker.KZ, Maker.XIAOMI, Maker.TOZO, Maker.WALKERS, Maker.EPOS -> false
             // Yandex's state service (the same one a Drops earbud lists over GATT on the classic radio, docs/yandex/PROTOCOL.md section 2).
             Maker.YANDEX -> YandexWire.SERVICE.lowercase() in list
         }
@@ -149,6 +155,10 @@ public object Identify {
         Maker.MOTOROLA -> MotorolaModels.fromName(name) != null
         Maker.KZ -> KzModels.fromName(name) != null
         Maker.XIAOMI -> XiaomiModels.fromName(name) != null
+        Maker.TOZO -> TozoModels.fromName(name) != null
+        Maker.WALKERS -> WalkersModels.fromName(name) != null
+        // "C20" and "C50" alone say nothing of the brand: they are EPOS' only with its serial service (above).
+        Maker.EPOS -> EposModels.fromName(name) != null && !name.trim().uppercase().removePrefix("LE-").let { it == "C20" || it == "C50" }
         Maker.SAMSUNG, Maker.BOSE -> false
     }
 

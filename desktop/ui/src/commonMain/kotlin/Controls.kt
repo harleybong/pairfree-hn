@@ -58,7 +58,7 @@ class Slider(private val value: Int, private val min: Int, private val max: Int,
         val c = ctx.canvas
         val cy = y + h / 2f
         c.fillRoundRect(trackLeft(), cy - 2f, trackWidth(), 4f, 2f, t.raised)
-        val f = if (max == min) 0f else (value - min).toFloat() / (max - min)
+        val f = if (max == min) 0f else ((value - min).toFloat() / (max - min)).coerceIn(0f, 1f)
         val mid = if (min < 0 && max > 0) (0 - min).toFloat() / (max - min) else 0f
         val a = min(f, mid)
         val b = max(f, mid)
@@ -121,6 +121,8 @@ class EqGraph(
     private val positions: List<Float>? = null,
     /** The stretch of the plot the picked band mostly acts on, from 0 to 1. */
     private val reach: Pair<Float, Float>? = null,
+    /** The lowest gain the points may be dragged to, when the range is not symmetric (minus [limit] by default). */
+    private val lowest: Int = -limit,
 ) : Clickable(key, editable, {}) {
     private val left = 32f
     private val top = 10f
@@ -157,7 +159,7 @@ class EqGraph(
     }
 
     override fun drag(px: Float, py: Float) {
-        onGain(pressedBand ?: selected, dbAt(py).coerceIn(-limit.toDouble(), limit.toDouble()))
+        onGain(pressedBand ?: selected, dbAt(py).coerceIn(lowest.toDouble(), limit.toDouble()))
     }
 
     override fun draw(ctx: Ctx) {

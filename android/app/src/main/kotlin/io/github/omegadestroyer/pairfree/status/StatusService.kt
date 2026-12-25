@@ -67,6 +67,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -316,7 +317,7 @@ class StatusService : Service() {
     private suspend fun watch() {
         val hub = hub
         var retries = 0
-        combine(hub.connection.status, hub.connection.state, hub.connection.settings) { s, st, groups -> Triple(s, st, groups) }.collect { (status, state, groups) ->
+        combine(hub.connection.status, hub.connection.state, hub.connection.settings) { s, st, groups -> Triple(s, st, groups) }.distinctUntilChanged().collect { (status, state, groups) ->
             val current = device ?: return@collect
             when (status) {
                 is LinkStatus.Idle -> {

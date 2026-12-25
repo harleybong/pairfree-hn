@@ -97,9 +97,9 @@ class WindowsPlatformTest(unittest.TestCase):
 class LinuxPlatformTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.window = read("desktop/linux/src/linuxX64Main/kotlin/AppWindow.kt")
-        cls.main = read("desktop/app/src/linuxX64Main/kotlin/Main.kt")
-        cls.update = read("desktop/linux/src/linuxX64Main/kotlin/SelfUpdate.kt")
+        cls.window = read("desktop/linux/src/linuxMain/kotlin/AppWindow.kt")
+        cls.main = read("desktop/app/src/linuxMain/kotlin/Main.kt")
+        cls.update = read("desktop/linux/src/linuxMain/kotlin/SelfUpdate.kt")
 
     def test_window_860_and_start_and_minimize_and_close_question(self):
         self.assertIn("gtk_window_set_default_size(window.reinterpret(), 860, 720)", self.window)
@@ -116,7 +116,7 @@ class LinuxPlatformTest(unittest.TestCase):
         self.assertIn("onPrimaryStart", self.main)
 
     def test_system_language_by_prefix(self):
-        language = read("desktop/linux/src/linuxX64Main/kotlin/SystemLanguage.kt")
+        language = read("desktop/linux/src/linuxMain/kotlin/SystemLanguage.kt")
         for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
             self.assertIn(f'env("{name}")', language)
         self.assertIn("substringBefore('-')", language)

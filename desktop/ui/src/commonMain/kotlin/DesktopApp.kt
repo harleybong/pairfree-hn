@@ -250,11 +250,20 @@ class DesktopApp(
     val settings: DesktopSettings,
     private val host: Host,
     private val system: () -> SystemColors,
-    private val invalidate: () -> Unit,
+    private val requestFrame: () -> Unit,
     /** Runs a call on the connection where it lives: its own thread, since the connection is not thread safe. */
     private val onConnection: (() -> Unit) -> Unit,
 ) {
     private fun act(block: EarbudsConnection.() -> Unit) = onConnection { connection.block() }
+
+    /** Bursts of changes ask for one frame, not one per change: the flag clears when that frame is drawn. */
+    private var frameAsked = false
+
+    private fun invalidate() {
+        if (frameAsked) return
+        frameAsked = true
+        requestFrame()
+    }
 
     private var tab = Tab.HOME
     private var section = Section.HOME
@@ -576,6 +585,10 @@ class DesktopApp(
             dialog = Dialog(title, body, confirm, false, "") { onConfirm() }
             invalidate()
         },
+        notice = { title, body ->
+            dialog = Dialog(title, body, strings.text("close"), false, "", single = true) { }
+            invalidate()
+        },
         askText = { title, hint, max, confirm, onDone ->
             dialog = Dialog(title, null, confirm, true, "", hint, max) { onDone(it) }
             invalidate()
@@ -634,8 +647,8 @@ class DesktopApp(
     private var eqMessage: String? = null
     private var dialog: Dialog? = null
 
-    /** A question over the window: a name to type, or a confirmation. */
-    private class Dialog(val title: String, val body: String?, val confirm: String, val field: Boolean, var text: String, val hint: String = "", val max: Int = 24, val cancel: String? = null, val onCancel: () -> Unit = {}, val onConfirm: (String) -> Unit) {
+    /** A question over the window: a name to type, or a confirmation; [single] shows only the confirm button. */
+    private class Dialog(val title: String, val body: String?, val confirm: String, val field: Boolean, var text: String, val hint: String = "", val max: Int = 24, val cancel: String? = null, val onCancel: () -> Unit = {}, val single: Boolean = false, val onConfirm: (String) -> Unit) {
         var caret = text.length
     }
 
@@ -801,6 +814,7 @@ class DesktopApp(
     private var measuredAtScale = 1f
 
     fun render(canvas: Canvas, width: Float, height: Float) {
+        frameAsked = false
         try {
             draw(canvas, width, height)
         } finally {
@@ -891,7 +905,11 @@ class DesktopApp(
         )
         d.body?.let { parts += Label(it, t.body, t.secondaryText) }
         if (d.field) parts += TextField(d.text, d.caret, d.hint, true, "dialog_field") {}
-        parts += Row(listOf(Button(d.cancel ?: s.text("cancel"), "dialog_cancel") { d.onCancel(); closeDialog() }, Button(d.confirm, "dialog_ok", primary = true) { confirmDialog() }), 8f)
+        parts += if (d.single) {
+            Row(listOf(Button(d.confirm, "dialog_ok", primary = true) { confirmDialog() }), 8f)
+        } else {
+            Row(listOf(Button(d.cancel ?: s.text("cancel"), "dialog_cancel") { d.onCancel(); closeDialog() }, Button(d.confirm, "dialog_ok", primary = true) { confirmDialog() }), 8f)
+        }
         val box = Panel(Column(parts, 14f), 20f)
         val w = min(420f, width - 48f)
         box.place(ctx, (width - w) / 2f, 0f, w)
@@ -1653,6 +1671,7 @@ class DesktopApp(
                 activeProfile = activeProfile,
                 applyingProfile = applyingProfile,
                 onProfile = { profile -> askProfile(current, profile) },
+                notice = rowCallbacks.notice,
             ).build(
                 wide,
                 // The brand's HOME rows belong on the home: scene and level, transparency
@@ -1676,6 +1695,7 @@ class DesktopApp(
                 DeviceCallbacks(
                     set = { command, payload -> act { set(command, *payload) } },
                     confirm = rowCallbacks.confirm,
+                    notice = rowCallbacks.notice,
                     copyReport = { host.copyText(deviceReport()); reportCopied = true; invalidate() },
                     factoryReset = { act { factoryResetConfirmedByUser() } },
                     openFit = { openPage(FitTestPage(current, strings, theme(), host.tones, { keep -> act { startFitTest(keep) } }, { invalidate() }, { closePage() })) },

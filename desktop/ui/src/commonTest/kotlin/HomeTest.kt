@@ -107,7 +107,7 @@ class HomeTest {
             ),
         )
         val changes = mutableListOf<SettingChange>()
-        val call = RowCallbacks({ changes += it }, { _, _, _, run -> run() }, { _, _, _, _, done -> done("") }, {}, { null }, {})
+        val call = RowCallbacks({ changes += it }, { _, _, _, run -> run() }, { _, _ -> }, { _, _, _, _, done -> done("") }, {}, { null }, {})
         // game_mode is native on the home, so its row is excluded; the rest stays.
         val panels = SettingRows(groups, SettingTab.HOME, SettingWords(strings), strings, theme, RowState(), call, setOf("game_mode")).panels()
         assertEquals(2, panels.size, "noise and ai_matrix panels")
@@ -127,6 +127,7 @@ class HomeTest {
         val call = RowCallbacks(
             change = { changes += it },
             confirm = { _, _, _, run -> confirmations++; run() },
+            notice = { _, _ -> },
             askText = { _, _, _, _, done -> done("") },
             openUrl = {},
             pickFile = { null },

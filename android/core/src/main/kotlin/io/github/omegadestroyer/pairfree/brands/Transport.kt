@@ -79,11 +79,19 @@ class GattSpec(
     /** Write without a response (Sony's HPC characteristic: the app always asks for that type). */
     val writeNoResponse: Boolean = false,
     /**
+     * Write with the type the characteristic itself asks for, as an app that sets none does (Walker's muffs and Suppressor): without a response where the
+     * characteristic offers that, else with one. Android picks its default the same way; Linux's BlueZ picks by itself.
+     */
+    val writeByProperty: Boolean = false,
+    /**
      * A characteristic read once before subscribing whose first two bytes (big-endian) are how many bytes one write may hold; a frame longer than that goes out in
      * chunks, one write at a time (Sony's `WRITABLE_VALUE_LENGTH`, 17 until read).
      */
     val lengthCharacteristic: String? = null,
-    /** Wait this long after the link comes up before asking for the MTU (Sony's app sleeps 1 s, then 50 ms). */
+    /**
+     * Wait this long before asking for the MTU: after the link comes up by default (Sony's app sleeps 1 s, then 50 ms),
+     * or after service discovery when [discoverFirst] is set (TOZO's app waits 500 ms so a spontaneous MTU callback settles first).
+     */
     val mtuDelayMs: Long = 0,
     /** A frame longer than this goes out in pieces of at most this many bytes, one write at a time (Edifier's app chunks to 20). */
     val maxWriteBytes: Int? = null,
@@ -136,6 +144,9 @@ object QcyScanTiming {
 
 /** The local date and time as the system shows them; [weekday] is 0 for Sunday. */
 class LocalTime(val year: Int, val month: Int, val day: Int, val weekday: Int, val hour: Int, val minute: Int, val second: Int, val twentyFourHour: Boolean = true)
+
+/** A TOZO advert: the product's mark, and the sender, which is where the TOZO Tech app connects (its `bleMac`; the classic address is inside the advert). */
+class TozoSighting(val mark: String, val target: LeTarget)
 
 /**
  * The Bluetooth of the system PairFree runs on, as the brands open their channels through it ([BrandSpec.open]): Android's
@@ -235,4 +246,16 @@ interface Transport {
 
     /** Finds the paired address on LE or the single nearby device with an exact name match. */
     suspend fun findNamedLe(names: List<String>, address: String, log: (String) -> Unit): LeTarget?
+
+    /**
+     * Scans for the advert of TOZO earbuds paired at [address], which carries that address, and returns the product mark in it with the device that sent it
+     * (docs/tozo/PROTOCOL.md section 2), or null when none was heard or the system cannot scan. Nothing is kept.
+     */
+    suspend fun findTozoAdvert(address: String, log: (String) -> Unit): TozoSighting? = null
+
+    /**
+     * Scans for the advert of the smart charging case of TOZO earbuds whose id byte is [id] (a batch of 09 to 0C; docs/tozo/PROTOCOL.md section 11) and returns the one
+     * heard loudest, or null when none was heard or the system cannot scan. Only that advert is read and nothing is kept. The desktop systems have none yet.
+     */
+    suspend fun findTozoCase(id: String, log: (String) -> Unit): LeTarget? = null
 }
