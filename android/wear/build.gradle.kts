@@ -48,6 +48,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests.all { it.useJUnitPlatform() }
+    }
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
