@@ -94,7 +94,7 @@ AirPods need Android 17, or one of the few phones on Android 16 that already ope
 
 Sonin has a Wear OS add-on for controlling, from the watch, the earbuds connected to the phone. The phone keeps the Bluetooth control channel and does the work. The watch sends commands and receives live state through the Wear OS data layer between the paired devices, with no account and no polling.
 
-- **Tile.** Battery for the left earbud, case and right earbud where the model reports them, plus one large button that cycles noise cancelling, transparency and noise off. The tile redraws when the phone publishes new state.
+- **Tile.** Battery for the left earbud, case and right earbud where the model reports them, plus one large button that cycles ANC on, transparency and ANC off. The tile redraws when the phone publishes new state.
 - **Watch app.** Noise modes the connected model actually has, game mode where available, and the Game, Music and Street profiles.
 - **Control handed to the PC.** When control is released to the computer, the watch says so and offers **Resume control** to take it back for the phone.
 - **Direct update on the watch.** The watch app has a discreet **Check for updates** button. When tapped, it asks GitHub for the latest release, downloads `sonin-wear-v<version>.apk` with progress, verifies the size and opens the system installer. Internet is used only when you tap it, with no background check.

@@ -7,9 +7,9 @@
     <string name="right_short">Der.</string>
     <string name="anc_on">ANC activado</string>
     <string name="transparency">Transparencia</string>
-    <string name="noise_off">Ruido desactivado</string>
-    <string name="noise_off_short">Des.</string>
-    <string name="anc_short">ANC</string>
+    <string name="anc_off">ANC desactivado</string>
+    <string name="anc_off_short">ANC des.</string>
+    <string name="anc_on_short">ANC act.</string>
     <string name="transparency_short">Transp.</string>
     <string name="tap_cycle_noise">Toca para cambiar de modo</string>
     <string name="game_on">Modo juego activado</string>

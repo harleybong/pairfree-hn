@@ -57,7 +57,7 @@ class SoninTileService : TileService() {
             when (state.noise) {
                 "anc" -> R.string.anc_on
                 "transparency" -> R.string.transparency
-                "off" -> R.string.noise_off
+                "off" -> R.string.anc_off
                 else -> R.string.tap_cycle_noise
             },
         )

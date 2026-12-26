@@ -7,9 +7,9 @@
     <string name="right_short">R</string>
     <string name="anc_on">ANC on</string>
     <string name="transparency">Transparency</string>
-    <string name="noise_off">Noise off</string>
-    <string name="noise_off_short">Off</string>
-    <string name="anc_short">ANC</string>
+    <string name="anc_off">ANC off</string>
+    <string name="anc_off_short">ANC off</string>
+    <string name="anc_on_short">ANC on</string>
     <string name="transparency_short">Transp.</string>
     <string name="tap_cycle_noise">Tap to change mode</string>
     <string name="game_on">Game mode on</string>

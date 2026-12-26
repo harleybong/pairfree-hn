@@ -274,13 +274,14 @@ private fun AppScreen(state: WearState, onNoise: (String) -> Unit, onGame: () ->
                 Pill(
                     label = stringResource(
                         when (mode) {
-                            "anc" -> R.string.anc_short
+                            "anc" -> R.string.anc_on_short
                             "transparency" -> R.string.transparency_short
-                            else -> R.string.noise_off_short
+                            else -> R.string.anc_off_short
                         },
                     ),
                     on = state.noise == mode,
                     small = true,
+                    compact = true,
                 ) { onNoise(mode) }
             }
         }
@@ -313,18 +314,18 @@ private fun PcScreen(state: WearState, onResume: () -> Unit) {
 }
 
 @Composable
-private fun Pill(label: String, on: Boolean, small: Boolean = false, onClick: () -> Unit) {
+private fun Pill(label: String, on: Boolean, small: Boolean = false, compact: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(if (on) Orange else PillBg)
             .clickable(onClick = onClick)
-            .padding(horizontal = if (small) 9.dp else 16.dp, vertical = if (small) 6.dp else 8.dp),
+            .padding(horizontal = if (compact) 6.dp else if (small) 9.dp else 16.dp, vertical = if (small) 6.dp else 8.dp),
     ) {
         Text(
             label,
             color = if (on) Color(0xFF1A1206) else Ink,
-            fontSize = if (small) 12.sp else 13.sp,
+            fontSize = if (compact) 11.sp else if (small) 12.sp else 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
