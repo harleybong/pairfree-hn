@@ -34,16 +34,7 @@ class SoninTileService : TileService() {
                 var state = WearState()
                 for (item in items) {
                     if (item.uri.path == WearLink.STATE_PATH) {
-                        val map = DataMapItem.fromDataItem(item).dataMap
-                        state = WearState(
-                            name = map.getString("name").orEmpty(),
-                            left = map.getInt("left", -1),
-                            caseLevel = map.getInt("case", -1),
-                            right = map.getInt("right", -1),
-                            single = map.getInt("single", -1),
-                            noise = map.getString("noise").orEmpty(),
-                            owner = map.getString("owner").orEmpty().ifEmpty { "none" },
-                        )
+                        state = WearLink.read(DataMapItem.fromDataItem(item).dataMap)
                     }
                 }
                 items.release()
@@ -151,6 +142,11 @@ class SoninTileService : TileService() {
 
         return TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
+            // Safety net behind SoninDataListenerService: after a minute the
+            // system treats the tile as stale and re-requests it when shown,
+            // instead of keeping the first drawing forever. This is not
+            // polling; the listener above is what updates it on change.
+            .setFreshnessIntervalMillis(FRESHNESS_MS)
             .setTileTimeline(
                 androidx.wear.protolayout.TimelineBuilders.Timeline.Builder()
                     .addTimelineEntry(
@@ -225,6 +221,7 @@ class SoninTileService : TileService() {
 
     private companion object {
         const val RESOURCES_VERSION = "1"
+        const val FRESHNESS_MS = 60_000L
         const val ORANGE = 0xFFFF7A1A.toInt()
     }
 }

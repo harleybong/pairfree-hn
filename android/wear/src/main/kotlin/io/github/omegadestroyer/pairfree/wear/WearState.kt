@@ -49,7 +49,7 @@ object WearLink {
         awaitClose { client.removeListener(listener) }
     }
 
-    private fun read(map: com.google.android.gms.wearable.DataMap): WearState = WearState(
+    internal fun read(map: com.google.android.gms.wearable.DataMap): WearState = WearState(
         name = map.getString("name").orEmpty(),
         address = map.getString("address").orEmpty(),
         left = map.getInt("left", -1),

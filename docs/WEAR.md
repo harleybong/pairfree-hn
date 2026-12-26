@@ -7,7 +7,11 @@ has, game mode, active profile, control owner) on the Wear OS data layer
 whenever it changes, and the watch sends commands back. The phone executes
 them through the same short channel as the widget and notification buttons
 (`WidgetService`), with optimistic state on the watch that reverts if the phone
-does not confirm. No polling on either side.
+does not confirm. No polling on either side. On the watch, a data layer
+listener (`SoninDataListenerService`) asks the system to re-render the tile
+the moment a new state arrives, and the tile also carries a one minute
+freshness interval as a safety net, so it never keeps showing the first
+state it was drawn with.
 
 Screens, identical to the approved preview: a tile (brand, name, left, case
 and right battery with orange bars, one button that cycles noise), the app

@@ -32,6 +32,20 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- New state from the phone re-renders the tile at once; without this
+             the tile kept showing the first state it was drawn with. -->
+        <service
+            android:name=".SoninDataListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:scheme="wear"
+                    android:host="*"
+                    android:pathPrefix="/sonin/state" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".SoninTileService"
             android:exported="true"

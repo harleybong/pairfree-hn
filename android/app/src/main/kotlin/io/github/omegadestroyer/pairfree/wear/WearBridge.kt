@@ -65,10 +65,18 @@ object WearBridge {
             state.battery(Command.BATTERY_CASE)?.percent ?: -1
         } else -1
 
+        val profile = device?.let { d ->
+            hub.connection.profileStore(d.address)?.let { store ->
+                io.github.omegadestroyer.pairfree.bluetooth.Profiles
+                    .activeProfile(state, hub.connection.settings.value, store)?.name
+            }
+        }.orEmpty()
+        // Every published field belongs in the signature, profile included:
+        // a change missing here never reaches the watch.
         val signature = listOf(
             device?.address, device?.name, state.batteryLeft, state.batteryCase, state.batteryRight,
             single, noise, noiseModes.joinToString(","), state.switch(Command.GAME_MODE),
-            released, status is LinkStatus.Connected,
+            profile, released, status is LinkStatus.Connected,
         ).joinToString("|")
         if (signature == lastPublished) return
         lastPublished = signature
@@ -83,7 +91,7 @@ object WearBridge {
             dataMap.putString("noise", noise)
             dataMap.putString("noiseModes", noiseModes.joinToString(","))
             dataMap.putInt("game", state.switch(Command.GAME_MODE)?.let { if (it) 1 else 0 } ?: -1)
-            dataMap.putString("profile", device?.let { d -> hub.connection.profileStore(d.address)?.let { store -> io.github.omegadestroyer.pairfree.bluetooth.Profiles.activeProfile(state, hub.connection.settings.value, store)?.name } }.orEmpty())
+            dataMap.putString("profile", profile)
             dataMap.putString("owner", when {
                 device == null -> "none"
                 released -> "pc"
