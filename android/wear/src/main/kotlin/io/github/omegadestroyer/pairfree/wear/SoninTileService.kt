@@ -24,6 +24,8 @@ import com.google.common.util.concurrent.SettableFuture
  * The tile of the approved preview: brand, earbuds name, left, case and right
  * battery with orange bars, and one big button that cycles the noise mode on
  * the phone. State comes from the data layer the phone publishes; no polling.
+ * Vertical rhythm is compact on purpose: on a real Watch6 Classic the hint
+ * line sat half outside the round screen's lower chord and clipped.
  */
 class SoninTileService : TileService() {
 
@@ -94,17 +96,18 @@ class SoninTileService : TileService() {
                     .setColor(argb(0xFFC8CDD6.toInt()))
                     .build(),
             )
-            .addContent(spacer(4f))
+            .addContent(spacer(2f))
             .addContent(
                 Text.Builder(this, state.name.ifEmpty { getString(R.string.no_earbuds) })
                     .setTypography(Typography.TYPOGRAPHY_TITLE3)
                     .setColor(argb(0xFFF2F3F5.toInt()))
                     .setMaxLines(1)
+                    .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
                     .build(),
             )
-            .addContent(spacer(6f))
+            .addContent(spacer(4f))
             .addContent(batteries)
-            .addContent(spacer(10f))
+            .addContent(spacer(6f))
             .addContent(
                 LayoutElementBuilders.Box.Builder()
                     .setModifiers(
@@ -118,7 +121,7 @@ class SoninTileService : TileService() {
                             )
                             .setPadding(
                                 ModifiersBuilders.Padding.Builder()
-                                    .setStart(dp(16f)).setEnd(dp(16f)).setTop(dp(8f)).setBottom(dp(8f))
+                                    .setStart(dp(16f)).setEnd(dp(16f)).setTop(dp(7f)).setBottom(dp(7f))
                                     .build(),
                             )
                             .build(),
@@ -131,10 +134,12 @@ class SoninTileService : TileService() {
                     )
                     .build(),
             )
-            .addContent(spacer(6f))
+            .addContent(spacer(4f))
             .addContent(
                 Text.Builder(this, getString(R.string.tap_cycle_noise))
                     .setTypography(Typography.TYPOGRAPHY_CAPTION2)
+                    .setMaxLines(1)
+                    .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
                     .setColor(argb(0xFF767E8B.toInt()))
                     .build(),
             )
@@ -183,7 +188,7 @@ class SoninTileService : TileService() {
                     .setColor(argb(0xFF9AA1AD.toInt()))
                     .build(),
             )
-            .addContent(spacer(4f))
+            .addContent(spacer(3f))
             .addContent(
                 LayoutElementBuilders.Box.Builder()
                     .setWidth(dp(34f)).setHeight(dp(4f))
