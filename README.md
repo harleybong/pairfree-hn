@@ -1,4 +1,4 @@
-# Sonin: open-source app for earbuds and headphones, on Android, Windows and Linux
+# Sonin: open-source app for earbuds and headphones, on Android, Wear OS, Windows and Linux
 
 **Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream main after v0.32.0 (the unreleased 0.33.0 and 0.34.0 work, head 629c134).** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
 
@@ -8,6 +8,7 @@ Sonin is a fork of the original PairFree, kept in sync with it every week. The p
 
 - **Look and navigation.** A graphite and orange interface, a smart bottom bar that shows only what fits the current state and animates when the context changes, a tablet layout from 600dp, and a Windows program that mirrors the Android screens.
 - **Quick access.** Quick shortcuts on the home screen, with noise cancelling (ANC) and game mode right on Home, plus profiles, automation by time and place on Android and when a game opens on Android and Windows, home screen widgets and a status notification.
+- **Wear OS companion.** A watch add-on with a tile and a full app for the earbuds connected to the phone: battery by part, noise control, game mode, profiles and taking control back from the PC. It updates itself directly on the watch. See [Sonin on Wear OS](#sonin-on-wear-os).
 - **Battery forecast.** A learned estimate of the time left and the time to full charge, based on real use of each device, not a fixed factor.
 - **QCY firmware panel.** A Firmware panel for QCY earbuds that checks the official QCY source when you tap it and sends you to the official app to update. Sonin does not flash firmware itself.
 - **Three languages from the fork.** Brazilian Portuguese, English and Spanish, following the system language with a manual choice in Settings. The other translations from the original stay available too, including French, which the original completed in v0.31.0.
@@ -81,12 +82,25 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | | |
 |---|---|
 | **Android** 12 or later | The release APK (`pairfreehn-v<version>.apk`) from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest), or the debug APK (its id ends in `.dev`, so it installs next to the release app) for testers |
+| **Wear OS** 3 or later | The watch add-on (`sonin-wear-v<version>.apk`) from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest). It works with Sonin on the paired phone. See [Sonin on Wear OS](#sonin-on-wear-os). |
 | **Windows** 10 or 11, 64-bit | `sonin-v<version>-setup.exe` (installer) or portable `Sonin.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball or AppImage yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v3.2.1. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v3.2.2. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
+
+## Sonin on Wear OS
+
+Sonin has a Wear OS add-on for controlling, from the watch, the earbuds connected to the phone. The phone keeps the Bluetooth control channel and does the work. The watch sends commands and receives live state through the Wear OS data layer between the paired devices, with no account and no polling.
+
+- **Tile.** Battery for the left earbud, case and right earbud where the model reports them, plus one large button that cycles noise cancelling, transparency and noise off. The tile redraws when the phone publishes new state.
+- **Watch app.** Noise modes the connected model actually has, game mode where available, and the Game, Music and Street profiles.
+- **Control handed to the PC.** When control is released to the computer, the watch says so and offers **Resume control** to take it back for the phone.
+- **Direct update on the watch.** The watch app has a discreet **Check for updates** button. When tapped, it asks GitHub for the latest release, downloads `sonin-wear-v<version>.apk` with progress, verifies the size and opens the system installer. Internet is used only when you tap it, with no background check.
+- **Languages.** Brazilian Portuguese, English and Spanish, following the watch system language.
+
+First installation is outside the Play Store, so install `sonin-wear-v<version>.apk` once with a sideload tool such as Wear Installer 2 or with wireless debugging and ADB. After that, updates can be installed directly on the watch from the button above. Technical details are in [docs/WEAR.md](docs/WEAR.md).
 
 ## Why PairFree
 

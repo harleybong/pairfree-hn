@@ -5,7 +5,7 @@ plugins {
 
 // Sonin on the watch (docs/WEAR.md): same package and signature as the phone app,
 // so the Wear OS data layer pairs them. It never talks to the earbuds and has no
-// internet permission; commands go to the phone, which executes them.
+// internet only when the user taps Update; earbud commands go to the phone, which executes them.
 android {
     namespace = "io.github.omegadestroyer.pairfree.wear"
     compileSdk = 37
@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.omegadestroyer.pairfree"
         minSdk = 30
         targetSdk = 37
-        versionCode = 3002001
-        versionName = "3.2.1"
+        versionCode = 3002002
+        versionName = "3.2.2"
     }
 
     val releaseStore = providers.gradleProperty("soundpeter.storeFile").orNull
@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.wear.compose.foundation)
     implementation(libs.wear.compose.material3)
     implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
     implementation(libs.play.services.wearable)
     implementation(libs.wear.tiles)

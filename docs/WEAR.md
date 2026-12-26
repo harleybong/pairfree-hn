@@ -18,8 +18,16 @@ and right battery with orange bars, one button that cycles noise), the app
 (connected on phone, the three noise modes the model has, game mode when the
 earbuds have it, Game/Music/Street profiles) and the PC control screen with
 Resume control. Only what the connected earbuds have is shown. Portuguese,
-English and Spanish, following the system. No internet permission, no
-account, no telemetry.
+English and Spanish, following the system. No account and no telemetry.
+
+Direct update in the watch app: a discreet Update button at the bottom of
+the app screen. Internet is used only when the user taps it. It asks GitHub
+for the latest release, downloads that release's exact `sonin-wear-vX.Y.Z.apk`
+asset with progress, verifies the downloaded size, and hands the file to
+Android's installer. If Android has not allowed Sonin to install packages,
+the watch opens the unknown-sources screen and resumes with the same
+downloaded APK when the user returns and allows it. Failure shows an error
+with Try again. No polling and no background check.
 
 ## Google services and F-Droid
 

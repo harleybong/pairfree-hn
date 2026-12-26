@@ -21,4 +21,13 @@
     <string name="resume_control">Resume control</string>
     <string name="no_earbuds">No earbuds connected on the phone</string>
     <string name="open_phone">Open Sonin on the phone</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_up_to_date">Up to date</string>
+    <string name="update_downloading">Downloading %1$s · %2$d%%</string>
+    <string name="update_downloading_unknown">Downloading %1$s…</string>
+    <string name="update_failed">Failed. Check connection.</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_allow_install">Allow installs</string>
+    <string name="update_install">Install %1$s</string>
 </resources>

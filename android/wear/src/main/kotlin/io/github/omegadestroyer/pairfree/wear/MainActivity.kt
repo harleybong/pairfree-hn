@@ -20,7 +20,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,8 +37,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.wear.compose.material3.Text
+import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // Identical to the approved preview (sonin-relogio.html): graphite radial, orange
 // only on the live state, brand SONIN. with the orange dot.
@@ -112,7 +120,131 @@ private fun SoninWatch() {
                     },
                 )
             }
+            UpdateControl()
         }
+    }
+}
+
+private sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Downloading(val version: String, val percent: Int?) : UpdateState
+    data class Ready(val version: String, val file: File, val needsPermission: Boolean) : UpdateState
+    data object Failed : UpdateState
+}
+
+@Composable
+private fun UpdateControl() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var installWhenAllowed by remember { mutableStateOf(false) }
+    val currentState by rememberUpdatedState(state)
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun openInstaller(file: File) {
+        runCatching { context.startActivity(WearUpdates.installerIntent(context, file)) }
+            .onFailure { state = UpdateState.Failed }
+    }
+
+    // Returning from the unknown-sources screen resumes the same downloaded
+    // APK at once; no second download and no polling while away.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && installWhenAllowed) {
+                val ready = currentState as? UpdateState.Ready
+                if (ready != null && WearUpdates.canInstall(context)) {
+                    installWhenAllowed = false
+                    state = ready.copy(needsPermission = false)
+                    openInstaller(ready.file)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun installOrAsk(file: File, version: String) {
+        if (WearUpdates.canInstall(context)) {
+            state = UpdateState.Ready(version, file, needsPermission = false)
+            openInstaller(file)
+        } else {
+            state = UpdateState.Ready(version, file, needsPermission = true)
+            installWhenAllowed = true
+            runCatching { context.startActivity(WearUpdates.installPermissionIntent(context)) }
+                .onFailure { state = UpdateState.Failed }
+        }
+    }
+
+    fun start() {
+        val ready = state as? UpdateState.Ready
+        if (ready != null && ready.file.isFile) {
+            installOrAsk(ready.file, ready.version)
+            return
+        }
+        state = UpdateState.Checking
+        scope.launch {
+            runCatching {
+                val release = WearUpdates.fetchLatest()
+                if (!WearUpdates.isNewer(release.version, WearUpdates.currentVersion(context))) {
+                    state = UpdateState.UpToDate
+                    return@launch
+                }
+                state = UpdateState.Downloading(release.version, null)
+                val file = WearUpdates.download(context, release) { percent ->
+                    state = UpdateState.Downloading(release.version, percent)
+                }
+                installOrAsk(file, release.version)
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                state = UpdateState.Failed
+            }
+        }
+    }
+
+    val busy = state is UpdateState.Checking || state is UpdateState.Downloading
+    val label = when (val current = state) {
+        UpdateState.Idle -> stringResource(R.string.update_check)
+        UpdateState.Checking -> stringResource(R.string.update_checking)
+        UpdateState.UpToDate -> stringResource(R.string.update_up_to_date)
+        is UpdateState.Downloading -> if (current.percent == null) {
+            stringResource(R.string.update_downloading_unknown, current.version)
+        } else {
+            stringResource(R.string.update_downloading, current.version, current.percent)
+        }
+        is UpdateState.Ready -> if (current.needsPermission) {
+            stringResource(R.string.update_allow_install)
+        } else {
+            stringResource(R.string.update_install, current.version)
+        }
+        UpdateState.Failed -> stringResource(R.string.update_retry)
+    }
+    if (state is UpdateState.Failed) {
+        Text(
+            stringResource(R.string.update_failed), color = Muted, fontSize = 10.sp,
+            modifier = Modifier.width(170.dp),
+            textAlign = TextAlign.Center, maxLines = 2,
+        )
+    }
+    val downloading = state as? UpdateState.Downloading
+    if (downloading?.percent != null) {
+        Box(Modifier.width(120.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF2B2F37))) {
+            Box(
+                Modifier.width((120 * downloading.percent.coerceIn(0, 100) / 100).dp)
+                    .height(4.dp).background(Orange),
+            )
+        }
+    }
+    Box(
+        Modifier.clip(RoundedCornerShape(999.dp)).background(PillBg)
+            .clickable(enabled = !busy) { start() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            label, color = if (busy) Muted else Ink, fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center,
+        )
     }
 }
 

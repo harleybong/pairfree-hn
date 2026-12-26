@@ -21,4 +21,13 @@
     <string name="resume_control">Retomar controle</string>
     <string name="no_earbuds">Nenhum fone conectado no celular</string>
     <string name="open_phone">Abra o Sonin no celular</string>
+    <string name="update_check">Verificar atualização</string>
+    <string name="update_checking">Verificando…</string>
+    <string name="update_up_to_date">Atualizado</string>
+    <string name="update_downloading">Baixando %1$s · %2$d%%</string>
+    <string name="update_downloading_unknown">Baixando %1$s…</string>
+    <string name="update_failed">Falhou. Confira a conexão.</string>
+    <string name="update_retry">Tentar de novo</string>
+    <string name="update_allow_install">Permitir instalação</string>
+    <string name="update_install">Instalar %1$s</string>
 </resources>
