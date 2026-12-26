@@ -104,7 +104,7 @@ jobs:
         working-directory: android
         # The build enables the configuration cache; leave it out here until the
         # generated resources and the desktop pkg-config probes are cache-safe.
-        run: ./gradlew :protocol:test :app:testDebugUnitTest :app:lintDebug :wear:assembleDebug :wear:lintDebug --no-configuration-cache --stacktrace
+        run: ./gradlew :protocol:test :app:testDebugUnitTest :app:lintDebug :wear:testDebugUnitTest :wear:assembleDebug :wear:lintDebug --no-configuration-cache --stacktrace
 
   desktop:
     name: Desktop tests (Linux)

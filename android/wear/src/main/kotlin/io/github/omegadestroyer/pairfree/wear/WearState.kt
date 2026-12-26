@@ -25,7 +25,10 @@ data class WearState(
     val owner: String = "none",
     val connected: Boolean = false,
 ) {
-    val hasEarbuds: Boolean get() = name.isNotEmpty() && owner != "none"
+    // A name and battery alone are only a stale data item. Earbuds are present
+    // only when the phone confirms the control channel, or confirms sound is
+    // still on the phone while control is released to the PC.
+    val hasEarbuds: Boolean get() = name.isNotEmpty() && (connected || owner == "pc")
 }
 
 object WearLink {

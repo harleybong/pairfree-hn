@@ -11,7 +11,7 @@
     <string name="noise_off_short">Des.</string>
     <string name="anc_short">ANC</string>
     <string name="transparency_short">Transp.</string>
-    <string name="tap_cycle_noise">toca para cambiar el ruido</string>
+    <string name="tap_cycle_noise">Toca para cambiar de modo</string>
     <string name="game_on">Modo juego activado</string>
     <string name="game_off">Modo juego desactivado</string>
     <string name="profile_game">Juego</string>

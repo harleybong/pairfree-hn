@@ -98,51 +98,70 @@ class SoninTileService : TileService() {
             )
             .addContent(spacer(2f))
             .addContent(
-                Text.Builder(this, state.name.ifEmpty { getString(R.string.no_earbuds) })
+                Text.Builder(
+                    this,
+                    if (state.hasEarbuds) state.name else getString(R.string.no_earbuds),
+                )
                     .setTypography(Typography.TYPOGRAPHY_TITLE3)
                     .setColor(argb(0xFFF2F3F5.toInt()))
                     .setMaxLines(1)
                     .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
                     .build(),
             )
-            .addContent(spacer(4f))
-            .addContent(batteries)
-            .addContent(spacer(6f))
-            .addContent(
-                LayoutElementBuilders.Box.Builder()
-                    .setModifiers(
-                        ModifiersBuilders.Modifiers.Builder()
-                            .setClickable(clickable)
-                            .setBackground(
-                                ModifiersBuilders.Background.Builder()
-                                    .setColor(argb(if (state.noise == "anc") ORANGE else 0xFF1C1F25.toInt()))
-                                    .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(999f)).build())
+            .apply {
+                if (!state.hasEarbuds) {
+                    // Never dress a stale data item as live earbuds: no name,
+                    // battery, noise button or hint until the phone confirms.
+                    addContent(spacer(6f))
+                    addContent(
+                        Text.Builder(this@SoninTileService, getString(R.string.open_phone))
+                            .setTypography(Typography.TYPOGRAPHY_CAPTION2)
+                            .setMaxLines(1)
+                            .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
+                            .setColor(argb(0xFF767E8B.toInt()))
+                            .build(),
+                    )
+                } else {
+                    addContent(spacer(4f))
+                    addContent(batteries)
+                    addContent(spacer(6f))
+                    addContent(
+                        LayoutElementBuilders.Box.Builder()
+                            .setModifiers(
+                                ModifiersBuilders.Modifiers.Builder()
+                                    .setClickable(clickable)
+                                    .setBackground(
+                                        ModifiersBuilders.Background.Builder()
+                                            .setColor(argb(if (state.noise == "anc") ORANGE else 0xFF1C1F25.toInt()))
+                                            .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(999f)).build())
+                                            .build(),
+                                    )
+                                    .setPadding(
+                                        ModifiersBuilders.Padding.Builder()
+                                            .setStart(dp(16f)).setEnd(dp(16f)).setTop(dp(7f)).setBottom(dp(7f))
+                                            .build(),
+                                    )
                                     .build(),
                             )
-                            .setPadding(
-                                ModifiersBuilders.Padding.Builder()
-                                    .setStart(dp(16f)).setEnd(dp(16f)).setTop(dp(7f)).setBottom(dp(7f))
+                            .addContent(
+                                Text.Builder(this@SoninTileService, noiseLabel)
+                                    .setTypography(Typography.TYPOGRAPHY_BUTTON)
+                                    .setColor(argb(if (state.noise == "anc") 0xFF1A1206.toInt() else 0xFFF2F3F5.toInt()))
                                     .build(),
                             )
                             .build(),
                     )
-                    .addContent(
-                        Text.Builder(this, noiseLabel)
-                            .setTypography(Typography.TYPOGRAPHY_BUTTON)
-                            .setColor(argb(if (state.noise == "anc") 0xFF1A1206.toInt() else 0xFFF2F3F5.toInt()))
+                    addContent(spacer(4f))
+                    addContent(
+                        Text.Builder(this@SoninTileService, getString(R.string.tap_cycle_noise))
+                            .setTypography(Typography.TYPOGRAPHY_CAPTION2)
+                            .setMaxLines(1)
+                            .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
+                            .setColor(argb(0xFF767E8B.toInt()))
                             .build(),
                     )
-                    .build(),
-            )
-            .addContent(spacer(4f))
-            .addContent(
-                Text.Builder(this, getString(R.string.tap_cycle_noise))
-                    .setTypography(Typography.TYPOGRAPHY_CAPTION2)
-                    .setMaxLines(1)
-                    .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
-                    .setColor(argb(0xFF767E8B.toInt()))
-                    .build(),
-            )
+                }
+            }
             .build()
 
         return TileBuilders.Tile.Builder()

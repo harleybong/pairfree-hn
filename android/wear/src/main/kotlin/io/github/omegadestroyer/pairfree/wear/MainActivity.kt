@@ -102,7 +102,7 @@ private fun SoninWatch() {
                     Text(stringResource(R.string.open_phone), color = Faint, fontSize = 10.sp, textAlign = TextAlign.Center)
                 }
                 state.owner == "pc" -> PcScreen(state) {
-                    optimistic = state.copy(owner = "phone")
+                    optimistic = state.copy(owner = "phone", connected = true)
                     WearLink.send(context, "resume")
                 }
                 else -> AppScreen(state,

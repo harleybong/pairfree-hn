@@ -11,7 +11,7 @@
     <string name="noise_off_short">Off</string>
     <string name="anc_short">ANC</string>
     <string name="transparency_short">Transp.</string>
-    <string name="tap_cycle_noise">tap to cycle noise</string>
+    <string name="tap_cycle_noise">Tap to change mode</string>
     <string name="game_on">Game mode on</string>
     <string name="game_off">Game mode off</string>
     <string name="profile_game">Game</string>
