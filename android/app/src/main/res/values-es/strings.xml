@@ -4058,8 +4058,8 @@
     <string name="automation_notice_dismiss">No mostrar de nuevo para esta regla</string>
     <string name="desktop_update_cancelled">La descarga de la actualización se canceló.</string>
     <string name="desktop_tray_title">Bandeja</string>
-    <string name="desktop_tray_battery_note">Un icono de batería para cada auricular, izquierdo y derecho, mientras el control está conectado aquí. Desconectado, ningún icono queda en la bandeja.</string>
-    <string name="desktop_tray_case_icon">Icono del estuche en la bandeja</string>
+    <string name="desktop_tray_battery_note">Un solo icono en la bandeja, con los dos auriculares juntos, mientras el control está conectado aquí. Al pasar el mouse se ven izquierdo, derecho y estuche. Desconectado, ningún icono queda en la bandeja.</string>
+    <string name="desktop_tray_battery_icon">Batería en la bandeja</string>
     <string name="desktop_forget_device">Olvidar</string>
     <string name="desktop_forget_title">¿Olvidar %1$s?</string>
     <string name="desktop_forget_body">La vinculación de %1$s con este ordenador se elimina. Para usarlos de nuevo, vincúlalos en los ajustes de Bluetooth del ordenador.</string>
@@ -4354,6 +4354,8 @@
     <string name="handoff_popup_take">Traer al teléfono</string>
     <string name="handoff_popup_later">Ahora no</string>
     <string name="handoff_release_failed">El ordenador no soltó el canal de control. Sigue donde está.</string>
+    <string name="handoff_not_paired">Ningún ordenador emparejado para el cambio de control todavía. Emparejalo en Ajustes, en la misma red de casa, e inténtalo de nuevo.</string>
+    <string name="handoff_retry">Intentar de nuevo</string>
     <string name="handoff_token_rejected">El ordenador ya no acepta este teléfono. Empareja de nuevo en Ajustes para usar el cambio de control.</string>
     <string name="forget_device">Olvidar dispositivo</string>
     <string name="forget_device_title">¿Olvidar %1$s?</string>

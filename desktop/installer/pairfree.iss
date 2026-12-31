@@ -14,7 +14,7 @@
 #define MyAppName "Sonin"
 #define MyAppExeName "Sonin.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "3.3.2"
+  #define MyAppVersion "3.3.3"
 #endif
 #define MyAppPublisher "Sonin"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"

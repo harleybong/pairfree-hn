@@ -46,8 +46,8 @@
     <string name="preview_multipoint_note">PC and phone at the same time</string>
     <string name="eq_note_brand">0 dB on every band is the earbuds’ own tuning. The earbuds cannot report their EQ, so each time Sonin connects it puts back the one this computer last set, as %1$s does.</string>
     <string name="desktop_tray_title">Tray</string>
-    <string name="desktop_tray_battery_note">One battery icon for each earbud, left and right, while the control is connected here. Disconnected, no icon stays in the tray.</string>
-    <string name="desktop_tray_case_icon">Case icon in the tray</string>
+    <string name="desktop_tray_battery_note">One tray icon with both earbuds together while the control is connected here. Hovering shows left, right and case. Disconnected, no icon stays in the tray.</string>
+    <string name="desktop_tray_battery_icon">Battery in the tray</string>
     <string name="desktop_forget_device">Forget</string>
     <string name="desktop_forget_title">Forget %1$s?</string>
     <string name="desktop_forget_body">The pairing of %1$s with this computer is removed. To use them again, pair them in the computer’s Bluetooth settings.</string>

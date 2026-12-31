@@ -1180,7 +1180,7 @@ class DesktopApp(
         val updateChannel: InstallChannel,
         val writeError: String?,
         val notes: List<String>,
-        val trayCaseIcon: Boolean,
+        val trayBatteryIcon: Boolean,
         val handoffEnabled: Boolean,
         val handoffFailed: Boolean,
         val handoffCode: String?,
@@ -1328,6 +1328,9 @@ class DesktopApp(
                     batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
                 }
             }
+            if (host.canForgetDevice) {
+                lines += Button(strings.text("desktop_forget_device"), "forget_${d.address}") { askForget(d) }
+            }
             Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
         }
         val tabs = Tab.entries.map { t ->
@@ -1414,9 +1417,6 @@ class DesktopApp(
                         theme.labelFont, theme.accent, caps = true,
                     ),
                 )
-                if (host.canForgetDevice) {
-                    lines += Button(s.text("desktop_forget_device"), "forget_${d.address}") { askForget(d) }
-                }
                 Card(Column(lines, 6f), "device_${d.address}", selected) { select(d) } as Widget
             }
             val rows = cards.chunked(2).map { row ->
@@ -1756,6 +1756,9 @@ class DesktopApp(
             if (selected && (soundOnly(d, status) || trayLive(d))) {
                 val shown = if (soundOnly(d, status)) lastReadingState(d) else state
                 batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
+            }
+            if (host.canForgetDevice) {
+                lines += Button(s.text("desktop_forget_device"), "forget_${d.address}") { askForget(d) }
             }
             Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
         }
@@ -2491,7 +2494,7 @@ class DesktopApp(
             host.updateChannel,
             settings.writeError,
             settings.notes,
-            settings.trayCaseIcon,
+            settings.trayBatteryIcon,
             settings.handoffEnabled,
             handoffFailed,
             if (settings.handoffEnabled) handoff.code() else null,
@@ -2582,7 +2585,7 @@ class DesktopApp(
                         listOf(
                             label(s.text("desktop_tray_title")),
                             Label(s.text("desktop_tray_battery_note"), theme.small, theme.secondaryText),
-                            toggle("tray_case", "desktop_tray_case_icon", settings.trayCaseIcon) { settings.trayCaseIcon = it },
+                            toggle("tray_battery", "desktop_tray_battery_icon", settings.trayBatteryIcon) { settings.trayBatteryIcon = it },
                         ),
                         10f,
                     ),
@@ -2964,12 +2967,11 @@ class DesktopApp(
     }
 
     /**
-     * The tray battery icons, one per part: left and right by default, the case only where Settings
-     * asks for it, the single battery for headphones and a speaker. Live readings only: disconnected,
-     * released or still connecting, there are no icons, so no old percentage stands in the tray.
-     * Windows makes one tray icon of each; Linux composites them into its one StatusNotifier icon.
+     * The one combined tray battery icon: earbud drawing with both percentages together, case in
+     * the tooltip only. Live readings only, so no old percentage stands in the tray disconnected.
      */
     fun trayBatteryIcons(): List<TrayBatteryIcon> {
+        if (!settings.trayBatteryIcon) return emptyList()
         val d = device ?: return emptyList()
         if (!trayLive(d)) return emptyList()
         val state = connection.state.value
@@ -2978,27 +2980,17 @@ class DesktopApp(
             Form.EARBUDS -> listOf(
                 Triple(TrayBatteryPart.LEFT, Command.BATTERY_LEFT, "left"),
                 Triple(TrayBatteryPart.RIGHT, Command.BATTERY_RIGHT, "right"),
-            ) + if (settings.trayCaseIcon) {
-                listOf(Triple(TrayBatteryPart.CASE, Command.BATTERY_CASE, "case_label"))
-            } else {
-                emptyList()
-            }
+                Triple(TrayBatteryPart.CASE, Command.BATTERY_CASE, "case_label"),
+            )
             else -> listOf(Triple(TrayBatteryPart.SINGLE, Command.BATTERY_LEFT, "battery"))
         }
-        return parts.mapNotNull { (part, command, nameKey) ->
+        val readings = parts.mapNotNull { (part, command, nameKey) ->
             val reading = state.battery(command) ?: return@mapNotNull null
-            // Steps stay steps: an icon percentage is never invented from a fifths reading.
             if (!reading.isPercent) return@mapNotNull null
             val percent = reading.level ?: return@mapNotNull null
-            val label = strings.text(nameKey)
-            renderTrayBatteryIcon(
-                part = part,
-                label = label,
-                percent = percent,
-                charging = reading.charging == true,
-                letter = if (part == TrayBatteryPart.SINGLE) null else label.firstOrNull()?.uppercaseChar(),
-            )
+            TrayBatteryReading(part, strings.text(nameKey), percent, reading.charging == true)
         }
+        return listOfNotNull(renderCombinedTrayBatteryIcon(d.name, readings, strings.text("battery_charging")))
     }
 
     /**

@@ -43,8 +43,8 @@
     <string name="preview_multipoint_note">PC e celular ao mesmo tempo</string>
     <string name="eq_note_brand">0 dB em todas as bandas é a calibração original dos fones. Os fones não conseguem informar o EQ deles, então cada vez que o Sonin conecta ele recoloca o último que este computador definiu, como faz o %1$s.</string>
     <string name="desktop_tray_title">Bandeja</string>
-    <string name="desktop_tray_battery_note">Um ícone de bateria para cada fone, esquerdo e direito, enquanto o controle está conectado aqui. Desconectado, nenhum ícone fica na bandeja.</string>
-    <string name="desktop_tray_case_icon">Ícone do estojo na bandeja</string>
+    <string name="desktop_tray_battery_note">Um ícone só na bandeja, com os dois fones juntos, enquanto o controle está conectado aqui. Passar o mouse mostra esquerdo, direito e estojo. Desconectado, nenhum ícone fica na bandeja.</string>
+    <string name="desktop_tray_battery_icon">Bateria na bandeja</string>
     <string name="desktop_forget_device">Esquecer</string>
     <string name="desktop_forget_title">Esquecer %1$s?</string>
     <string name="desktop_forget_body">O pareamento de %1$s com este computador é removido. Para usar de novo, pareie nas configurações de Bluetooth do computador.</string>

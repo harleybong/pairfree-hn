@@ -29,6 +29,8 @@ import io.github.omegadestroyer.pairfree.capture.BugReport
 import io.github.omegadestroyer.pairfree.handoff.HandoffClient
 import io.github.omegadestroyer.pairfree.handoff.HandoffMode
 import io.github.omegadestroyer.pairfree.handoff.HandoffProtocol
+import io.github.omegadestroyer.pairfree.handoff.HandoffResume
+import io.github.omegadestroyer.pairfree.handoff.HandoffResumeAction
 import io.github.omegadestroyer.pairfree.handoff.HandoffSettings
 import io.github.omegadestroyer.pairfree.capture.Capture
 import io.github.omegadestroyer.pairfree.capture.CaptureResult
@@ -129,7 +131,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
     fun setHandoffMode(mode: HandoffMode) { handoffSettings.mode = mode }
     fun handoffHost(): String? = handoffSettings.host
     fun unpairHandoff() = handoffSettings.unpair()
-    fun clearHandoffNotice() { _handoffNotice.value = null }
+    fun clearHandoffNotice() { _handoffNotice.value = null; handoffRetryDevice = null }
+
+    /** Device a failed manual resume can retry from its error dialog. */
+    var handoffRetryDevice: Paired? = null
+        private set
 
     /** Pairs with the computer at [host] by the code its Settings shows; [onResult] runs on the main thread. */
     fun pairHandoff(host: String, code: String, onResult: (HandoffPairResult) -> Unit) {
@@ -179,12 +185,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
                         handoffSettings.unpair()
                         _handoffNotice.value = HandoffNotice.TOKEN_REJECTED
                     } else {
-                        handoffDeclinedAddress = device.address
+                        handoffRetryDevice = device
                         _handoffNotice.value = HandoffNotice.RELEASE_FAILED
                     }
                 }
                 else -> {
-                    handoffDeclinedAddress = device.address
+                    handoffRetryDevice = device
                     _handoffNotice.value = HandoffNotice.RELEASE_FAILED
                 }
             }
@@ -512,8 +518,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
     }
 
     fun connect(device: Paired) {
-        if (_handoffPrompt.value?.address == device.address || handoffBusy) return
+        if (_handoffPrompt.value?.address == device.address) { acceptHandoff(); return }
+        // Sound on the computer, control held there: a plain connect cannot take a QCY channel
+        // that stopped advertising, and used to fail with nothing on screen. Ask it to let go.
+        if (device.brand == Brand.QCY && hub.audio.connected(device.address) != true &&
+            handoffSettings.host != null && handoffSettings.token != null
+        ) {
+            resumeControl(device)
+            return
+        }
         connectWithHandoff(device, opening = false)
+    }
+
+    /**
+     * "Resume control" pressed by hand: always ask the paired computer to let go first, whatever
+     * the opening mode and wherever sound is. No paired computer, a busy request or a computer
+     * that does not answer all say so on screen with a retry, never nothing.
+     */
+    fun resumeControl(device: Paired) {
+        val host = handoffSettings.host
+        val token = handoffSettings.token
+        when (HandoffResume.decide(host != null && token != null, handoffBusy)) {
+            HandoffResumeAction.BUSY -> {
+                handoffRetryDevice = device
+                _handoffNotice.value = HandoffNotice.RELEASE_FAILED
+            }
+            HandoffResumeAction.NOT_PAIRED -> {
+                handoffRetryDevice = device
+                _handoffNotice.value = HandoffNotice.NOT_PAIRED
+            }
+            HandoffResumeAction.ASK_COMPUTER -> {
+                handoffDeclinedAddress = null
+                handoffBusy = true
+                viewModelScope.launch {
+                    val answer = withContext(Dispatchers.IO) { handoffClient.ping(host!!, token!!) }
+                    handoffBusy = false
+                    val pong = answer as? HandoffProtocol.Answer.Pong
+                    when {
+                        pong?.held == true -> releaseFromComputer(device)
+                        pong != null -> connectNow(device)
+                        answer is HandoffProtocol.Answer.Error && answer.code == "BAD_TOKEN" -> {
+                            handoffSettings.unpair()
+                            handoffRetryDevice = device
+                            _handoffNotice.value = HandoffNotice.TOKEN_REJECTED
+                        }
+                        else -> {
+                            handoffRetryDevice = device
+                            _handoffNotice.value = HandoffNotice.RELEASE_FAILED
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Retry from the handoff error dialog. */
+    fun retryHandoff() {
+        val device = handoffRetryDevice ?: return
+        _handoffNotice.value = null
+        handoffRetryDevice = null
+        resumeControl(device)
     }
 
     @SuppressLint("MissingPermission") // only reachable once the permission is granted
@@ -831,7 +895,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
 
     private fun checkPermission(): Boolean = hub.hasPermission()
 
-    enum class HandoffNotice { RELEASE_FAILED, TOKEN_REJECTED }
+    enum class HandoffNotice { RELEASE_FAILED, TOKEN_REJECTED, NOT_PAIRED }
     enum class HandoffPairResult { PAIRED, BAD_CODE, LOCKED, NOT_LAN, FAILED }
 
     private companion object {

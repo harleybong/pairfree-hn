@@ -64,6 +64,22 @@ class TrayBatteryTest {
     }
 
     @Test
+    fun combinedIconReadsBothSidesAndTipNamesCase() {
+        val icon = assertNotNull(renderCombinedTrayBatteryIcon(
+            "QCY MeloBuds A30",
+            listOf(
+                TrayBatteryReading(TrayBatteryPart.LEFT, "Esquerdo", 100, false),
+                TrayBatteryReading(TrayBatteryPart.RIGHT, "Direito", 100, false),
+                TrayBatteryReading(TrayBatteryPart.CASE, "Estojo", 82, false),
+            ),
+            "carregando",
+        ))
+        assertEquals("100 · 100", icon.displayText)
+        assertEquals("QCY MeloBuds A30 · Esquerdo 100% · Direito 100% · Estojo 82%", icon.tip("x", "y"))
+        assertEquals(32 * 32 * 4, icon.rgba.size)
+    }
+
+    @Test
     fun refreshIsFastWhileWaitingAndSlowInTheTray() {
         assertEquals(1_000, adaptiveDeviceRefreshMs(windowVisible = true, windowShown = true, connected = false, released = false, hasDevice = true))
         assertEquals(3_000, adaptiveDeviceRefreshMs(windowVisible = true, windowShown = true, connected = true, released = false, hasDevice = true))
