@@ -4355,7 +4355,7 @@
     <string name="desktop_handoff_released_body">The phone asked and this computer let go of %1$s’s control channel.</string>
     <string name="language_es_CO" translatable="false">Español (Colombia)</string>
     <string name="handoff_title">Control handoff with the computer</string>
-    <string name="handoff_note">On the same home network, Sonin can ask your computer to let go of the QCY earbuds' control channel when you open the app. Pair with the address and code in Sonin on the computer.</string>
+    <string name="handoff_note">On the same home network, Sonin can ask your computer to let go of the QCY earbuds’ control channel when you open the app. Pair with the address and code in Sonin on the computer.</string>
     <string name="handoff_mode_ask">Ask</string>
     <string name="handoff_mode_auto">Automatic</string>
     <string name="handoff_mode_never">Never</string>
