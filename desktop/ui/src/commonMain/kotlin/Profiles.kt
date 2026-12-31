@@ -115,7 +115,7 @@ internal fun profilesPanel(
                 ),
                 2f,
             ),
-            Button(s.text("profiles_edit"), "profiles_edit") { onEdit() },
+            Button(s.text("profiles_edit"), "profiles_edit", enabled = live) { onEdit() },
             150f,
         ),
         Row(cards, 12f),
