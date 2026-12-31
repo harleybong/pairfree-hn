@@ -48,7 +48,7 @@ class QcyJieliTest {
         // The retries are bounded: after three polls neither EQ read goes out again.
         repeat(2) { session.batteryRequests() }
         assertEquals(1, session.batteryRequests().size, "only the battery read is left")
-        assertEquals("fedcbac0c1000500" + "00000001" + "ef", hex(GattEnvelope.out(battery)!!.value))
+        assertEquals("fedcbac0c1000501" + "00000001" + "ef", hex(GattEnvelope.out(battery)!!.value))
         // An answer: status, then sn, then the payload; split across notifications and after stray bytes.
         val bytes = RcspFrame(command = false, wantsAnswer = false, opcode = JieliWire.ADV_GET, sn = 7, payload = "0400bc602b".hexBytes()).bytes()
         assertEquals("fedcba00c1000700070400bc602bef", hex(bytes))

@@ -9,6 +9,7 @@ import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.value
 import platform.gdiplus.*
 import platform.windows.HICON
@@ -86,7 +87,7 @@ internal fun batteryTrayIcon(size: Int, icon: TrayBatteryIcon): HICON? {
     return bgra.usePinned { pinned ->
         memScoped {
             val bitmap = alloc<COpaquePointerVar>()
-            GdipCreateBitmapFromScan0(px, px, px * 4, 0x26200A /* PixelFormat32bppARGB */, pinned.addressOf(0), bitmap.ptr)
+            GdipCreateBitmapFromScan0(px, px, px * 4, 0x26200A /* PixelFormat32bppARGB */, pinned.addressOf(0).reinterpret(), bitmap.ptr)
             val handle = alloc<HICONVar>()
             GdipCreateHICONFromBitmap(bitmap.value, handle.ptr)
             GdipDisposeImage(bitmap.value)

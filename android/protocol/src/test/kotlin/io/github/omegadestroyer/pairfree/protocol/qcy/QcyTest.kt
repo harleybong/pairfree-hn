@@ -604,7 +604,7 @@ class QcyTest {
         assertEquals(Setting.Toggle("qcy_ai_anc", true), setting(s, "qcy_ai_anc"))
         assertEquals("ff051703020000", packet(s.set(Command.ANC_MODE, ancNumber("off"))))
         assertTrue(s.takeOutbox().isEmpty(), "nothing restored while ANC is off")
-        s.receive(settings("ff0854060400000000"))
+        s.receive(settings("ff085406040000000000"))
         assertEquals(Setting.Toggle("qcy_ai_anc", false), setting(s, "qcy_ai_anc"), "the firmware dropped AI")
         packet(s.set(Command.ANC_MODE, ancNumber("anc")))
         assertEquals(
@@ -624,7 +624,7 @@ class QcyTest {
         s.receive(settings("ff051703010102"))
         s.receive(settings("ff085406020101010101"))
         packet(s.change(SettingChange.Toggle("qcy_ai_anc", false)))
-        s.receive(settings("ff0854060400000000"))
+        s.receive(settings("ff085406040000000000"))
         packet(s.set(Command.ANC_MODE, ancNumber("off")))
         packet(s.set(Command.ANC_MODE, ancNumber("anc")))
         assertTrue(s.takeOutbox().isEmpty(), "the user turned AI off: no intention to restore")
@@ -641,7 +641,7 @@ class QcyTest {
         packet(s.set(Command.ANC_MODE, ancNumber("anc")))
         assertTrue(s.takeOutbox().isEmpty())
         s.receive(settings("ff051703010102"))
-        s.receive(settings("ff0854060400000000"))
+        s.receive(settings("ff085406040000000000"))
         assertEquals(
             listOf("ff085406000000000001"),
             s.takeOutbox().map { hex(GattEnvelope.out(it)!!.value) },
