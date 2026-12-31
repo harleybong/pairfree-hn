@@ -49,7 +49,7 @@ object HandoffProtocol {
     fun parse(line: String): Request? {
         val trimmed = line.trim()
         if (trimmed.length > MAX_LINE) return null
-        val parts = trimmed.split(' ', limit = 5)
+        val parts = trimmed.split(' ', limit = 4)
         if (parts.size < 3 || parts[0] != "SONIN-HANDOFF/1") return null
         return when (parts[1]) {
             "PAIR" -> {

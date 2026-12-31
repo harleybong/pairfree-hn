@@ -27,10 +27,7 @@ import platform.posix.SOL_SOCKET
 import platform.posix.accept
 import platform.posix.bind
 import platform.posix.close
-import platform.posix.freeifaddrs
-import platform.posix.getifaddrs
 import platform.posix.htons
-import platform.posix.ifaddrs
 import platform.posix.listen
 import platform.posix.open
 import platform.posix.read
@@ -42,7 +39,8 @@ import platform.posix.sockaddr_in
 import platform.posix.socket
 import platform.posix.timeval
 import platform.posix.usleep
-import kotlin.concurrent.thread
+import kotlin.native.concurrent.TransferMode
+import kotlin.native.concurrent.Worker
 
 /**
  * The handoff listening socket on Linux: one thread accepting, one line read and answered per
@@ -73,7 +71,7 @@ actual class LanHandoffServer actual constructor(
             }
         }
         listening = fd
-        thread(name = "sonin-handoff") { acceptLoop(fd) }
+        Worker.start().execute(TransferMode.SAFE, { this to fd }) { (server, socket) -> server.acceptLoop(socket) }
         return true
     }
 
@@ -169,26 +167,37 @@ actual fun handoffSleepMs(ms: Int) {
     usleep((ms * 1000).convert())
 }
 
-actual fun localLanAddresses(): List<String> = memScoped {
-    val head = alloc<CPointerVar<ifaddrs>>()
-    if (getifaddrs(head.ptr) != 0) return@memScoped emptyList()
-    try {
-        val found = mutableListOf<String>()
-        var current = head.value
-        while (current != null) {
-            val entry = current.pointed
-            val address = entry.ifa_addr
-            if (address != null && address.pointed.sa_family.toInt() == AF_INET) {
-                val bytes = address.reinterpret<ByteVar>()
-                val ip = (4..7).joinToString(".") { (bytes[it].toInt() and 0xFF).toString() }
-                if (HandoffProtocol.isLanAddress(ip) && !ip.startsWith("127.") && !ip.startsWith("169.254.")) {
-                    if (ip !in found) found += ip
-                }
-            }
-            current = entry.ifa_next
+actual fun localLanAddresses(): List<String> {
+    // platform.posix has no getifaddrs on this target; /proc/net/fib_trie
+    // lists every local address with a LOCAL marker on the next line.
+    val fd = open("/proc/net/fib_trie", 0)
+    if (fd < 0) return emptyList()
+    val text = try {
+        val chunks = mutableListOf<ByteArray>()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val n = buffer.usePinned { read(fd, it.addressOf(0), buffer.size.convert()) }
+            if (n <= 0) break
+            chunks += buffer.copyOf(n.toInt())
         }
-        found
+        chunks.fold(ByteArray(0)) { acc, chunk -> acc + chunk }.decodeToString()
     } finally {
-        freeifaddrs(head.value)
+        close(fd)
     }
+    val found = mutableListOf<String>()
+    var candidate: String? = null
+    for (line in text.lineSequence()) {
+        val trimmed = line.trim()
+        val ip = trimmed.removePrefix("|--").trim()
+        if (ip.count { it == '.' } == 3 && ip.all { it.isDigit() || it == '.' }) {
+            candidate = ip
+        } else if (trimmed.contains("LOCAL")) {
+            val address = candidate
+            if (address != null && HandoffProtocol.isLanAddress(address) &&
+                !address.startsWith("127.") && !address.startsWith("169.254.") && address !in found
+            ) found += address
+            candidate = null
+        }
+    }
+    return found
 }

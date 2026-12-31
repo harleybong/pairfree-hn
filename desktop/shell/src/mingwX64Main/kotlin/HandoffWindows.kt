@@ -6,6 +6,7 @@ import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.COpaquePointerVar
+import kotlinx.cinterop.invoke
 import kotlinx.cinterop.plus
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.CPointer
@@ -39,7 +40,8 @@ import platform.posix.socket
 import platform.windows.GetProcAddress
 import platform.windows.LoadLibraryW
 import platform.windows.Sleep
-import kotlin.concurrent.thread
+import kotlin.native.concurrent.TransferMode
+import kotlin.native.concurrent.Worker
 
 /**
  * The handoff listening socket on Windows, over Winsock as the Bluetooth links already are: one
@@ -66,7 +68,7 @@ actual class LanHandoffServer actual constructor(
             return false
         }
         listening = fd
-        thread(name = "sonin-handoff") { acceptLoop(fd) }
+        Worker.start().execute(TransferMode.SAFE, { this to fd }) { (server, socket) -> server.acceptLoop(socket) }
         return true
     }
 
