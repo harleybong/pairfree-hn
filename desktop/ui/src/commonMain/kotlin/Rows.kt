@@ -30,9 +30,9 @@ internal fun choiceRow(
     names: List<String>,
     selected: Int?,
     theme: Theme,
+    changed: () -> Unit,
     disabled: Set<Int> = emptySet(),
     note: String? = null,
-    changed: () -> Unit,
     onPick: (Int) -> Unit,
 ): Widget {
     val open = state.expanded == key
@@ -227,7 +227,7 @@ internal class SettingRows(
                 6f,
             )
         }
-        return choiceRow(state, setting.key, titleWithNote(setting.key), current, names, setting.options.indexOf(setting.value).takeIf { it >= 0 }, theme, setting.options.indices.filter { setting.options[it] in setting.disabledOptions }.toSet(), if ("adaptive" in setting.disabledOptions) s.text("anc_adaptive_ai_disabled") else null, call.changed) { i ->
+        return choiceRow(state, setting.key, titleWithNote(setting.key), current, names, setting.options.indexOf(setting.value).takeIf { it >= 0 }, theme, call.changed, setting.options.indices.filter { setting.options[it] in setting.disabledOptions }.toSet(), if ("adaptive" in setting.disabledOptions) s.text("anc_adaptive_ai_disabled") else null) { i ->
             val option = setting.options[i]
             val send = { call.change(SettingChange.Choice(setting.key, option)) }
             if (Rows.words.confirmsChoice(setting.key)) call.confirm(words.settingTitle(setting.key), Rows.words.choiceConfirmBody(setting.key, option)?.let { words.rowText(it) } ?: option,
