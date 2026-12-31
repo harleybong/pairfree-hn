@@ -48,6 +48,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    testOptions { unitTests.all { it.useJUnitPlatform() } }
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
@@ -56,6 +57,9 @@ android {
 
 dependencies {
     implementation(platform(libs.compose.bom))
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui)
+    implementation(libs.androidx.core)
     implementation(libs.wear.compose.foundation)
     implementation(libs.wear.compose.material3)
     implementation(libs.activity.compose)

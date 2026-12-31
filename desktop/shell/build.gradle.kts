@@ -44,6 +44,9 @@ kotlin {
         val linuxMain by creating { dependsOn(commonMain.get()) }
         val linuxX64Main by getting { dependsOn(linuxMain) }
         val linuxArm64Main by getting { dependsOn(linuxMain) }
+        val linuxTest by creating { dependsOn(commonTest.get()) }
+        val linuxX64Test by getting { dependsOn(linuxTest) }
+        val linuxArm64Test by getting { dependsOn(linuxTest) }
         commonMain {
             kotlin.srcDir(files(layout.buildDirectory.dir("generated/update-repository")).builtBy(generateUpdateRepository))
             kotlin.srcDir(files(layout.buildDirectory.dir("generated/strings")).builtBy("generateStrings"))
