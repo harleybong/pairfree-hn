@@ -44,6 +44,8 @@ internal class SoundScreen(
     private val captureUnavailable: Boolean = false,
     /** The brand's own hearing test exists on Android but is not ported here; declared, never faked. */
     private val hearingUnavailable: Boolean = false,
+    /** The official app of this pair's brand, named in the EQ note; blank where the brand has none. */
+    private val officialApp: String = "",
 ) {
     private fun label(text: String) = Label(text, theme.labelFont, theme.label, caps = true)
 
@@ -255,14 +257,18 @@ internal class SoundScreen(
         if (buttons.isNotEmpty()) parts += Row(buttons, 8f)
         eq.basis?.takeIf { !it.builtIn }?.let { p -> parts += Button(s.text("eq_delete", p.name), "eq_delete") { call.askDelete(p) } }
         message?.let { parts += note(it) }
-        val noteKey = when {
-            (eq.target as? BandEqTarget)?.source is SonyBandEq -> "eq_note_sony"
-            eq.target.reportsEq && !eq.target.reportsCustom && !eq.target.restoresOnConnect -> "eq_note_preset_readback"
-            !eq.target.presetCurves && !eq.target.reportsCustom -> "eq_note_samsung"
-            eq.target.reportsEq -> "eq_note_reported"
-            else -> "eq_note"
+        // The note names this brand's own official app where the behaviour is the generic one:
+        // a QCY pair's note says QCY Audio, an Edifier's Edifier Connect, and PeatsAudio only
+        // ever stands for SOUNDPEATS.
+        val note = when {
+            (eq.target as? BandEqTarget)?.source is SonyBandEq -> s.text("eq_note_sony")
+            eq.target.reportsEq && !eq.target.reportsCustom && !eq.target.restoresOnConnect -> s.text("eq_note_preset_readback")
+            !eq.target.presetCurves && !eq.target.reportsCustom -> s.text("eq_note_samsung")
+            eq.target.reportsEq -> s.text("eq_note_reported")
+            officialApp.isNotBlank() -> s.text("eq_note_brand", officialApp)
+            else -> s.text("eq_note")
         }
-        parts += Label(s.text(noteKey), theme.small, theme.label)
+        parts += Label(note, theme.small, theme.label)
         return Column(parts, 14f)
     }
 }

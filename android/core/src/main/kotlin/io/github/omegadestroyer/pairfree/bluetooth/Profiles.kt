@@ -113,8 +113,13 @@ class ProfileStore(private val store: TextStore, private val address: String) {
 
 /** The profiles' shared rules: the preview's defaults, the restart warning and the active mark. */
 object Profiles {
+    /** The ANC values by name, read from the command table once instead of on every profile plan. */
+    private val ancValues: Map<String, Int> by lazy {
+        Command.ANC_MODE.labels.entries.associate { (value, name) -> name to value }
+    }
+
     /** A [Command.ANC_MODE] value by its name in the command table: "off", "anc" or "transparency". */
-    fun ancValue(name: String): Int = Command.ANC_MODE.labels.entries.first { it.value == name }.key
+    fun ancValue(name: String): Int = ancValues.getValue(name)
 
     /**
      * The preview's defaults. EQ is "keep" in all three, and wind is "keep" outside Rua.
@@ -242,7 +247,10 @@ internal sealed interface SettingStep {
 
     /** True for the game mode, multipoint and LDAC writes, after which the earbuds may restart. */
     // this.field, not field: inside a getter, bare field is the backing field identifier.
-    val mayRestart: Boolean get() = this.field in RESTART_FIELDS
+    // A reapply names its toggles "toggle:<command or row key>", which restart alike.
+    val mayRestart: Boolean
+        get() = this.field in RESTART_FIELDS ||
+            this.field.substringAfter(':').lowercase() in RESTART_TOGGLE_NAMES
 
     data class CommandStep(override val field: String, val command: Command, val value: Int) : SettingStep
     data class ToggleStep(override val field: String, val key: String, val on: Boolean) : SettingStep
@@ -250,6 +258,10 @@ internal sealed interface SettingStep {
 }
 
 private val RESTART_FIELDS = setOf("gameMode", "multipoint", "ldac")
+private val RESTART_TOGGLE_NAMES = setOf(
+    "game_mode", "samsung_game_mode", "low_latency", "sh_low_latency",
+    "multipoint", "dual_connection", "two_devices", "ldac", "ef_ldac",
+)
 
 /** What applying [ProfileSettings] comes to on one model: the writes in order, what was skipped and what already matched. */
 internal data class ProfilePlan(
@@ -383,3 +395,35 @@ internal fun eqNow(groups: List<SettingGroup>): Int? {
     val value = row.value ?: return null
     return row.options.indexOf(value).takeIf { it >= 0 }
 }
+
+/**
+ * Whether [step]'s wanted value is what [state] and [groups] report now: true where it
+ * matches, false where the earbuds report something else (a refused write, once the
+ * read-back replaced the optimistic value), and null where that setting is not reported
+ * at all, so nothing can confirm it yet. This is the real-confirmation check a profile
+ * or reapply step waits on after its write and read-back window; the optimistic value a
+ * driver shows at once is not by itself a confirmation, which is why the caller also
+ * waits the window out (or for a fresh settled read after a reconnection) before it
+ * trusts a true here.
+ */
+internal fun stepMatches(step: SettingStep, state: EarbudState, groups: List<SettingGroup>): Boolean? = when (step) {
+    is SettingStep.CommandStep -> when (val value = state.values[step.command]) {
+        is io.github.omegadestroyer.pairfree.protocol.Value.Switch -> value.on == (step.value == 1)
+        is io.github.omegadestroyer.pairfree.protocol.Value.Number -> value.value == step.value
+        else -> null
+    }
+    is SettingStep.ToggleStep -> toggleRow(groups, setOf(step.key))?.let { it.on == step.on }
+    is SettingStep.ChoiceStep -> choiceRow(groups, setOf(step.key))?.let { row ->
+        row.value?.let { it == step.option }
+    }
+}
+
+/**
+ * The [steps] of a fresh plan the earbuds do not hold yet, replanned against a fresh
+ * read after a reconnection: a step the restart reverted comes back, a step that landed
+ * while the channel was down drops out (the fresh plan never held it), and a field in
+ * [exhausted] (its bounded retries already spent) never comes back, so replanning
+ * cannot loop. Order is the fresh plan's own safe order.
+ */
+internal fun remainingSteps(steps: List<SettingStep>, exhausted: Set<String>): List<SettingStep> =
+    steps.filter { it.field !in exhausted }

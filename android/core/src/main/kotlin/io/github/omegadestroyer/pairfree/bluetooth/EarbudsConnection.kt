@@ -186,6 +186,8 @@ class EarbudsConnection(
         val settings: ProfileSettings?,
         val expectedAddress: String?,
         val onDone: ((ProfileResult) -> Unit)?,
+        /** The channel generation when the job queued; a later one means a fresh read is owed before planning. */
+        val enqueuedGeneration: Int,
     ) {
         /** Set once the outcome was reported, so no path reports it twice. */
         var finished = false
@@ -194,8 +196,16 @@ class EarbudsConnection(
     /** The profile job writing now, so a disconnect can conclude it even before its coroutine ran. */
     private var activeProfileJob: ProfileJob? = null
 
-    /** The once-per-connection guard of the reapply; a fresh one on every [connect]. */
-    private var reapplyGate = OnceGate()
+    /** The bounded-rounds guard of the reapply; a fresh one on every [connect]. */
+    private var reapplyGate = BoundedGate(REAPPLY_MAX_ROUNDS)
+
+    /**
+     * How many times a channel has opened on this connection. A profile or reapply
+     * step compares it across its write: a change means the channel dropped and came
+     * back (a restart), so what the earbuds report is a fresh read to settle and
+     * replan against, not the optimistic value the write left behind.
+     */
+    private var channelGeneration = 0
 
     // What the current attempt tried, for the connection report: the steps from [note], timed from [startedAt],
     // and the device it is for. The links' own lines count only while a channel is opening ([opening]).
@@ -289,7 +299,7 @@ class EarbudsConnection(
         _settings.value = emptyList()
         _extra.value = null
         _lastReapply.value = null
-        reapplyGate = OnceGate()
+        reapplyGate = BoundedGate(REAPPLY_MAX_ROUNDS)
         if (!transport.isOn) {
             _status.value = LinkStatus.Failed(device, LinkStatus.Reason.BLUETOOTH_OFF)
             return
@@ -363,6 +373,7 @@ class EarbudsConnection(
                     opening = false
                 }
                 everOpen = true
+                channelGeneration++
                 _status.value = LinkStatus.Connected(device)
                 log?.invoke("open")
                 note("open")
@@ -499,12 +510,13 @@ class EarbudsConnection(
     /**
      * Applies [profile] to the connected earbuds: the values kept for this device, or the
      * preview's defaults where none were kept. The writes go out in the safe order
-     * [planProfile] gives, spaced by small waits in the session's scope, so leaving the
-     * screen does not stop a profile halfway and a disconnect does. A write that restarts
-     * the earbuds is followed by a longer wait, and the next write waits for the channel
-     * to come back where it dropped, so the rest of the profile still lands after the
-     * reconnection. Game mode goes through the normal [set], which is what brings
-     * multipoint back on the QCY models after their restart.
+     * [planProfile] gives, in the session's scope, so leaving the screen does not stop
+     * a profile halfway and a disconnect does. Each step is confirmed for real before
+     * the next ([runSteps]): its wanted value still standing after the read-back
+     * window, or in the fresh settled read of the channel that came back after a
+     * restart, with the rest replanned against that read and a refused step retried
+     * once. Game mode goes through the normal [set], which is what brings multipoint
+     * back on the QCY models after their restart.
      *
      * The returned result is the plan; [onDone] receives what actually went out, on the
      * session's thread, exactly once. While a profile or the reapply is writing,
@@ -513,7 +525,7 @@ class EarbudsConnection(
      * warn about a restart before calling this, from [Profiles.needsRestart].
      */
     fun applyProfile(profile: UseProfile, onDone: ((ProfileResult) -> Unit)? = null): ProfileResult =
-        enqueueProfile(ProfileJob(profile, null, null, onDone))
+        enqueueProfile(ProfileJob(profile, null, null, onDone, channelGeneration))
 
     /**
      * [applyProfile] bound to the earbuds at [expectedAddress]: where the
@@ -525,7 +537,7 @@ class EarbudsConnection(
         profile: UseProfile,
         expectedAddress: String,
         onDone: ((ProfileResult) -> Unit)? = null,
-    ): ProfileResult = enqueueProfile(ProfileJob(profile, null, expectedAddress, onDone))
+    ): ProfileResult = enqueueProfile(ProfileJob(profile, null, expectedAddress, onDone, channelGeneration))
 
     /**
      * [applyProfile] with the values given instead of the profile's kept ones, for an
@@ -537,7 +549,7 @@ class EarbudsConnection(
         profile: UseProfile,
         settings: ProfileSettings,
         onDone: ((ProfileResult) -> Unit)? = null,
-    ): ProfileResult = enqueueProfile(ProfileJob(profile, settings, null, onDone))
+    ): ProfileResult = enqueueProfile(ProfileJob(profile, settings, null, onDone, channelGeneration))
 
     /** [applyProfileSettings] bound to the earbuds at [expectedAddress], as [applyProfile] with an address. */
     fun applyProfileSettings(
@@ -545,7 +557,7 @@ class EarbudsConnection(
         settings: ProfileSettings,
         expectedAddress: String,
         onDone: ((ProfileResult) -> Unit)? = null,
-    ): ProfileResult = enqueueProfile(ProfileJob(profile, settings, expectedAddress, onDone))
+    ): ProfileResult = enqueueProfile(ProfileJob(profile, settings, expectedAddress, onDone, channelGeneration))
 
     /**
      * Queues [job] behind any profile or reapply already writing, or starts
@@ -620,6 +632,12 @@ class EarbudsConnection(
             try {
                 // Replanned when it actually runs: queued behind another
                 // profile or the reapply, the state it meets is the fresh one.
+                // Where the channel dropped and came back while it queued, the
+                // plan waits for that channel's full read to settle first, so
+                // it is not made against the stale state of the old channel.
+                if (job.enqueuedGeneration != channelGeneration || _status.value !is LinkStatus.Connected) {
+                    awaitFreshRead(job.enqueuedGeneration)
+                }
                 val settings = job.settings ?: settingsFor(job)
                 if (!profileJobCanRun(job)) {
                     failed = settings.asked
@@ -630,21 +648,18 @@ class EarbudsConnection(
                         job.profile, applied = steps, skipped = plan.skippedFields.size,
                         unchanged = plan.unchanged, skippedFields = plan.skippedFields,
                     )
-                    for ((index, step) in plan.steps.withIndex()) {
-                        if (!awaitChannel()) {
-                            failed += plan.steps.size - index
-                            break
-                        }
-                        if (job.expectedAddress != null && currentDevice()?.address != job.expectedAddress) {
-                            failed += plan.steps.size - index
-                            break
-                        }
-                        writeStep(step)
-                        applied++
-                        if (index < plan.steps.lastIndex) {
-                            delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
-                        }
-                    }
+                    val outcome = runSteps(
+                        initial = plan.steps,
+                        expectedAddress = job.expectedAddress,
+                        replan = { planProfile(settings, _state.value, _settings.value).steps },
+                        onProgress = { done, owed -> applied = done; failed = owed },
+                    )
+                    applied = outcome.applied
+                    failed = outcome.failed
+                    // A replan after a restart can owe a step the first plan
+                    // counted unchanged (multipoint reverted by game mode), so
+                    // the owed total is what was actually confirmed or failed.
+                    steps = maxOf(steps, applied + failed)
                 }
             } catch (e: CancellationException) {
                 // A disconnect mid-profile: the writes still owed are failed, and the
@@ -740,12 +755,192 @@ class EarbudsConnection(
         return back is LinkStatus.Connected
     }
 
+    /** What one confirmed-steps run came to: steps the earbuds confirmed, and steps they did not. */
+    private data class StepsOutcome(val applied: Int, val failed: Int)
+
+    private enum class StepOutcome { CONFIRMED, REFUSED, DROPPED, LOST }
+
     /**
-     * Reapplying on this connection, once: after the first state read has settled, only
-     * the adjustments that differ are written, spaced like a profile's, and the outcome
-     * lands in [lastReapply] where anything was written. Nothing here loops: the gate is
-     * claimed before the first write, and this runs once per [connect], so a restart the
-     * reapply itself causes, or a channel that drops and returns, starts no second round.
+     * Waits for a channel newer than [seenGeneration] to give its full read: the
+     * channel back, then the opening burst settled (quiet for [REAPPLY_SETTLE_MS], at
+     * most [REAPPLY_SETTLE_MAX_MS]), so a plan or a confirmation reads the whole state
+     * the earbuds reported on this channel and not its first frame or the stale state
+     * of the channel before. Returns the generation settled, [seenGeneration] itself
+     * where the channel never dropped, or null where no channel came back.
+     */
+    private suspend fun awaitFreshRead(seenGeneration: Int): Int? {
+        if (_status.value is LinkStatus.Connected && channelGeneration == seenGeneration) return seenGeneration
+        val stale = _state.value to _settings.value
+        if (!awaitChannel()) return null
+        settleRead(stale)
+        return if (_status.value is LinkStatus.Connected) channelGeneration else null
+    }
+
+    /**
+     * The opening reads arrive in a burst; wait for them to stand still, briefly.
+     * Where [stale] is the previous channel's read, quiet alone is not a fresh read:
+     * the burst gets at least [FRESH_READ_MIN_MS] to replace it, so a slow opening
+     * is not planned against the old channel's state.
+     */
+    private suspend fun settleRead(stale: Pair<EarbudState, List<SettingGroup>>? = null) {
+        var seen = _state.value to _settings.value
+        var settledFor = 0L
+        var waited = 0L
+        while (waited < REAPPLY_SETTLE_MAX_MS &&
+            (settledFor < REAPPLY_SETTLE_MS || (stale != null && seen == stale && waited < FRESH_READ_MIN_MS))
+        ) {
+            delay(REAPPLY_SETTLE_STEP_MS)
+            waited += REAPPLY_SETTLE_STEP_MS
+            val now = _state.value to _settings.value
+            settledFor = if (now == seen) settledFor + REAPPLY_SETTLE_STEP_MS else 0L
+            seen = now
+        }
+    }
+
+    /**
+     * One step's real confirmation. The optimistic value a driver shows at once is not
+     * it: the step is confirmed only where the wanted value still stands after the
+     * read-back window ([PROFILE_CONFIRM_MS], past the [READ_BACK_MS] read-back every
+     * driver schedules), so a write the earbuds refused, whose read-back reverts the
+     * value, is seen as refused. A channel that drops under the write (a restart) is
+     * [StepOutcome.DROPPED]: the caller then takes the fresh settled read of the new
+     * channel as the confirmation, or replans what the restart reverted.
+     */
+    private suspend fun confirmStep(step: SettingStep, seenGeneration: Int): StepOutcome {
+        val window = if (step.mayRestart) PROFILE_RESTART_CONFIRM_MS else PROFILE_CONFIRM_MS
+        val started = TimeSource.Monotonic.markNow()
+        while (started.elapsedNow().inWholeMilliseconds < window) {
+            when (_status.value) {
+                is LinkStatus.Failed, is LinkStatus.Idle -> return StepOutcome.LOST
+                is LinkStatus.Connecting, is LinkStatus.Reconnecting -> return StepOutcome.DROPPED
+                is LinkStatus.Connected -> if (channelGeneration != seenGeneration) return StepOutcome.DROPPED
+            }
+            delay(REAPPLY_SETTLE_STEP_MS)
+        }
+        return if (stepMatches(step, _state.value, _settings.value) == true) {
+            StepOutcome.CONFIRMED
+        } else {
+            StepOutcome.REFUSED
+        }
+    }
+
+    /**
+     * The restoration queue a profile and a reapply share: [initial] steps written one
+     * at a time, each confirmed for real ([confirmStep]), a refused step retried once,
+     * and where a restart drops the channel the rest replanned ([replan], at most
+     * [MAX_REPLANS] times) against the fresh settled read of the new channel, so a
+     * step the restart reverted is written again and a step that landed while the
+     * channel was down is not. Nothing loops: retries and replans are both bounded,
+     * and a field whose retries are spent never comes back through a replan.
+     */
+    private suspend fun runSteps(
+        initial: List<SettingStep>,
+        expectedAddress: String?,
+        replan: () -> List<SettingStep>,
+        onProgress: (applied: Int, failed: Int) -> Unit = { _, _ -> },
+    ): StepsOutcome {
+        val queue = ArrayDeque(initial)
+        val attempts = mutableMapOf<String, Int>()
+        val confirmed = mutableSetOf<String>()
+        val failedFields = mutableSetOf<String>()
+        var replans = 0
+        var seenGeneration = channelGeneration
+
+        fun progress() = onProgress(confirmed.size, failedFields.count { it !in confirmed })
+        fun failRemaining() {
+            for (step in queue) if (step.field !in confirmed) failedFields += step.field
+            queue.clear()
+            progress()
+        }
+
+        while (queue.isNotEmpty()) {
+            val step = queue.first()
+            val fresh = awaitFreshRead(seenGeneration)
+            if (fresh == null) {
+                failRemaining()
+                break
+            }
+            if (fresh != seenGeneration) {
+                seenGeneration = fresh
+                if (expectedAddress != null && currentDevice()?.address != expectedAddress) {
+                    failRemaining()
+                    break
+                }
+                if (stepMatches(step, _state.value, _settings.value) == true) {
+                    // It landed while the channel was down: the fresh read confirms it.
+                    confirmed += step.field
+                    failedFields -= step.field
+                    queue.removeFirst()
+                    progress()
+                    continue
+                }
+                if ((attempts[step.field] ?: 0) >= MAX_STEP_ATTEMPTS) {
+                    failedFields += step.field
+                    queue.removeFirst()
+                    progress()
+                    continue
+                }
+                if (replans < MAX_REPLANS) {
+                    replans++
+                    val next = remainingSteps(replan(), failedFields)
+                    // A field the fresh plan owes again was reverted by the
+                    // restart: it has to be confirmed again to count.
+                    confirmed.removeAll(next.map { it.field }.toSet())
+                    queue.clear()
+                    queue.addAll(next)
+                    progress()
+                    continue
+                }
+            }
+            if (expectedAddress != null && currentDevice()?.address != expectedAddress) {
+                failRemaining()
+                break
+            }
+            attempts[step.field] = (attempts[step.field] ?: 0) + 1
+            val outcome = try {
+                writeStep(step)
+                confirmStep(step, seenGeneration)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log?.invoke("step ${step.field} failed: $e")
+                StepOutcome.REFUSED
+            }
+            when (outcome) {
+                StepOutcome.CONFIRMED -> {
+                    confirmed += step.field
+                    failedFields -= step.field
+                    queue.removeFirst()
+                    progress()
+                    if (queue.isNotEmpty()) delay(PROFILE_STEP_DELAY_MS)
+                }
+                StepOutcome.REFUSED -> {
+                    if ((attempts[step.field] ?: 0) < MAX_STEP_ATTEMPTS) {
+                        delay(PROFILE_STEP_DELAY_MS)
+                    } else {
+                        failedFields += step.field
+                        queue.removeFirst()
+                        progress()
+                    }
+                }
+                // The loop's fresh-read wait settles the new channel, confirms
+                // what landed and replans what the restart reverted.
+                StepOutcome.DROPPED -> Unit
+                StepOutcome.LOST -> failRemaining()
+            }
+        }
+        progress()
+        return StepsOutcome(confirmed.size, failedFields.count { it !in confirmed })
+    }
+
+    /**
+     * Reapplying on this connection: after the first state read has settled, only the
+     * adjustments that differ are written, each confirmed for real like a profile step
+     * ([runSteps]), and the outcome lands in [lastReapply] where anything was written.
+     * Where a restart the reapply itself caused drops the channel with steps still
+     * owed, one more bounded round ([REAPPLY_MAX_ROUNDS] in all) runs after the new
+     * channel's full read settles, replanned against it; a refused write on a channel
+     * that never dropped starts no second round, and nothing loops.
      */
     private suspend fun reapplyAfterFirstRead(device: Paired, token: Any) {
         val store = textStore ?: return
@@ -760,56 +955,53 @@ class EarbudsConnection(
         if (attempt !== token) return
         // The opening reads arrive in a burst; wait for them to settle, briefly, so the
         // comparison reads the whole state and not its first frame.
-        var seen = _state.value to _settings.value
-        var settledFor = 0L
-        var waited = 0L
-        while (settledFor < REAPPLY_SETTLE_MS && waited < REAPPLY_SETTLE_MAX_MS) {
-            delay(REAPPLY_SETTLE_STEP_MS)
-            waited += REAPPLY_SETTLE_STEP_MS
-            val now = _state.value to _settings.value
-            settledFor = if (now == seen) settledFor + REAPPLY_SETTLE_STEP_MS else 0L
-            seen = now
-        }
-        if (attempt !== token) return
-        // The reapply writes through the same one-at-a-time gate as a manual
-        // or automation profile: it waits for the one under way, claims the
-        // gate before planning (so the comparison is against the state it
-        // will write to), and queued profiles run after it, never interleaved.
-        while (applyingProfile != null) {
-            delay(REAPPLY_SETTLE_STEP_MS)
+        settleRead()
+        var totalApplied = 0
+        while (attempt === token && reapplyGate.left > 0) {
+            // The reapply writes through the same one-at-a-time gate as a manual
+            // or automation profile: it waits for the one under way, claims the
+            // gate before planning (so the comparison is against the state it
+            // will write to), and queued profiles run after it, never interleaved.
+            while (applyingProfile != null) {
+                delay(REAPPLY_SETTLE_STEP_MS)
+                if (attempt !== token) return
+            }
             if (attempt !== token) return
-        }
-        if (attempt !== token) return
-        val applying = Any()
-        applyingProfile = applying
-        try {
-            val reapply = ReapplyStore(store, device.address)
-            val steps = planReapply(reapply.loadSettings(), reapply.loadDesired(), _state.value, _settings.value)
-            if (steps.isEmpty() || !reapplyGate.claim()) return
-            var applied = 0
-            var failed = 0
+            val applying = Any()
+            applyingProfile = applying
+            val generationBefore = channelGeneration
+            var outcome: StepsOutcome? = null
             try {
-                for ((index, step) in steps.withIndex()) {
-                    if (!awaitChannel()) {
-                        failed += steps.size - index
-                        break
-                    }
-                    writeStep(step)
-                    applied++
-                    if (index < steps.lastIndex) {
-                        delay(if (step.mayRestart) PROFILE_RESTART_DELAY_MS else PROFILE_STEP_DELAY_MS)
-                    }
-                }
+                val reapply = ReapplyStore(store, device.address)
+                fun plan() = planReapply(
+                    reapply.loadSettings(), reapply.loadDesired(), _state.value, _settings.value,
+                )
+                val steps = plan()
+                if (steps.isEmpty() || !reapplyGate.claim()) return
+                outcome = runSteps(
+                    initial = steps,
+                    expectedAddress = device.address,
+                    replan = ::plan,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log?.invoke("reapply failed: $e")
-                failed = maxOf(failed, steps.size - applied)
+            } finally {
+                if (applyingProfile === applying) applyingProfile = null
+                drainProfileQueue()
             }
-            if (applied > 0 || failed > 0) _lastReapply.value = ReapplyResult(applied, failed)
-        } finally {
-            if (applyingProfile === applying) applyingProfile = null
-            drainProfileQueue()
+            val done = outcome ?: return
+            totalApplied += done.applied
+            if (totalApplied > 0 || done.failed > 0) {
+                _lastReapply.value = ReapplyResult(totalApplied, done.failed)
+            }
+            // Another round only where the channel actually dropped and came
+            // back with steps still owed, after its full read settles; the
+            // bounded gate caps the rounds on this connection either way.
+            if (done.failed == 0 || reapplyGate.left == 0) return
+            if (channelGeneration == generationBefore && _status.value is LinkStatus.Connected) return
+            if (awaitFreshRead(generationBefore) == null) return
         }
     }
 
@@ -899,8 +1091,21 @@ class EarbudsConnection(
         /** The pause between two profile or reapply writes, so each lands before the next. */
         const val PROFILE_STEP_DELAY_MS = 350L
 
-        /** The longer pause after a write that may restart the earbuds, past the restart itself. */
-        const val PROFILE_RESTART_DELAY_MS = 1_500L
+        /**
+         * How long a profile or reapply step waits for its real confirmation: past the
+         * [READ_BACK_MS] read-back, so a refused write has reverted by then. A step
+         * that may restart the earbuds gets longer where the channel stays up; where
+         * it drops, the fresh settled read of the new channel confirms instead.
+         */
+        const val PROFILE_CONFIRM_MS = 4_000L
+        const val PROFILE_RESTART_CONFIRM_MS = 6_000L
+
+        /** Writes of one step in all, and replans after a reconnection in all, per run. */
+        const val MAX_STEP_ATTEMPTS = 2
+        const val MAX_REPLANS = 3
+
+        /** Reapply rounds on one connection in all, the post-restart round included. */
+        const val REAPPLY_MAX_ROUNDS = 2
 
         /** How long a profile or reapply waits for a dropped channel to come back before giving up. */
         const val CHANNEL_WAIT_MS = 30_000L
@@ -913,6 +1118,9 @@ class EarbudsConnection(
 
         /** How often the settling is checked. */
         const val REAPPLY_SETTLE_STEP_MS = 100L
+
+        /** The least a reconnected channel's opening burst gets to replace the stale read. */
+        const val FRESH_READ_MIN_MS = 2_000L
         /** How many lines of the connection log a device report shows. */
         const val MAX_REPORT_LINES = 150
 

@@ -26,6 +26,10 @@ import io.github.omegadestroyer.pairfree.bluetooth.SpeakerDevice
 import io.github.omegadestroyer.pairfree.eq.PhoneEqProfile
 import io.github.omegadestroyer.pairfree.eq.PhoneEqSetting
 import io.github.omegadestroyer.pairfree.capture.BugReport
+import io.github.omegadestroyer.pairfree.handoff.HandoffClient
+import io.github.omegadestroyer.pairfree.handoff.HandoffMode
+import io.github.omegadestroyer.pairfree.handoff.HandoffProtocol
+import io.github.omegadestroyer.pairfree.handoff.HandoffSettings
 import io.github.omegadestroyer.pairfree.capture.Capture
 import io.github.omegadestroyer.pairfree.capture.CaptureResult
 import io.github.omegadestroyer.pairfree.eq.Equalizer
@@ -103,6 +107,89 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
 
     /** What to ask Android for next, the first time earbuds with PairFree's notification connect. */
     val statusPrompt: StateFlow<StatusPrompt?> = _statusPrompt.asStateFlow()
+
+    /** The paired computer the phone can ask to let go of the QCY control channel (handoff/). */
+    private val handoffSettings = HandoffSettings(prefs)
+    private val handoffClient = HandoffClient()
+    private val _handoffPrompt = MutableStateFlow<Paired?>(null)
+
+    /** Earbuds whose control the paired computer holds, waiting for the user's word; null when no popup shows. */
+    val handoffPrompt: StateFlow<Paired?> = _handoffPrompt.asStateFlow()
+    private val _handoffNotice = MutableStateFlow<HandoffNotice?>(null)
+    val handoffNotice: StateFlow<HandoffNotice?> = _handoffNotice.asStateFlow()
+
+    /** The computer was already asked on this opening: the popup shows once per opening, never in a loop. */
+    private var handoffCheckedThisOpening = false
+    private var handoffBusy = false
+
+    /** Earbuds the user left with the computer on this opening: the list does not resume them behind the popup's back. */
+    private var handoffDeclinedAddress: String? = null
+
+    fun handoffMode(): HandoffMode = handoffSettings.mode
+    fun setHandoffMode(mode: HandoffMode) { handoffSettings.mode = mode }
+    fun handoffHost(): String? = handoffSettings.host
+    fun unpairHandoff() = handoffSettings.unpair()
+    fun clearHandoffNotice() { _handoffNotice.value = null }
+
+    /** Pairs with the computer at [host] by the code its Settings shows; [onResult] runs on the main thread. */
+    fun pairHandoff(host: String, code: String, onResult: (HandoffPairResult) -> Unit) {
+        viewModelScope.launch {
+            val answer = withContext(Dispatchers.IO) { handoffClient.pair(host, code, Build.MODEL.orEmpty()) }
+            onResult(when (answer) {
+                is HandoffProtocol.Answer.Paired -> {
+                    handoffSettings.pairedWith(host, answer.token)
+                    HandoffPairResult.PAIRED
+                }
+                is HandoffProtocol.Answer.Error -> when (answer.code) {
+                    "BAD_CODE" -> HandoffPairResult.BAD_CODE
+                    "LOCKED" -> HandoffPairResult.LOCKED
+                    "NOT_LAN" -> HandoffPairResult.NOT_LAN
+                    else -> HandoffPairResult.FAILED
+                }
+                else -> HandoffPairResult.FAILED
+            })
+        }
+    }
+
+    /** The popup's word: ask the computer to let go, then take the channel here. */
+    fun acceptHandoff() {
+        val device = _handoffPrompt.value ?: return
+        _handoffPrompt.value = null
+        releaseFromComputer(device)
+    }
+
+    /** The popup closed by its X or its later button: control stays where it is for this opening. */
+    fun dismissHandoff() {
+        handoffDeclinedAddress = _handoffPrompt.value?.address
+        _handoffPrompt.value = null
+    }
+
+    private fun releaseFromComputer(device: Paired) {
+        val host = handoffSettings.host ?: return
+        val token = handoffSettings.token ?: return
+        if (handoffBusy) return
+        handoffBusy = true
+        viewModelScope.launch {
+            val answer = withContext(Dispatchers.IO) { handoffClient.release(host, token, device.address) }
+            handoffBusy = false
+            when (answer) {
+                is HandoffProtocol.Answer.Released -> connectNow(device)
+                is HandoffProtocol.Answer.Error -> {
+                    if (answer.code == "BAD_TOKEN") {
+                        handoffSettings.unpair()
+                        _handoffNotice.value = HandoffNotice.TOKEN_REJECTED
+                    } else {
+                        handoffDeclinedAddress = device.address
+                        _handoffNotice.value = HandoffNotice.RELEASE_FAILED
+                    }
+                }
+                else -> {
+                    handoffDeclinedAddress = device.address
+                    _handoffNotice.value = HandoffNotice.RELEASE_FAILED
+                }
+            }
+        }
+    }
 
     /** Earbuds whose Fast Pair was looked for on the earbuds during this run. */
     private val fastPairChecked = mutableSetOf<String>()
@@ -304,7 +391,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         // earbuds by itself. Manual disconnect removed KEY_LAST, so it wins.
         val last = prefs.getString(KEY_LAST, null)
         if (last != null && (connection.status.value is LinkStatus.Idle || connection.status.value is LinkStatus.Failed)) {
-            _paired.value.firstOrNull { it.address == last && hub.audio.connected(it.address) == true }?.let { connect(it) }
+            _paired.value.firstOrNull { it.address == last && hub.audio.connected(it.address) == true }
+                ?.let { connectWithHandoff(it, opening = true) }
         }
         _soundOnly.value = _paired.value.mapNotNull { device ->
             val here = device.address == controlHere
@@ -357,28 +445,85 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
             // released in the background. Manual disconnect removes KEY_LAST above,
             // so it is respected; background work never reaches this path.
             val released = hub.qcyControlReleased(device.address)
-            if (SoundOnlyPolicy.autoConnect(device.brand, released, hub.audio.connected(device.address), foreground = true)) {
-                connect(device)
-            } else {
+            if (!SoundOnlyPolicy.autoConnect(device.brand, released, hub.audio.connected(device.address), foreground = true)) {
                 refreshSoundOnly()
+                return
+            }
+            connectWithHandoff(device, opening = true)
+        }
+    }
+
+    /**
+     * Connecting on opening, with the computer asked first where it may hold
+     * the channel: QCY earbuds on this phone for sound, a paired computer and
+     * a mode other than NEVER. Asked once per opening: held and ASK shows the
+     * popup, held and AUTO asks it to let go and then connects, free or
+     * unreachable connects as before, and a popup left for later is not
+     * overridden by the list resuming behind it. Everything else connects
+     * plainly, as it always did.
+     */
+    private fun connectWithHandoff(device: Paired, opening: Boolean) {
+        val host = handoffSettings.host
+        val token = handoffSettings.token
+        if (device.brand != Brand.QCY || host == null || token == null ||
+            handoffSettings.mode == HandoffMode.NEVER || hub.audio.connected(device.address) != true
+        ) {
+            connectNow(device)
+            return
+        }
+        if (opening && handoffCheckedThisOpening) {
+            if (_handoffPrompt.value?.address != device.address &&
+                handoffDeclinedAddress != device.address && !handoffBusy
+            ) connectNow(device)
+            return
+        }
+        if (opening) handoffCheckedThisOpening = true
+        viewModelScope.launch {
+            val answer = withContext(Dispatchers.IO) { handoffClient.ping(host, token) }
+            // The user may have connected or left meanwhile; only an
+            // opening still waiting for its earbuds is decided here.
+            if (connection.status.value !is LinkStatus.Idle && connection.status.value !is LinkStatus.Failed) return@launch
+            val pong = answer as? HandoffProtocol.Answer.Pong
+            val heldHere = pong?.held == true && (pong.address == null || pong.address.equals(device.address, ignoreCase = true))
+            when {
+                heldHere && handoffSettings.mode == HandoffMode.ASK -> _handoffPrompt.value = device
+                heldHere -> releaseFromComputer(device)
+                answer is HandoffProtocol.Answer.Error && answer.code == "BAD_TOKEN" -> {
+                    handoffSettings.unpair()
+                    _handoffNotice.value = HandoffNotice.TOKEN_REJECTED
+                    connectNow(device)
+                }
+                else -> connectNow(device)
             }
         }
     }
 
-    fun onStop() = hub.screens(visible = false)
+    fun onStop() {
+        // The next opening may ask the computer again; this one's popup does not linger.
+        handoffCheckedThisOpening = false
+        handoffDeclinedAddress = null
+        _handoffPrompt.value = null
+        hub.screens(visible = false)
+    }
 
     fun onPermissionResult(granted: Boolean) {
         _hasPermission.value = granted
         if (granted) onStart()
     }
 
-    @SuppressLint("MissingPermission") // only reachable once the permission is granted
     fun connect(device: Paired) {
+        if (_handoffPrompt.value?.address == device.address || handoffBusy) return
+        connectWithHandoff(device, opening = false)
+    }
+
+    @SuppressLint("MissingPermission") // only reachable once the permission is granted
+    private fun connectNow(device: Paired) {
         if (!checkPermission()) {
             _hasPermission.value = false
             return
         }
         prefs.edit { putString(KEY_LAST, device.address) }
+        if (handoffDeclinedAddress == device.address) handoffDeclinedAddress = null
         hub.clearQcyControlReleased(device.address)
         connection.connect(device)
     }
@@ -388,6 +533,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         prefs.edit { remove(KEY_LAST) }
         connection.disconnect()
         refreshPaired()
+    }
+
+    /**
+     * Forgets [device] in Sonin, after the confirmation the screen just took:
+     * its local data goes (ForgetDevice), its notification ends and the
+     * channel lets go. The Android pairing stays, so it can connect again.
+     */
+    fun forgetDevice(device: Paired) {
+        StatusService.stop(getApplication(), device.address)
+        if (connectedDevice()?.address == device.address ||
+            (connection.status.value as? LinkStatus.Connecting)?.device?.address == device.address ||
+            (connection.status.value as? LinkStatus.Reconnecting)?.device?.address == device.address
+        ) {
+            connection.disconnect()
+        }
+        ForgetDevice.forget(prefs, device.address)
+        io.github.omegadestroyer.pairfree.widget.WidgetStore.forget(getApplication(), prefs, device.address)
+        io.github.omegadestroyer.pairfree.widget.PairFreeWidget.refreshAll(getApplication())
+        io.github.omegadestroyer.pairfree.wear.WearBridge.publishNow(getApplication(), hub)
+        refreshPaired()
+    }
+
+    override fun forgetDevice() {
+        connectedDevice()?.let(::forgetDevice)
     }
 
     override fun set(command: Command, vararg payload: Int) = connection.set(command, *payload)
@@ -661,6 +830,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
     override fun onCleared() = hub.screens(visible = false)
 
     private fun checkPermission(): Boolean = hub.hasPermission()
+
+    enum class HandoffNotice { RELEASE_FAILED, TOKEN_REJECTED }
+    enum class HandoffPairResult { PAIRED, BAD_CODE, LOCKED, NOT_LAN, FAILED }
 
     private companion object {
         const val KEY_LAST = WidgetTargets.LAST

@@ -2,10 +2,14 @@
 
 package io.github.omegadestroyer.pairfree.windows
 
+import io.github.omegadestroyer.pairfree.ui.TrayBatteryIcon
 import kotlinx.cinterop.COpaquePointerVar
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.value
 import platform.gdiplus.*
 import platform.windows.HICON
@@ -52,4 +56,42 @@ internal fun appIcon(size: Int): HICON? = memScoped {
     GdipCreateHICONFromBitmap(bitmap.value, icon.ptr)
     GdipDisposeImage(bitmap.value)
     icon.value
+}
+
+/**
+ * One battery part's tray icon at [size] pixels, from the pixels the shared app rendered
+ * ([TrayBatteryIcon], the same drawing Linux puts in its StatusNotifier icon): the part's
+ * letter, the percentage large on graphite, the level bar and the bolt while charging.
+ * Scaled nearest-neighbour from the rendered tile, so no second drawing lives here.
+ * The caller owns the returned icon and destroys it with DestroyIcon once the tray no
+ * longer shows it.
+ */
+internal fun batteryTrayIcon(size: Int, icon: TrayBatteryIcon): HICON? {
+    val px = size.coerceAtLeast(16)
+    // GDI+'s 32bppARGB is B, G, R, A in memory; the shared tile is R, G, B, A.
+    val bgra = ByteArray(px * px * 4)
+    for (y in 0 until px) {
+        val sy = y * icon.size / px
+        for (x in 0 until px) {
+            val sx = x * icon.size / px
+            val from = (sy * icon.size + sx) * 4
+            val to = (y * px + x) * 4
+            bgra[to] = icon.rgba[from + 2]
+            bgra[to + 1] = icon.rgba[from + 1]
+            bgra[to + 2] = icon.rgba[from]
+            bgra[to + 3] = icon.rgba[from + 3]
+        }
+    }
+    // The bitmap reads the pinned buffer, so the HICON is made and the bitmap disposed
+    // before the pin is released.
+    return bgra.usePinned { pinned ->
+        memScoped {
+            val bitmap = alloc<COpaquePointerVar>()
+            GdipCreateBitmapFromScan0(px, px, px * 4, 0x26200A /* PixelFormat32bppARGB */, pinned.addressOf(0).reinterpret(), bitmap.ptr)
+            val handle = alloc<HICONVar>()
+            GdipCreateHICONFromBitmap(bitmap.value, handle.ptr)
+            GdipDisposeImage(bitmap.value)
+            handle.value
+        }
+    }
 }

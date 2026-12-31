@@ -77,9 +77,8 @@ def readme_at_last_tag():
 
 
 def download_table(v):
-    base = f"https://github.com/Omega-Destroyer/PairFree/releases/download/v{v}/"
-    rows = [("Android", f"PairFree-{v}.apk"), ("Windows", "PairFree.exe"),
-            ("Linux, AppImage (nothing to install)", f"PairFree-{v}-linux-x86_64.AppImage"), ("Linux, tarball", f"PairFree-{v}-linux-x86_64.tar.gz")]
+    base = f"https://github.com/harleybong/pairfree-hn/releases/download/v{v}/"
+    rows = [("Android", f"pairfreehn-v{v}.apk"), ("Wear OS", f"sonin-wear-v{v}.apk"), ("Windows installer", f"sonin-v{v}-setup.exe"), ("Windows portable", "Sonin.exe")]
     return ["| For | Download |", "|---|---|"] + [f"| {p} | [{f}]({base}{f}) |" for p, f in rows] + ["", "The other files are signatures and update data that the apps use themselves."]
 
 
@@ -101,7 +100,7 @@ def drafts(brand, version, issues, pr):
     notes += [f"- {m}" for m in merges()] or ["- (no merges since the last tag)"]
     notes += ["", "### Tried on real earbuds", ""]
     notes += [f"- {b}: {t}" for b, n, t in tried_models() if t not in ("—", "-")]
-    notes += ["", "### Files", "", f"`pairfreehn-v{v}.apk`, `pairfreehn-v{v}-setup.exe`, `PairFree.exe` and `PairFree.exe.sig`, SHA-256: (filled in when the release is built)", ""]
+    notes += ["", "### Files", "", f"`pairfreehn-v{v}.apk`, `sonin-wear-v{v}.apk`, `sonin-v{v}-setup.exe`, `Sonin.exe`, `PairFree.exe` and `PairFree.exe.sig`, SHA-256: (filled in when the release is built)", ""]
     replies = []
     if pr:
         replies += [f"## Pull request #{pr} ({name} research), reply", "",
@@ -154,7 +153,7 @@ def main(argv=None):
 Owner-only, not done here:
   - add the brand to the gate's BRANDS list (or make it read data/brands.json), and decide any waivers
   - review the drafts in {a.drafts}, post the replies, upload the social preview picture (docs/assets/social-preview.png)
-  - push main, tag v{n}, build from a fresh clone of the tag, check the signature and the upgrade, upload pairfreehn-v{n}.apk, pairfreehn-v{n}-setup.exe, PairFree.exe and PairFree.exe.sig (and the Linux files when there are any)
+  - push main, tag v{n}, build from a fresh clone of the tag, check the signature and the upgrade, upload pairfreehn-v{n}.apk, sonin-wear-v{n}.apk, sonin-v{n}-setup.exe, Sonin.exe, PairFree.exe and PairFree.exe.sig (and the Linux files when there are any)
   - add the SHA-256 to the release notes""")
     return 0
 

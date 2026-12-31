@@ -61,9 +61,12 @@ internal fun DeviceScreen(
     onSealCheck: () -> Unit = {},
     onSleepSounds: (() -> Unit)? = null,
     localSleep: LocalSleepSelection? = null,
+    /** The computer handoff section, where the app (not a preview) draws the screen. */
+    handoffSection: @Composable () -> Unit = {},
 ) {
     var picker by remember { mutableStateOf<Picker?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmForget by remember { mutableStateOf(false) }
     var ldacDialog by remember { mutableStateOf(false) }
     var blockedNotice by remember { mutableStateOf<Int?>(null) }
     var copied by remember { mutableStateOf(false) }
@@ -278,7 +281,10 @@ internal fun DeviceScreen(
             if (Brands[device.brand].hasFactoryReset) {
                 AppButton(stringResource(R.string.factory_reset), { confirmReset = true }, Modifier.fillMaxWidth(), destructive = true)
             }
+            AppButton(stringResource(R.string.forget_device), { confirmForget = true }, Modifier.fillMaxWidth(), destructive = true)
         }
+
+        handoffSection()
 
         InterfaceChoiceSection(Modifier.fillMaxWidth())
 
@@ -345,6 +351,16 @@ internal fun DeviceScreen(
     if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
     blockedNotice?.let { title ->
         NoticeDialog(stringResource(title), stringResource(R.string.needs_ldac_off)) { blockedNotice = null }
+    }
+    if (confirmForget) {
+        ConfirmDialog(
+            title = stringResource(R.string.forget_device_title, device.shownName),
+            body = stringResource(R.string.forget_device_body),
+            confirm = stringResource(R.string.forget_device_confirm),
+            onConfirm = actions::forgetDevice,
+            onDismiss = { confirmForget = false },
+            destructive = true,
+        )
     }
     if (confirmReset) {
         ConfirmDialog(

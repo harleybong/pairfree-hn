@@ -41,4 +41,25 @@
     <string name="desktop_toast_game_mode">Modo jogo: %1$s</string>
     <string name="desktop_present">%1$s presente</string>
     <string name="preview_multipoint_note">PC e celular ao mesmo tempo</string>
+    <string name="eq_note_brand">0 dB em todas as bandas é a calibração original dos fones. Os fones não conseguem informar o EQ deles, então cada vez que o Sonin conecta ele recoloca o último que este computador definiu, como faz o %1$s.</string>
+    <string name="desktop_tray_title">Bandeja</string>
+    <string name="desktop_tray_battery_note">Um ícone de bateria para cada fone, esquerdo e direito, enquanto o controle está conectado aqui. Desconectado, nenhum ícone fica na bandeja.</string>
+    <string name="desktop_tray_case_icon">Ícone do estojo na bandeja</string>
+    <string name="desktop_forget_device">Esquecer</string>
+    <string name="desktop_forget_title">Esquecer %1$s?</string>
+    <string name="desktop_forget_body">O pareamento de %1$s com este computador é removido. Para usar de novo, pareie nas configurações de Bluetooth do computador.</string>
+    <string name="desktop_forget_failed">Não foi possível esquecer %1$s neste computador. Tente pelas configurações de Bluetooth.</string>
+    <string name="desktop_handoff_title">Troca de controle com o celular</string>
+    <string name="desktop_handoff_note">O Sonin do celular, na mesma rede de casa, pode pedir para este computador soltar o canal de controle dos fones QCY. Só na rede local, com o código abaixo.</string>
+    <string name="desktop_handoff_toggle">Ouvir pedidos do celular</string>
+    <string name="desktop_handoff_address">Endereço neste computador: %1$s, porta %2$d</string>
+    <string name="desktop_handoff_address_unknown">Porta %1$d neste computador, no endereço dele na rede de casa.</string>
+    <string name="desktop_handoff_code">Código de pareamento: %1$s</string>
+    <string name="desktop_handoff_paired">Celular pareado: %1$s</string>
+    <string name="desktop_handoff_unpaired">Nenhum celular pareado ainda.</string>
+    <string name="desktop_handoff_new_code">Novo código</string>
+    <string name="desktop_handoff_revoke">Desparear celular</string>
+    <string name="desktop_handoff_failed">Não foi possível ouvir na porta %1$d. Outra cópia do Sonin pode estar aberta, ou o firewall recusou.</string>
+    <string name="desktop_handoff_released_title">Controle liberado para o celular</string>
+    <string name="desktop_handoff_released_body">O celular pediu e este computador soltou o canal de controle de %1$s.</string>
 </resources>

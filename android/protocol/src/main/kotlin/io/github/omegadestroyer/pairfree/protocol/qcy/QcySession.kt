@@ -58,6 +58,9 @@ public class QcySession(
     private var maxEq: Int? = null                      // item 44: the most bands the earbuds take (QCY's app trims a longer EQ to it)
     private var head: Map<Int, Int> = emptyMap()         // item 51: nod (1) and shake (2) to QCY's action (0 none, 1 answer, 2 reject)
     private var ai: QcyAiState? = null                   // item 54: the AI noise cancelling state
+    private var aiRestoreWanted = false                  // AI was on and a manual noise change away from cancelling dropped it: item 54 goes back on when cancelling is chosen again
+    private var aiRestoreArmed = false                   // cancelling was chosen again while item 54 still reported AI on: the restore waits for its report
+    private var eqPollRetries = 0                        // item 22 re-asks on the poll while no parametric EQ has arrived, bounded
     private var aiConfig: List<QcyAiTarget>? = null      // item 56: the scenario matrix in use (nine entries)
     private var aiDefault: List<QcyAiTarget>? = null     // item 55: the default scenario matrix
     private var finding = false                          // the phone plays the find sound
@@ -164,6 +167,15 @@ public class QcySession(
             add(request(QcyItem.ANC_SETTING))
             add(request(QcyItem.AI_ANC))
         }
+        // The parametric EQ (item 22, the custom curve) is asked for on opening; where
+        // that answer was dropped in the opening burst, the poll re-asks it, at most
+        // EQ_POLL_RETRIES times on this channel, so a model that never answers for it
+        // is not asked for it on every poll forever. Its arrival publishes the change
+        // (receive), so the Sound tab opens or follows it without anything else moving.
+        if (model?.eq != null && parametric == null && eqPollRetries < EQ_POLL_RETRIES) {
+            eqPollRetries++
+            add(request(QcyItem.MULTI_EQ_2))
+        }
     }
 
     /** True while the current noise value is the adaptive cancelling scene (mode 1, scene 5). */
@@ -190,10 +202,15 @@ public class QcySession(
         }
     }
 
-    /** Applies one message from the earbuds. Returns true when [state] or [groups] changed. */
+    /**
+     * Applies one message from the earbuds. Returns true when [state], [groups] or the
+     * reported [eq] changed: item 22 arriving on its own changes no row and no shared
+     * value, and without the EQ in the comparison its arrival published nothing, so the
+     * Sound tab never learned the custom curve had come.
+     */
     override fun receive(envelope: ByteArray): Boolean {
         val message = GattEnvelope.parse(envelope) ?: return false
-        val before = state to groups
+        val before = Triple(state, groups, eq)
         val v = message.value
         when (message.short) {
             QcyWire.SETTINGS_SHORT, QcyWire.COMMAND_SHORT -> QcyPacket.parse(v).forEach(::entry)
@@ -215,7 +232,7 @@ public class QcySession(
             }
         }
         refresh()
-        return (state to groups) != before
+        return Triple(state, groups, eq) != before
     }
 
     private fun entry(e: QcyEntry) {
@@ -224,8 +241,14 @@ public class QcySession(
         if (e.item !in PRIVATE_ITEMS) _replies[e.item.toString(16).uppercase().padStart(2, '0')] = e.value.copyOf()
         if (e.value.isEmpty()) return
         when (e.item) {
-            QcyItem.ANC_SETTING -> if (e.value.size >= 3) noise((e.u8(0) shl 16) or (e.u8(1) shl 8) or e.u8(2))
-            QcyItem.NOISE_MODE -> noise(e.u8(0))
+            QcyItem.ANC_SETTING -> if (e.value.size >= 3) {
+                noise((e.u8(0) shl 16) or (e.u8(1) shl 8) or e.u8(2))
+                maybeRestoreAi()
+            }
+            QcyItem.NOISE_MODE -> {
+                noise(e.u8(0))
+                maybeRestoreAi()
+            }
             QcyItem.BATTERY -> battery(e.value)
             QcyItem.VERSION -> version(e.value)
             QcyItem.KEY_FUNCTION -> keys = (0 until e.value.size / 2).associate { e.u8(it * 2) to e.u8(it * 2 + 1) }
@@ -234,7 +257,13 @@ public class QcySession(
             QcyItem.MULTI_EQ_2 -> QcyParametric.parse(e.value, typed = true)?.let { parametric = it }
             QcyItem.MULTI_EQ -> QcyParametric.parse(e.value, typed = false)?.let { parametric = it }
             QcyItem.SENSOR_CONFIG -> head = (0 until e.value.size / 2).associate { e.u8(it * 2) to e.u8(it * 2 + 1) }
-            QcyItem.AI_ANC -> if (e.value.size >= 5) ai = QcyAiState(e.u8(0), e.u8(1), e.u8(2), e.u8(3), e.u8(4)) else values[e.item] = e.value.copyOf()
+            QcyItem.AI_ANC -> if (e.value.size >= 5) {
+                ai = QcyAiState(e.u8(0), e.u8(1), e.u8(2), e.u8(3), e.u8(4))
+                if (ai?.on == true) {
+                    aiRestoreWanted = false
+                    aiRestoreArmed = false
+                } else maybeRestoreAi()
+            } else values[e.item] = e.value.copyOf()
             QcyItem.AI_ANC_CONFIG -> parseAi(e.value)?.let { aiConfig = it } ?: run { values[e.item] = e.value.copyOf() }
             QcyItem.AI_ANC_DEFAULT -> parseAi(e.value)?.let { aiDefault = it } ?: run { values[e.item] = e.value.copyOf() }
             QcyItem.PHONE_INFO -> {
@@ -754,11 +783,29 @@ public class QcySession(
     }
 
     private fun aiSwitch(on: Boolean): ByteArray {
+        // An explicit AI choice settles the kept intention either way: off means the
+        // user does not want it back, on means it is already being restored.
+        aiRestoreWanted = false
+        aiRestoreArmed = false
         // No optimism: the switch shows what item 54 reports back, and item 17 is re-read too,
         // because turning AI on or off moves the noise mode the earbuds apply.
         readBacks += request(QcyItem.AI_ANC)
         readBacks += request(QcyItem.ANC_SETTING)
         return command(QcyItem.AI_ANC, if (on) 0 else 4, 0, 0, 0, 0, 1)
+    }
+
+    /**
+     * Item 54 back on where the kept intention meets its moment on a report instead of
+     * on the manual write itself: ANC off and on again faster than item 54 reported AI
+     * dropping, so the cancelling write saw AI still on and only this later report
+     * (AI off, cancelling already the manual mode) can restore it.
+     */
+    private fun maybeRestoreAi() {
+        if (!aiRestoreWanted || !aiRestoreArmed || ai?.on == true) return
+        if (noise?.let(::modeOf) != CANCELLING) return
+        aiRestoreWanted = false
+        aiRestoreArmed = false
+        outbox += aiSwitch(on = true)
     }
 
     private fun aiCell(key: String, option: String): ByteArray? {
@@ -976,6 +1023,26 @@ public class QcySession(
         // While AI controls noise cancelling, a manual change is not shown optimistically: the
         // screen keeps the last reported value until items 17 and 54 answer with the real one.
         if (ai?.on != true) noise(v)
+        // The firmware drops AI cancelling when a manual noise mode is written (the
+        // owner's A30: ANC off, then on again, came back as manual cancelling with AI
+        // gone). Keep the intention where the manual choice moves away from
+        // cancelling, and put item 54 back on, right after the noise write, where
+        // cancelling is chosen again; an explicit AI switch change clears it
+        // (aiSwitch), and item 54 reporting AI on clears it too.
+        if (target != CANCELLING && ai?.on == true) {
+            aiRestoreWanted = true
+            aiRestoreArmed = false
+        }
+        if (target == CANCELLING && aiRestoreWanted) {
+            if (ai?.on == true) {
+                // Cycled faster than item 54 reports: arm the restore for its report.
+                aiRestoreArmed = true
+            } else {
+                aiRestoreWanted = false
+                aiRestoreArmed = false
+                outbox += aiSwitch(on = true)
+            }
+        }
         val legacy = mode?.legacy ?: (v <= 0xFF)
         readBacks += request(if (legacy) QcyItem.NOISE_MODE else QcyItem.ANC_SETTING)
         if (model?.aiAnc == true || ai != null) readBacks += request(QcyItem.AI_ANC)
@@ -1158,6 +1225,9 @@ public class QcySession(
         private val AI_SCENES = linkedMapOf("indoor" to 1, "commuting" to 2, "outdoor" to 3, "anti_wind" to 4)
         /** The Spatial sound effects EQ preset id: the official panel does not hold it with adaptive cancelling. */
         private const val SPATIAL_PRESET_ID = 10
+
+        /** Item 22 re-asks on the battery poll while no parametric EQ has arrived. */
+        private const val EQ_POLL_RETRIES = 3
 
         private val FIND_MUTE_KEYS = setOf("find_mute_left", "find_mute_right")
 

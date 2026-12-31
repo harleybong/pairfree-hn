@@ -14,7 +14,7 @@
 #define MyAppName "Sonin"
 #define MyAppExeName "Sonin.exe"
 #ifndef MyAppVersion
-  #define MyAppVersion "3.2.2"
+  #define MyAppVersion "3.3.0"
 #endif
 #define MyAppPublisher "Sonin"
 #define MyAppURL "https://github.com/harleybong/pairfree-hn"
@@ -46,10 +46,12 @@ WizardStyle=modern
 SetupIconFile=..\app\PairFree.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 MinVersion=10.0
-; The running copy holds this mutex (AppWindow.kt). Without it, installing over a copy left in the tray
-; replaced the file but the old process kept showing the old interface, and the post-install launch only
-; brought that old window to the front. Setup now asks to close Sonin first.
-AppMutex=Local\PairFree-single-instance
+; The running copy holds the Local\PairFree-single-instance mutex (AppWindow.kt). There is deliberately
+; no AppMutex prompt: PrepareToInstall closes the running copy itself, tray copy included, by posting
+; its quit message and waiting for the mutex to go, so installing over a copy left in the tray never
+; replaces the file under a process that keeps showing the old interface. CloseApplications stays as
+; the Restart Manager fallback for anything else holding a file; the app ends for real on
+; WM_QUERYENDSESSION instead of hiding to the tray.
 CloseApplications=yes
 RestartApplications=no
 
@@ -91,6 +93,9 @@ spanish.StartWithWindows=Iniciar con Windows
 english.ScopeSwitchBlocked=Sonin is already installed for the other scope (current user or all users). Uninstall the existing copy before installing in this scope; your settings are kept.
 portuguese.ScopeSwitchBlocked=O Sonin já está instalado para o outro escopo (usuário atual ou todos os usuários). Desinstale a cópia existente antes de instalar neste escopo; suas configurações são mantidas.
 spanish.ScopeSwitchBlocked=Sonin ya está instalado para el otro alcance (usuario actual o todos los usuarios). Desinstala la copia existente antes de instalar en este alcance; tus ajustes se conservan.
+english.CloseRunningFailed=Sonin is running and did not close. Close it from its tray icon and run Setup again; nothing was installed.
+portuguese.CloseRunningFailed=O Sonin está aberto e não fechou. Feche pelo ícone da bandeja e execute o instalador de novo; nada foi instalado.
+spanish.CloseRunningFailed=Sonin está abierto y no se cerró. Ciérralo desde su icono de la bandeja y ejecuta el instalador otra vez; no se instaló nada.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -160,6 +165,63 @@ var
   { The folder the previous install is in, when it is a pre-rename folder to migrate away from. }
   LegacyAppDir: String;
 
+function FindWindowW(lpClassName: String; lpWindowName: Integer): Integer;
+  external 'FindWindowW@user32.dll stdcall';
+function PostMessageW(hWnd: Integer; Msg: Cardinal; wParam: Integer; lParam: Integer): Boolean;
+  external 'PostMessageW@user32.dll stdcall';
+
+{ Closes the running copy for real, tray copy included: its own quit message (WM_QUIT_APP in
+  AppWindow.kt), then a wait for the single-instance mutex to go. True when no copy is running.
+  The close button's tray choice cannot turn this into hiding, and no prompt is left for the user
+  to hunt for a tray icon. }
+function CloseRunningCopy: Boolean;
+var
+  Window: Integer;
+  Waited: Integer;
+begin
+  Result := True;
+  if not CheckForMutexes('Local\PairFree-single-instance') then
+    Exit;
+  Window := FindWindowW('PairFreeWindow', 0);
+  if Window <> 0 then
+    PostMessageW(Window, $8003, 0, 0);
+  Waited := 0;
+  while CheckForMutexes('Local\PairFree-single-instance') and (Waited < 40) do
+  begin
+    Sleep(250);
+    Waited := Waited + 1;
+  end;
+  Result := not CheckForMutexes('Local\PairFree-single-instance');
+end;
+
+{ Before any file is copied, the running copy goes. When it will not close, Setup stops with the
+  reason in the chosen language instead of installing under it. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not CloseRunningCopy then
+    Result := ExpandConstant('{cm:CloseRunningFailed}');
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := CloseRunningCopy;
+  if not Result then
+    MsgBox(ExpandConstant('{cm:CloseRunningFailed}'), mbError, MB_OK);
+end;
+
+{ Where a relaunched copy opens: back where the user left it, as the update asked. }
+function RelaunchParam: String;
+begin
+  Result := '--restarted';
+  if Pos('/SONINRELAUNCHTRAY', Uppercase(GetCmdTail)) > 0 then
+    Result := Result + ' --tray'
+  else if Pos('/SONINRELAUNCHMINIMIZED', Uppercase(GetCmdTail)) > 0 then
+    Result := Result + ' --minimized'
+  else if Pos('/SONINRELAUNCHSHOW', Uppercase(GetCmdTail)) > 0 then
+    Result := Result + ' --show';
+end;
+
 function SamePath(const A, B: String): Boolean;
 begin
   Result := CompareText(RemoveBackslashUnlessRoot(A), RemoveBackslashUnlessRoot(B)) = 0;
@@ -206,7 +268,7 @@ begin
   if not RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', Dir) then
     RegQueryStringValue(HKLM, UninstallKey, 'InstallLocation', Dir);
   if (Dir <> '') and FileExists(Dir + '\{#MyAppExeName}') then
-    ExecAsOriginalUser(Dir + '\{#MyAppExeName}', '--restarted', '',
+    ExecAsOriginalUser(Dir + '\{#MyAppExeName}', RelaunchParam, '',
       SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 
@@ -296,34 +358,46 @@ begin
   end;
 end;
 
-{ Start-with-Windows has one source of truth, here: the task the user ticked, or a pre-rename
-  entry of this copy keeping working under the Sonin name. Another copy's entry is left alone,
-  and Windows' StartupApproved switch is cleared when the entry is on. }
+{ Start-with-Windows: the installer only ever turns it on or keeps it as it is, never off. An
+  entry switched on in the app is the user's choice and survives every install, silent or through
+  the wizard with the task unticked; turning it off is done in the app or in Windows' own Startup
+  settings, whose StartupApproved switch is preserved exactly, including across the pre-rename
+  migration. Another copy's entry is left alone. }
 procedure ApplyAutoStart;
 var
   AppDir: String;
   LegacyOurs, SoninOurs: Boolean;
+  Approved: AnsiString;
 begin
   AppDir := ExpandConstant('{app}');
   LegacyOurs := RunValueIsOurs(HKA, 'PairFree', AppDir)
     or ((LegacyAppDir <> '') and RunValueIsOurs(HKA, 'PairFree', LegacyAppDir));
   SoninOurs := RunValueIsOurs(HKA, 'Sonin', AppDir)
     or ((LegacyAppDir <> '') and RunValueIsOurs(HKA, 'Sonin', LegacyAppDir));
-  if IsTaskSelected('startup') or LegacyOurs
-     or ((LegacyAppDir <> '') and RunValueIsOurs(HKA, 'Sonin', LegacyAppDir)) then
+  if IsTaskSelected('startup') then
   begin
+    { Ticked here: on, and Windows' own switch on with it. }
     RegWriteStringValue(HKA, RunKey, 'Sonin', '"' + AppDir + '\{#MyAppExeName}"');
     if LegacyOurs then
       RegDeleteValue(HKA, RunKey, 'PairFree');
     RegDeleteValue(HKA, ApprovedKey, 'Sonin');
     RegDeleteValue(HKA, ApprovedKey, 'PairFree');
   end
-  else if SoninOurs and not WizardSilent then
+  else if LegacyOurs then
   begin
-    { The user left the task unticked in the wizard. A silent update never turns it off:
-      an entry switched on in the app survives it. }
-    RegDeleteValue(HKA, RunKey, 'Sonin');
-    RegDeleteValue(HKA, ApprovedKey, 'Sonin');
+    { The pre-rename entry keeps working under the Sonin name, with its StartupApproved state
+      carried over instead of silently switched back on. }
+    RegWriteStringValue(HKA, RunKey, 'Sonin', '"' + AppDir + '\{#MyAppExeName}"');
+    if RegQueryBinaryValue(HKA, ApprovedKey, 'PairFree', Approved) then
+      RegWriteBinaryValue(HKA, ApprovedKey, 'Sonin', Approved);
+    RegDeleteValue(HKA, RunKey, 'PairFree');
+    RegDeleteValue(HKA, ApprovedKey, 'PairFree');
+  end
+  else if SoninOurs then
+  begin
+    { Already on, switched on in the app or by an earlier install: only the path is refreshed
+      for a folder that moved. The entry and its StartupApproved state stay as the user left them. }
+    RegWriteStringValue(HKA, RunKey, 'Sonin', '"' + AppDir + '\{#MyAppExeName}"');
   end;
 end;
 
@@ -353,7 +427,7 @@ begin
   end;
   if (CurStep = ssDone) and WizardSilent
      and (Pos('/SONINRELAUNCH', Uppercase(GetCmdTail)) > 0) then
-    ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExeName}'), '--restarted', '',
+    ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExeName}'), RelaunchParam, '',
       SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 

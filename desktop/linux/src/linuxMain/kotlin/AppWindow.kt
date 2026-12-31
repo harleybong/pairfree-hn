@@ -262,6 +262,7 @@ private val onActivate = staticCFunction { gapp: CPointer<GtkApplication>?, _: C
             onActivate = { runOnUi { presentWindow() } },
             itemsProvider = { app.trayItems() },
             tipProvider = { app.trayTip() },
+            iconsProvider = { app.trayBatteryIcons() },
         )
         tray.show()
         State.tray = tray
@@ -502,6 +503,10 @@ private class LinuxHost(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val systemColors: () -> SystemColors = ::linuxSystemColors
+
+    override val canForgetDevice: Boolean = true
+
+    override fun forgetDevice(address: String): Boolean = LinuxBluetooth().forget(address)
 
     override fun openBluetoothSettings() {
         val desktop = getenv("XDG_CURRENT_DESKTOP")?.toKString().orEmpty()

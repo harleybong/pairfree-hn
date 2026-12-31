@@ -14,6 +14,7 @@ import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.hub
+import io.github.omegadestroyer.pairfree.hubIfCreated
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Setting
 import io.github.omegadestroyer.pairfree.protocol.widget.NoiseChoice
@@ -91,8 +92,10 @@ class PairFreeWidget : AppWidgetProvider() {
          * Draws every widget again shortly: many changes arrive together, so they draw once. The Hub passes its own [scope]
          * while it is being built, when asking it for the Hub would start it a second time.
          */
-        fun requestRefresh(context: Context, scope: CoroutineScope = context.applicationContext.hub.scope) {
+        fun requestRefresh(context: Context, scope: CoroutineScope? = null) {
             val app = context.applicationContext
+            if (AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, PairFreeWidget::class.java)).isEmpty()) return
+            val scope = scope ?: app.hubIfCreated?.scope ?: return
             pending?.cancel()
             pending = scope.launch {
                 delay(REFRESH_DELAY_MS)
@@ -113,8 +116,10 @@ class PairFreeWidget : AppWidgetProvider() {
          */
         fun refreshSoon(context: Context) {
             val app = context.applicationContext
+            if (AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, PairFreeWidget::class.java)).isEmpty()) return
+            val scope = app.hubIfCreated?.scope ?: return
             settling?.cancel()
-            settling = app.hub.scope.launch {
+            settling = scope.launch {
                 var waited = 0L
                 for (wait in REFRESH_STEPS_MS) {
                     delay(wait - waited)
@@ -130,7 +135,9 @@ class PairFreeWidget : AppWidgetProvider() {
         /** Draws every widget; true when none is still waiting for Android's sound connection to answer. */
         fun refreshAll(context: Context): Boolean {
             val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, PairFreeWidget::class.java))
-            return ids.isEmpty() || refresh(context, ids)
+            if (ids.isEmpty()) return true
+            if (context.applicationContext.hubIfCreated == null) return true
+            return refresh(context, ids)
         }
 
         fun refresh(context: Context, ids: IntArray): Boolean {

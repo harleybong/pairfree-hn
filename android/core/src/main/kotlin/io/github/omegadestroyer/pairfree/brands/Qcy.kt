@@ -10,6 +10,7 @@ import io.github.omegadestroyer.pairfree.eq.QcyBandEq
 import io.github.omegadestroyer.pairfree.protocol.CapsuleBandEq
 import io.github.omegadestroyer.pairfree.protocol.CapsuleWire
 import io.github.omegadestroyer.pairfree.protocol.Command
+import io.github.omegadestroyer.pairfree.protocol.SettingChange
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.EqLayout
 import io.github.omegadestroyer.pairfree.protocol.Form
@@ -265,6 +266,10 @@ class QcyDriver(host: DriverHost, private val device: Paired) : TalkDriver<ByteA
     private var restoring = false
     private var restoreWaitScheduled = false
 
+    // Item 22 arriving on its own publishes (QcySession.receive), and the open Sound
+    // tab follows the curve the earbuds report, as QCY's own app does.
+    override val followsEqReports: Boolean get() = true
+
     override fun set(command: Command, payload: IntArray) {
         val value = payload.singleOrNull()
         if (value != null) {
@@ -277,6 +282,26 @@ class QcyDriver(host: DriverHost, private val device: Paired) : TalkDriver<ByteA
             }
         }
         super.set(command, payload)
+    }
+
+    override fun changeSetting(change: SettingChange) {
+        // The game mode row of a model that has one is the same write as the shared
+        // switch, so it keeps the same two-devices intention; a manual two-devices or
+        // LDAC row, where a model has one, drops it like the shared switch does.
+        if (change is SettingChange.Toggle) {
+            when (change.key) {
+                "qcy_game_mode" -> if (change.on) {
+                    multipointRestore.turningGameModeOn(host.state.value.switch(Command.MULTIPOINT), talk)
+                } else {
+                    multipointRestore.userSet(Command.GAME_MODE, 0)
+                }
+                "multipoint", "dual_connection", "two_devices" ->
+                    multipointRestore.userSet(Command.MULTIPOINT, if (change.on) 1 else 0)
+                "ldac", "ef_ldac" ->
+                    multipointRestore.userSet(Command.LDAC, if (change.on) 1 else 0)
+            }
+        }
+        super.changeSetting(change)
     }
 
     override fun publish(talk: QcyTalk) {
@@ -292,7 +317,7 @@ class QcyDriver(host: DriverHost, private val device: Paired) : TalkDriver<ByteA
         if (!restore) {
             // A channel the restart did not drop (Windows maintains its GATT session):
             // look again once the wait is over, as nothing else may publish meanwhile.
-            val wait = multipointRestore.sameChannelWaitMs(talk)
+            val wait = multipointRestore.waitMs(talk)
             if (wait != null && !restoreWaitScheduled) {
                 restoreWaitScheduled = true
                 host.launch {

@@ -44,9 +44,49 @@ class QcyMultipointRestoreTest {
         val after = Any()
         assertFalse(reopened.decide(after, gameMode = true, multipoint = null, ldac = false), "not reported yet")
         assertTrue(reopened.decide(after, gameMode = true, multipoint = false, ldac = false))
-        // Exactly once: a refusal or a drop after that never loops.
-        assertFalse(reopened.decide(Any(), gameMode = true, multipoint = false, ldac = false))
-        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+        // The same channel does not write again before the read-back could confirm
+        // the first restore; a later channel retries a refused or dropped one.
+        assertFalse(reopened.decide(after, gameMode = true, multipoint = false, ldac = false))
+        assertTrue(reopened.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+    }
+
+    @Test
+    fun aRefusedRestoreIsRetriedOnlyABoundedNumberOfTimes() {
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        restore.turningGameModeOn(multipoint = true, talk = Any())
+        repeat(QcyMultipointRestore.MAX_ATTEMPTS) { attempt ->
+            assertTrue(
+                restore.decide(Any(), gameMode = true, multipoint = false, ldac = false),
+                "attempt ${attempt + 1}",
+            )
+        }
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false), "bounded")
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false), "and stays given up")
+    }
+
+    @Test
+    fun anOldIntentionExpiresAndAnIncompleteReportSpendsNothing() {
+        val store = MapStore()
+        val restore = QcyMultipointRestore(store, address)
+        restore.turningGameModeOn(multipoint = true, talk = Any())
+        val saved = store.map.values.single().split(':')[1].toLong()
+        // Not reported yet: neither spent nor killed, however often it is asked.
+        repeat(5) {
+            assertFalse(restore.decide(Any(), gameMode = null, multipoint = false, ldac = false, nowEpochMs = saved))
+        }
+        assertTrue(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false, nowEpochMs = saved))
+        // A second intention, left past its life while the app was closed, is dead.
+        restore.turningGameModeOn(multipoint = true, talk = Any())
+        val again = store.map.values.single().split(':')[1].toLong()
+        assertFalse(
+            restore.decide(
+                Any(), gameMode = true, multipoint = false, ldac = false,
+                nowEpochMs = again + QcyMultipointRestore.INTENTION_TTL_MS + 1,
+            ),
+        )
+        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false, nowEpochMs = again))
+    }
     }
 
     @Test
@@ -71,7 +111,9 @@ class QcyMultipointRestoreTest {
                 talk, gameMode = true, multipoint = false, ldac = false,
                 elapsedMs = QcyMultipointRestore.SAME_CHANNEL_WAIT_MS + 1_000,
             ),
+            "no second write on this channel before the first one's read-back",
         )
+        assertTrue(restore.waitMs(talk)?.let { it > 0 } == true, "the driver is told to look again")
     }
 
     @Test
@@ -86,13 +128,14 @@ class QcyMultipointRestoreTest {
     }
 
     @Test
-    fun ldacStaysOffAndBlocksTheRestore() {
+    fun ldacStaysOffAndBlocksTheRestoreWhileItIsOn() {
         val store = MapStore()
         val restore = QcyMultipointRestore(store, address)
         restore.turningGameModeOn(multipoint = true, talk = Any())
-        // LDAC on when the earbuds report back: no restore, and no second chance later.
+        // LDAC on when the earbuds report back: no restore while it is on, and the
+        // intention is not spent by that report, which can be the restart's transient.
         assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = true))
-        assertFalse(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
+        assertTrue(restore.decide(Any(), gameMode = true, multipoint = false, ldac = false))
     }
 
     @Test

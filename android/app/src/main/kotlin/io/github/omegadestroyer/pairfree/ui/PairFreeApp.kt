@@ -94,6 +94,7 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
     // Back closes automation and returns to the screen under it before it can close the app.
     BackHandler(enabled = automationOpen) { automationOpen = false }
     val pairedForAutomation by vm.paired.collectAsStateWithLifecycle()
+    val handoffNotice by vm.handoffNotice.collectAsStateWithLifecycle()
     val speakers by vm.speakers.collectAsStateWithLifecycle()
     Box(
         Modifier
@@ -171,6 +172,20 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
                 }
                 disconnectedBar(Tab.EARBUDS)()
             }
+        }
+        // Once per opening, over whichever screen: the paired computer holds
+        // the QCY control channel and the choice is to ask.
+        HandoffPopup(vm)
+        handoffNotice?.let { notice ->
+            NoticeDialog(
+                stringResource(R.string.handoff_title),
+                stringResource(
+                    when (notice) {
+                        AppViewModel.HandoffNotice.RELEASE_FAILED -> R.string.handoff_release_failed
+                        AppViewModel.HandoffNotice.TOKEN_REJECTED -> R.string.handoff_token_rejected
+                    },
+                ),
+            ) { vm.clearHandoffNotice() }
         }
     }
 }
@@ -544,6 +559,7 @@ private fun NotificationSettingsSection(vm: AppViewModel) {
         // One pair open at a time: every pair's section stacked at once buried the
         // rest of this screen under the first pair's panel (2026-12-16).
         var openAddress by remember { mutableStateOf<String?>(null) }
+        var confirmForget by remember { mutableStateOf<Paired?>(null) }
         // Back folds the open pair first, then the notification settings, before closing.
         BackHandler(enabled = settingsOpen) { if (openAddress != null) openAddress = null else settingsOpen = false }
         AppButton(
@@ -577,7 +593,26 @@ private fun NotificationSettingsSection(vm: AppViewModel) {
                         }
                     },
                 )
+                if (open) AppButton(
+                    stringResource(R.string.forget_device),
+                    { confirmForget = device },
+                    Modifier.fillMaxWidth(),
+                    destructive = true,
+                )
             }
+        }
+        confirmForget?.let { device ->
+            ConfirmDialog(
+                title = stringResource(R.string.forget_device_title, device.shownName),
+                body = stringResource(R.string.forget_device_body),
+                confirm = stringResource(R.string.forget_device_confirm),
+                onConfirm = {
+                    vm.forgetDevice(device)
+                    if (openAddress == device.address) openAddress = null
+                },
+                onDismiss = { confirmForget = null },
+                destructive = true,
+            )
         }
     }
 }
@@ -597,6 +632,7 @@ private fun SettingsScreen(vm: AppViewModel, onAutomation: () -> Unit = {}) {
             AppButton(stringResource(R.string.tab_automation), onAutomation, Modifier.fillMaxWidth())
         }
         InterfaceChoiceSection(Modifier.fillMaxWidth())
+        HandoffSection(vm)
         NotificationSettingsSection(vm)
         LanguageButton(Modifier.fillMaxWidth())
         LookButton(Modifier.fillMaxWidth())

@@ -7,6 +7,7 @@ import io.github.omegadestroyer.pairfree.shell.DesktopSettings
 import io.github.omegadestroyer.pairfree.ui.DesktopApp
 import io.github.omegadestroyer.pairfree.ui.Key
 import io.github.omegadestroyer.pairfree.ui.SystemColors
+import io.github.omegadestroyer.pairfree.ui.TrayBatteryIcon
 import io.github.omegadestroyer.pairfree.ui.TrayItem
 import kotlinx.cinterop.CFunction
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ import kotlinx.cinterop.set
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toCPointer
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.toLong
 import kotlinx.cinterop.value
 import kotlinx.cinterop.wcstr
@@ -70,6 +72,10 @@ private val redrawPending = kotlin.concurrent.AtomicInt(0)
 /** The animation timer, and the interval it is armed with (0 when it is off). */
 private const val TIMER_ID: ULong = 1uL
 private const val TRAY_TIMER_ID: ULong = 2uL
+private const val CLEANUP_TIMER_ID: ULong = 3uL
+
+/** EVENT_MODIFY_STATE, spelled out: the toolchain headers do not name it here. */
+private const val EVENT_MODIFY_STATE: UInt = 0x0002u
 
 private fun runOnUi(block: () -> Unit) {
     while (true) {
@@ -94,7 +100,32 @@ private object State {
     var height = 0
     var scale = 1f
     var smallIcon: HICON? = null
+    var bigIcon: HICON? = null
+
+    /** Icons replaced while the tray would not take the new one; destroyed at the end, never leaked. */
+    val retiredIcons = mutableListOf<HICON?>()
     var trayTip = ""
+
+    /** False until the first show/hide decision is on screen; a second start before then is remembered, not acted on early. */
+    var startupComplete = false
+    var pendingShow = false
+    var pendingSection: String? = null
+
+    /** What `--show` / `--tray` / `--minimized` asked for (an update restart keeps the user's place); null follows the settings. */
+    var launchVisibility: DesiredVisibility? = null
+
+    /** One auto-reset event per `--tab=` code, so a second start during this copy's start-up is not lost. */
+    var showEvents: List<HANDLE?> = emptyList()
+
+    /** Set once window and tray are really ready; the copy that restarted this one waits for it. */
+    var readyEvent: HANDLE? = null
+    var readySignalled = false
+
+    /** The battery parts' tray icons by part id, beside the main icon. */
+    val batteryIcons = LinkedHashMap<String, BatteryTrayIcon>()
+
+    var cleanupAttempts = 0
+    var updateInProgress = false
 
     /** The program file's stamp when this copy started, to notice an install that replaced it while it sat in the tray. */
     var programStamp: String? = null
@@ -134,6 +165,52 @@ private object State {
 }
 
 private enum class DesiredVisibility { VISIBLE, MINIMIZED, HIDDEN }
+
+/** One battery part's tray icon as it stands: its slot beside the main icon, its handle and what it shows. */
+private class BatteryTrayIcon(
+    val slot: UInt,
+    var icon: HICON?,
+    var tip: String,
+    var percent: Int,
+    var charging: Boolean,
+    var label: String,
+    var size: Int,
+    var added: Boolean,
+)
+
+/**
+ * The battery icons that get a tray slot: the ones the shared app rendered from live readings
+ * ([DesktopApp.trayBatteryIcons], the same pixels Linux composites into its one icon), one per
+ * part, at most three (left, right and case).
+ */
+internal fun selectTrayBatteryIcons(icons: List<TrayBatteryIcon>): List<TrayBatteryIcon> =
+    icons.distinctBy { it.part }.take(3)
+
+/** What a command line asks for: "visible", "hidden" or "minimized", null when it says none of them. */
+internal fun launchVisibilityFromCommandLine(commandLine: String): String? {
+    val words = commandLine.split(' ', '\t', '"').filter { it.isNotEmpty() }
+    return when {
+        "--show" in words -> "visible"
+        "--tray" in words -> "hidden"
+        "--minimized" in words -> "minimized"
+        else -> null
+    }
+}
+
+/** True when the window's normal size is the fixed size at this scale, allowing a pixel of frame rounding. */
+internal fun windowSizeReady(actualWidth: Int, actualHeight: Int, expectedWidth: Int, expectedHeight: Int): Boolean =
+    kotlin.math.abs(actualWidth - expectedWidth) <= 1 && kotlin.math.abs(actualHeight - expectedHeight) <= 1
+
+/**
+ * Lets the process [pid] take the foreground: a second start has the foreground right and the copy already
+ * running does not, so without this the window it asks for opens behind whatever the user is looking at.
+ * ASFW_ANY (-1) is the fallback when the pid could not be read.
+ */
+internal fun allowSetForegroundWindow(pid: UInt) {
+    val allow = GetProcAddress(GetModuleHandleW("user32.dll"), "AllowSetForegroundWindow")
+        ?.reinterpret<CFunction<(UInt) -> Int>>() ?: return
+    if (pid == 0u || allow(pid) == 0) allow(UInt.MAX_VALUE)
+}
 
 /** Puts the window back where the user left it after a system change tried to move it. */
 private fun setFrameRendering(window: HWND?, enabled: Boolean) {
@@ -252,18 +329,95 @@ private fun y(l: LPARAM) = ((l.toInt() shr 16) and 0xFFFF).toShort().toFloat() /
 
 private const val TRAY_ID = 1u
 
-private fun trayCall(action: UInt, tip: String? = null): Boolean = memScoped {
+private fun trayCall(action: UInt, tip: String? = null, id: UInt = TRAY_ID, icon: HICON? = State.smallIcon): Boolean = memScoped {
     val data = alloc<NOTIFYICONDATAW>()
     data.cbSize = sizeOf<NOTIFYICONDATAW>().convert()
     data.hWnd = State.window
-    data.uID = TRAY_ID
+    data.uID = id
     data.uFlags = (NIF_MESSAGE or NIF_ICON or NIF_TIP).convert()
     data.uCallbackMessage = WM_TRAY
-    data.hIcon = State.smallIcon
+    data.hIcon = icon
     val text = (tip ?: "Sonin").take(127)
     for ((i, c) in text.withIndex()) data.szTip[i] = c.code.toUShort()
     data.szTip[text.length] = 0u
     Shell_NotifyIconW(action, data.ptr) != 0
+}
+
+/** The tray icon's pixel size at the current scale: Windows' own small-icon metric for this display's dpi. */
+private fun trayIconSize(): Int {
+    val dpi = (State.scale * 96).toInt().coerceAtLeast(96)
+    val metric = user32<(Int, UInt) -> Int>("GetSystemMetricsForDpi")?.invoke(49 /* SM_CXSMICON */, dpi.toUInt())
+    return (metric ?: (16 * State.scale).toInt()).coerceAtLeast(16)
+}
+
+/**
+ * Brings the battery parts' tray icons in line with what the app reports now: a part that appears gets its
+ * own icon beside the main one, a part that goes away loses it (NIM_DELETE and DestroyIcon, never a ghost),
+ * and a changed percentage, charge state or display scale redraws it, destroying the old handle only once
+ * the tray has taken the new one. A tray that refuses arms the same retry as the main icon.
+ */
+private fun syncBatteryTrayIcons() {
+    if (State.window == null) return
+    val parts = selectTrayBatteryIcons(State.app?.trayBatteryIcons().orEmpty())
+    val wanted = parts.map { it.part.name }.toSet()
+    for (id in State.batteryIcons.keys.filter { it !in wanted }) {
+        val gone = State.batteryIcons.remove(id) ?: continue
+        if (gone.added) trayCall(NIM_DELETE.convert(), gone.tip, gone.slot, gone.icon)
+        gone.icon?.let { DestroyIcon(it) }
+    }
+    val size = trayIconSize()
+    for (part in parts) {
+        val percent = part.percent.coerceIn(0, 100)
+        val tip = "Sonin · ${part.label} $percent%" + if (part.charging) " ⚡" else ""
+        val existing = State.batteryIcons[part.part.name]
+        if (existing != null && existing.percent == percent && existing.charging == part.charging && existing.label == part.label && existing.size == size) {
+            if (!existing.added) {
+                existing.added = trayCall(NIM_MODIFY.convert(), tip, existing.slot, existing.icon) ||
+                    trayCall(NIM_ADD.convert(), tip, existing.slot, existing.icon)
+                if (existing.added) existing.tip = tip else armTrayRetry()
+            } else if (tip != existing.tip) {
+                if (trayCall(NIM_MODIFY.convert(), tip, existing.slot, existing.icon)) existing.tip = tip else {
+                    existing.added = false
+                    armTrayRetry()
+                }
+            }
+            continue
+        }
+        val slot = existing?.slot ?: (2u..4u).firstOrNull { candidate -> State.batteryIcons.values.none { it.slot == candidate } } ?: continue
+        val icon = batteryTrayIcon(size, part)
+        val added = trayCall(NIM_MODIFY.convert(), tip, slot, icon) || trayCall(NIM_ADD.convert(), tip, slot, icon)
+        if (added) {
+            existing?.icon?.let { DestroyIcon(it) }
+            State.batteryIcons[part.part.name] = BatteryTrayIcon(slot, icon, tip, percent, part.charging, part.label, size, added = true)
+        } else if (existing == null) {
+            // Kept for the retry: the icon is drawn, only the tray would not take it yet.
+            State.batteryIcons[part.part.name] = BatteryTrayIcon(slot, icon, tip, percent, part.charging, part.label, size, added = false)
+            armTrayRetry()
+        } else {
+            // The old icon stays on show rather than none; the new handle goes and the retry redraws.
+            icon?.let { DestroyIcon(it) }
+            existing.added = false
+            armTrayRetry()
+        }
+    }
+}
+
+/** Takes every tray icon away (the window is about to be replaced or to end); handles stay for a restore. */
+private fun removeTrayIcons() {
+    if (State.trayAdded) trayCall(NIM_DELETE.convert(), State.trayTip)
+    State.trayAdded = false
+    for (battery in State.batteryIcons.values) {
+        if (battery.added) trayCall(NIM_DELETE.convert(), battery.tip, battery.slot, battery.icon)
+        battery.added = false
+    }
+}
+
+private fun armTrayRetry() {
+    val window = State.window ?: return
+    if (State.trayAttempts < 20) {
+        State.trayAttempts++
+        SetTimer(window, TRAY_TIMER_ID, 500u, null)
+    }
 }
 
 /**
@@ -278,10 +432,12 @@ private fun ensureTray() {
     if (State.trayAdded) {
         State.trayTip = tip
         State.trayAttempts = 0
-    } else if (State.trayAttempts < 20) {
-        State.trayAttempts++
-        SetTimer(State.window, TRAY_TIMER_ID, 500u, null)
+    } else {
+        armTrayRetry()
     }
+    // The parts' icons follow the main one, including back after Explorer restarts.
+    syncBatteryTrayIcons()
+    maybeSignalReady()
 }
 
 private fun updateTray() {
@@ -293,6 +449,45 @@ private fun updateTray() {
     if (tip != State.trayTip) {
         if (trayCall(NIM_MODIFY.convert(), tip)) State.trayTip = tip else ensureTray()
     }
+    syncBatteryTrayIcons()
+}
+
+/** The window's normal-state size, from its placement: right even minimised or hidden in the tray. */
+private fun windowNormalSize(window: HWND?): Pair<Int, Int>? {
+    if (window == null) return null
+    return memScoped {
+        val placement = allocArray<IntVar>(11)
+        placement[0] = 44
+        val get = user32<(HWND?, CPointer<IntVar>?) -> Int>("GetWindowPlacement") ?: return@memScoped null
+        if (get(window, placement) == 0) return@memScoped null
+        (placement[9] - placement[7]) to (placement[10] - placement[8])
+    }
+}
+
+/**
+ * Says this copy is really up, once: the window exists at its fixed size for this scale, it is where it
+ * should be (on view, minimised, or hidden in the tray) and the main tray icon is in the tray. The copy an
+ * update replaced waits for this signal before it ends, and puts itself back if it never comes.
+ */
+private fun maybeSignalReady() {
+    if (State.readySignalled || !State.startupComplete) return
+    val window = State.window ?: return
+    if (!State.trayAdded) return
+    val (expectedWidth, expectedHeight) = outerSize(State.scale)
+    val (width, height) = windowNormalSize(window) ?: return
+    if (!windowSizeReady(width, height, expectedWidth, expectedHeight)) return
+    val placed = when (State.desired) {
+        DesiredVisibility.VISIBLE -> IsWindowVisible(window) != 0 && IsIconic(window) == 0
+        DesiredVisibility.MINIMIZED -> IsIconic(window) != 0 || IsWindowVisible(window) == 0
+        DesiredVisibility.HIDDEN -> IsWindowVisible(window) == 0
+    }
+    if (!placed) return
+    val event = CreateEventW(null, 1, 0, "Local\\PairFree-ready-${GetCurrentProcessId()}")
+    if (event != null) {
+        SetEvent(event)
+        State.readyEvent = event
+    }
+    State.readySignalled = true
 }
 
 /** A balloon from the tray icon; Windows keeps the title to 63 characters and the text to 255. */
@@ -357,17 +552,33 @@ private fun showMenu(window: HWND?) = memScoped {
     Unit
 }
 
+/**
+ * Puts the window in front with the keyboard focus, and checks it really is the foreground window: a
+ * second start hands its foreground right over (AllowSetForegroundWindow), a tray click is a user gesture,
+ * and a first start has the right from the shortcut or installer that launched it. When Windows still
+ * refuses, the taskbar button flashes instead of the window opening silently behind something else.
+ */
+private fun bringToFront(window: HWND?) {
+    user32<(HWND?) -> Int>("BringWindowToTop")?.invoke(window)
+    SetForegroundWindow(window)
+    SetActiveWindow(window)
+    SetFocus(window)
+    if (window != null && GetForegroundWindow() != window) {
+        user32<(HWND?, Int) -> Int>("FlashWindow")?.invoke(window, 1)
+    }
+}
+
 private fun showWindow(window: HWND?) {
     State.desired = DesiredVisibility.VISIBLE
     setFrameRendering(window, true)
     ShowWindow(window, SW_SHOW)
     if (IsIconic(window) != 0) ShowWindow(window, SW_RESTORE)
     // A tray click (or a second start) brings Sonin to the front, it does not toggle it away.
-    user32<(HWND?) -> Int>("BringWindowToTop")?.invoke(window)
-    SetForegroundWindow(window)
+    bringToFront(window)
     // Back on view: the QCY control released on hiding reconnects.
     State.app?.windowShown()
     syncTimer()
+    maybeSignalReady()
 }
 
 /** Hides the window to the tray and tells the app, which releases a QCY control channel. */
@@ -398,6 +609,36 @@ private fun saveBounds(window: HWND?) {
         val height = placement[10] - top
         if (width > 0 && height > 0) State.settings?.windowBounds = listOf(left, top, width, height)
     }
+}
+
+/**
+ * Redraws the window and tray icons at the current scale after a dpi change: the small icon at the tray's
+ * own metric, the big one for Alt-Tab, and each battery part's through [syncBatteryTrayIcons]. Replaced
+ * handles are destroyed once the tray and window have taken the new ones; one the tray refused is retired
+ * and destroyed at the end instead of leaking.
+ */
+private fun refreshIconsForScale(window: HWND?) {
+    val newSmall = appIcon(trayIconSize())
+    val newBig = appIcon((32 * State.scale).toInt().coerceAtLeast(32))
+    val oldSmall = State.smallIcon
+    val oldBig = State.bigIcon
+    State.smallIcon = newSmall
+    State.bigIcon = newBig
+    if (window != null) {
+        SendMessageW(window, 0x0080u /* WM_SETICON */, 0u /* ICON_SMALL */, newSmall?.rawValue?.toLong() ?: 0)
+        SendMessageW(window, 0x0080u /* WM_SETICON */, 1u /* ICON_BIG */, newBig?.rawValue?.toLong() ?: 0)
+    }
+    val trayTook = State.trayAdded && trayCall(NIM_MODIFY.convert(), State.trayTip)
+    if (trayTook || !State.trayAdded) {
+        oldSmall?.let { DestroyIcon(it) }
+        oldBig?.let { DestroyIcon(it) }
+    } else {
+        State.retiredIcons += oldSmall
+        State.retiredIcons += oldBig
+        State.trayAdded = false
+        armTrayRetry()
+    }
+    syncBatteryTrayIcons()
 }
 
 /** The close button: what the user chose, or the question on the first close. */
@@ -438,10 +679,23 @@ internal fun sectionName(code: Int): String? = when (code) {
 private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRESULT {
     val app = State.app
     if (State.taskbarCreated != 0u && message == State.taskbarCreated) {
-        // Explorer restarted: every tray icon went with it, so Sonin's goes back.
+        // Explorer restarted: every tray icon went with it, so Sonin's go back, the battery parts' too.
         State.trayAdded = false
+        State.trayAttempts = 0
+        for (battery in State.batteryIcons.values) battery.added = false
         ensureTray()
         restoreDesired(window)
+        return 0
+    }
+    // The installer (Restart Manager), Windows shutting down or signing out: end for real. The close
+    // button's tray choice must never turn an installer's close into hiding, leaving the old copy in
+    // the tray holding the program file and the single-instance mutex.
+    if (message == 0x0011u /* WM_QUERYENDSESSION */) return 1
+    if (message == 0x0016u /* WM_ENDSESSION */) {
+        if (w.toInt() != 0) {
+            saveBounds(window)
+            DestroyWindow(window)
+        }
         return 0
     }
     when (message) {
@@ -497,6 +751,7 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             State.height = ((l.toInt() shr 16) and 0xFFFF)
             InvalidateRect(window, null, 0)
             syncTimer()
+            maybeSignalReady()
             return 0
         }
         WM_MOUSEMOVE.toUInt() -> {
@@ -529,7 +784,10 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             val (outerW, outerH) = outerSize(State.scale)
             val (x, y) = clampedPosition(r?.left ?: 0, r?.top ?: 0, outerW, outerH)
             SetWindowPos(window, null, x, y, outerW, outerH, (SWP_NOZORDER or SWP_NOACTIVATE).convert())
+            refreshIconsForScale(window)
             restoreDesired(window)
+            InvalidateRect(window, null, 0)
+            maybeSignalReady()
             return 0
         }
         WM_TRAY -> {
@@ -562,7 +820,16 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         WM_TIMER.toUInt() -> {
             if (w.toLong() == TRAY_TIMER_ID.toLong()) {
                 KillTimer(window, TRAY_TIMER_ID)
-                if (!State.trayAdded) ensureTray()
+                if (!State.trayAdded || State.batteryIcons.values.any { !it.added }) ensureTray()
+                return 0
+            }
+            if (w.toLong() == CLEANUP_TIMER_ID.toLong()) {
+                // The update's leftovers, retried without blocking the start: the old copy may still
+                // be ending, and its file only goes once it has. Never while an update is downloading
+                // into the very file this would remove.
+                if (State.updateInProgress || SelfUpdate.cleanUp() || ++State.cleanupAttempts >= 40) {
+                    KillTimer(window, CLEANUP_TIMER_ID)
+                }
                 return 0
             }
             if (app?.animating == true && IsWindowVisible(window) != 0 && IsIconic(window) == 0) {
@@ -573,7 +840,13 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
             return 0
         }
         WM_SHOW_APP -> {
-            if (!restartIfProgramReplaced(window)) {
+            if (!State.startupComplete) {
+                // Still starting: remember the request. Acting now would be undone by the start-up
+                // show/hide decision a moment later, and the section would be lost with the app not
+                // made yet. The end of start-up honours it.
+                State.pendingShow = true
+                sectionName(w.toInt())?.let { State.pendingSection = it }
+            } else if (!restartIfProgramReplaced(window, w.toInt())) {
                 // A second start's --tab= reaches the copy already running, in whichever layout it shows.
                 sectionName(w.toInt())?.let { app?.openSection(it) }
                 showWindow(window)
@@ -584,8 +857,19 @@ private fun windowProc(window: HWND?, message: UInt, w: WPARAM, l: LPARAM): LRES
         WM_CLOSE.toUInt() -> { onClose(window); return 0 }
         WM_DESTROY.toUInt() -> {
             saveBounds(window)
-            if (State.trayAdded) trayCall(NIM_DELETE.convert())
-            State.trayAdded = false
+            removeTrayIcons()
+            for (battery in State.batteryIcons.values) battery.icon?.let { DestroyIcon(it) }
+            State.batteryIcons.clear()
+            State.smallIcon?.let { DestroyIcon(it) }
+            State.bigIcon?.let { DestroyIcon(it) }
+            State.smallIcon = null
+            State.bigIcon = null
+            for (retired in State.retiredIcons) retired?.let { DestroyIcon(it) }
+            State.retiredIcons.clear()
+            State.readyEvent?.let { CloseHandle(it) }
+            State.readyEvent = null
+            for (event in State.showEvents) event?.let { CloseHandle(it) }
+            State.showEvents = emptyList()
             releaseBuffer()
             PostQuitMessage(0)
             return 0
@@ -618,17 +902,21 @@ private fun programStamp(): String? = memScoped {
  * keep showing the old interface, because a second start only brings the first window to the front. The new copy waits a moment
  * (--restarted) so this one has ended and let go of the single-instance mutex before it asks for it.
  */
-private fun restartIfProgramReplaced(window: HWND?): Boolean {
+private fun restartIfProgramReplaced(window: HWND?, section: Int = 0): Boolean {
     val started = State.programStamp ?: return false
     val now = programStamp() ?: return false
     if (now == started) return false
     val exe = SelfUpdate.programPath()
+    // The user just launched Sonin again: the new copy shows itself, in the section asked for, whatever
+    // the start-minimised setting says, and it gets this copy's foreground right to do it with.
+    val tab = sectionName(section)?.let { " --tab=$it" } ?: ""
     val startedNew = memScoped {
         val startup = alloc<STARTUPINFOW>()
         startup.cb = sizeOf<STARTUPINFOW>().convert()
         val info = alloc<PROCESS_INFORMATION>()
-        val ok = CreateProcessW(exe, "\"$exe\" --restarted".wcstr.ptr, null, null, 0, 0u, null, null, startup.ptr, info.ptr) != 0
+        val ok = CreateProcessW(exe, "\"$exe\" --restarted --show$tab".wcstr.ptr, null, null, 0, 0u, null, null, startup.ptr, info.ptr) != 0
         if (ok) {
+            allowSetForegroundWindow(info.dwProcessId)
             CloseHandle(info.hProcess)
             CloseHandle(info.hThread)
         }
@@ -699,28 +987,83 @@ internal fun clampedPosition(x: Int, y: Int, w: Int, h: Int, work: IntArray? = w
  */
 fun acquireSingleInstance(section: String?, restarted: Boolean): Boolean {
     if (State.mutexTaken) return true
-    val deadline = if (restarted) 40 else 1
-    repeat(deadline) { attempt ->
+    State.launchVisibility = when (launchVisibilityFromCommandLine(GetCommandLineW()?.toKString() ?: "")) {
+        "visible" -> DesiredVisibility.VISIBLE
+        "hidden" -> DesiredVisibility.HIDDEN
+        "minimized" -> DesiredVisibility.MINIMIZED
+        else -> null
+    }
+    // A restarted copy waits for the copy it replaces; a plain second start asks the running copy to
+    // show itself. Either way the request must survive the other copy still starting: it goes into a
+    // named event the owner reads at the end of its start-up, and to its window when that exists, with
+    // this start's foreground right handed over so the window really comes to the front.
+    val attempts = if (restarted) 80 else 60
+    var asked = false
+    repeat(attempts) { attempt ->
         SetLastError(0u)
         val mutex = CreateMutexW(null, 1, "Local\\PairFree-single-instance")
         if (GetLastError() != ERROR_ALREADY_EXISTS.toUInt()) {
             State.mutex = mutex
             State.mutexTaken = true
+            createShowEvents()
             return true
         }
         if (mutex != null) CloseHandle(mutex)
-        if (attempt + 1 < deadline) Sleep(250u)
-    }
-    // The other copy may still be starting, its window not there yet: give it a moment to appear.
-    repeat(20) {
-        val other = FindWindowW(CLASS_NAME, null)
-        if (other != null) {
-            PostMessageW(other, WM_SHOW_APP, sectionCode(section).toULong(), 0)
-            return false
+        if (!restarted) {
+            if (!asked) asked = signalShowEvent(sectionCode(section))
+            val other = FindWindowW(CLASS_NAME, null)
+            if (other != null) {
+                val pid = memScoped {
+                    val value = alloc<UIntVar>()
+                    GetWindowThreadProcessId(other, value.ptr)
+                    value.value
+                }
+                allowSetForegroundWindow(pid)
+                PostMessageW(other, WM_SHOW_APP, sectionCode(section).toULong(), 0)
+                return false
+            }
+            // No window yet: keep waiting, retrying the mutex each round. The event covers an owner
+            // whose start-up outlasts this wait; retrying the mutex covers an owner that ends during
+            // it (the rename migration), where this start becomes the copy that runs instead of the
+            // request dying with the old owner.
         }
-        Sleep(250u)
+        if (attempt + 1 < attempts) Sleep(250u)
     }
     return false
+}
+
+/** The owner's show-request events, one per section code; a stale signal from a dead copy is cleared. */
+private fun createShowEvents() {
+    if (State.showEvents.isNotEmpty()) return
+    State.showEvents = (0..5).map { code ->
+        SetLastError(0u)
+        val event = CreateEventW(null, 0, 0, "Local\\PairFree-show-$code")
+        if (event != null && GetLastError() == ERROR_ALREADY_EXISTS.toUInt()) ResetEvent(event)
+        event
+    }
+}
+
+/** Sets the owner's show-request event for [code]; false while the owner has not created it yet. */
+private fun signalShowEvent(code: Int): Boolean {
+    val event = OpenEventW(EVENT_MODIFY_STATE, 0, "Local\\PairFree-show-$code") ?: return false
+    val set = SetEvent(event) != 0
+    CloseHandle(event)
+    return set
+}
+
+/** Reads and clears the show requests left during start-up: whether to show, and in which section. */
+private fun consumeShowEvents(): Pair<Boolean, String?> {
+    var show = State.pendingShow
+    var section = State.pendingSection
+    for ((code, event) in State.showEvents.withIndex()) {
+        if (event != null && WaitForSingleObject(event, 0u) == 0u) {
+            show = true
+            sectionName(code)?.let { section = it }
+        }
+    }
+    State.pendingShow = false
+    State.pendingSection = null
+    return show to section
 }
 
 /**
@@ -744,8 +1087,9 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     val name = CLASS_NAME.wcstr.ptr
     val dpi = (user32<() -> UInt>("GetDpiForSystem")?.invoke()?.toInt() ?: 96).coerceAtLeast(96)
     State.scale = dpi / 96f
-    val bigIcon = appIcon((32 * State.scale).toInt())
-    State.smallIcon = appIcon((16 * State.scale).toInt())
+    State.bigIcon = appIcon((32 * State.scale).toInt().coerceAtLeast(32))
+    State.smallIcon = appIcon(trayIconSize())
+    val bigIcon = State.bigIcon
     val wc = alloc<WNDCLASSEXW>()
     wc.cbSize = sizeOf<WNDCLASSEXW>().convert()
     wc.lpfnWndProc = staticCFunction(::windowProc)
@@ -774,6 +1118,16 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     val window = CreateWindowExW(0u, name, "Sonin".wcstr.ptr, WINDOW_STYLE, wx, wy, ww, wh, null, null, instance, null)
     State.window = window
     State.settings = settings
+    // The display the window actually landed on decides the scale, not the system's: on a second
+    // monitor at another dpi the fixed size and the icons are redone for it before anything shows.
+    val windowDpi = user32<(HWND?) -> UInt>("GetDpiForWindow")?.invoke(window)?.toInt()?.coerceAtLeast(96)
+    if (windowDpi != null && windowDpi != dpi) {
+        State.scale = windowDpi / 96f
+        val (outerW, outerH) = outerSize(State.scale)
+        val (x, y) = clampedPosition(wx, wy, outerW, outerH)
+        SetWindowPos(window, null, x, y, outerW, outerH, (SWP_NOZORDER or SWP_NOACTIVATE).convert())
+        refreshIconsForScale(window)
+    }
     ensureTray()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val host = object : io.github.omegadestroyer.pairfree.ui.Host {
@@ -808,6 +1162,11 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
         }
 
         override val settingsPath: String = settingsPath
+
+        // Windows' own pairing store forgets the device (BluetoothRemoveDevice, PairedDevices).
+        override val canForgetDevice: Boolean = true
+
+        override fun forgetDevice(address: String): Boolean = PairedDevices.forget(address)
 
         override fun openTextFile(): String? = FileDialogs.openText(window)
 
@@ -887,25 +1246,82 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
             isCancelled: () -> Boolean,
         ): String? {
             var lastShown = -1
-            val why = SelfUpdate.install(
-                release,
-                effectiveLanguageTag(settings.language),
-                onProgress = { percent ->
-                    // The settings screen's bar, and the tray tip where the user
-                    // can see it even with the window hidden.
-                    onProgress(percent)
-                    if (percent != lastShown) {
-                        lastShown = percent
-                        runOnUi {
-                            State.trayTip = "Sonin $percent%"
-                            if (State.trayAdded) trayCall(NIM_MODIFY.convert(), State.trayTip)
+            // Where the user left the window is where the new copy opens: an update started from the
+            // tray returns to the tray, one started on view comes back on view with the focus, whatever
+            // the start-minimised setting says.
+            val previousDesired = State.desired
+            var prepared = false
+            State.updateInProgress = true
+            val why = try {
+                SelfUpdate.install(
+                    release,
+                    effectiveLanguageTag(settings.language),
+                    onProgress = { percent ->
+                        // The settings screen's bar, and the tray tip where the user
+                        // can see it even with the window hidden.
+                        onProgress(percent)
+                        if (percent != lastShown) {
+                            lastShown = percent
+                            runOnUi {
+                                State.trayTip = "Sonin $percent%"
+                                if (State.trayAdded) trayCall(NIM_MODIFY.convert(), State.trayTip)
+                            }
                         }
+                    },
+                    isCancelled = isCancelled,
+                    restartVisibility = when (previousDesired) {
+                        DesiredVisibility.VISIBLE -> "visible"
+                        DesiredVisibility.MINIMIZED -> "minimized"
+                        DesiredVisibility.HIDDEN -> "hidden"
+                    },
+                    prepareRestart = {
+                        // The new copy can only open once this one lets go of the single-instance
+                        // mutex, the window and the tray; it then has to prove it is up (window at
+                        // its size, tray icon in) before this copy ends. Until then this copy stays
+                        // alive to put itself back if the new one never becomes ready.
+                        val done = kotlin.concurrent.AtomicInt(0)
+                        runOnUi {
+                            saveBounds(window)
+                            removeTrayIcons()
+                            ShowWindow(window, SW_HIDE)
+                            State.mutex?.let { ReleaseMutex(it); CloseHandle(it) }
+                            State.mutex = null
+                            State.mutexTaken = false
+                            done.value = 1
+                        }
+                        while (done.value == 0) Sleep(10u)
+                        prepared = true
+                    },
+                )
+            } finally {
+                State.updateInProgress = false
+            }
+            if (why == null) {
+                // Installed and the new copy proved itself ready: this copy ends.
+                PostMessageW(window, WM_QUIT_APP, 0u, 0)
+            } else if (prepared) {
+                // The new copy did not become ready and was stopped; this copy takes everything back.
+                runOnUi {
+                    if (!acquireSingleInstance(null, restarted = false)) {
+                        // Another copy took over meanwhile; this one must not stay as a second.
+                        PostMessageW(window, WM_QUIT_APP, 0u, 0)
+                        return@runOnUi
                     }
-                },
-                isCancelled = isCancelled,
-            )
-            // Installed and the new copy started: this copy ends. Any failure keeps this copy running.
-            if (why == null) PostMessageW(window, WM_QUIT_APP, 0u, 0) else ensureTray()
+                    State.desired = previousDesired
+                    ensureTray()
+                    when (previousDesired) {
+                        DesiredVisibility.VISIBLE -> showWindow(window)
+                        DesiredVisibility.MINIMIZED -> {
+                            ShowWindow(window, SW_SHOWMINNOACTIVE)
+                            State.app?.windowMinimized()
+                        }
+                        DesiredVisibility.HIDDEN -> hideToTray(window)
+                    }
+                    updateTray()
+                }
+            } else {
+                runOnUi { ensureTray() }
+            }
             return why
         }
 
@@ -919,16 +1335,45 @@ fun runAppWindow(settings: DesktopSettings, settingsPath: String, create: (io.gi
     // Sonin's toast identity, declared once; failure only means the balloon. A Store package already
     // has its own identity, so no Start Menu shortcut is created or rewritten for it.
     if (InstallChannelWindows.isPackaged) SoninToast.usePackageIdentity() else SoninToast.ensureIdentity(SelfUpdate.programPath())
-    State.desired = when {
+    State.desired = State.launchVisibility ?: when {
         settings.startMinimized && settings.minimizeToTray -> DesiredVisibility.HIDDEN
         settings.startMinimized -> DesiredVisibility.MINIMIZED
         else -> DesiredVisibility.VISIBLE
     }
-    ShowWindow(window, if (settings.startMinimized) (if (settings.minimizeToTray) SW_HIDE else SW_SHOWMINNOACTIVE) else SW_SHOW)
-    // Starting minimised to the taskbar is background from the first moment,
-    // whether or not the size message has been dispatched yet.
-    if (settings.startMinimized && !settings.minimizeToTray) State.app?.windowMinimized()
+    when (State.desired) {
+        // A first start on view takes the focus too, not just a second start or a tray click.
+        DesiredVisibility.VISIBLE -> showWindow(window)
+        DesiredVisibility.MINIMIZED -> {
+            ShowWindow(window, SW_SHOWMINNOACTIVE)
+            // Starting minimised to the taskbar is background from the first moment,
+            // whether or not the size message has been dispatched yet.
+            State.app?.windowMinimized()
+        }
+        DesiredVisibility.HIDDEN -> {
+            ShowWindow(window, SW_HIDE)
+            setFrameRendering(window, false)
+            State.app?.windowHidden()
+        }
+    }
     UpdateWindow(window)
+    State.startupComplete = true
+    // A second start that arrived while this copy was still starting asked to be shown: honour it now,
+    // over the start-minimised setting, in the section it named.
+    val (showAsked, sectionAsked) = consumeShowEvents()
+    if (showAsked) {
+        sectionAsked?.let { State.app?.openSection(it) }
+        showWindow(window)
+        UpdateWindow(window)
+    }
+    ensureTray()
+    updateTray()
+    maybeSignalReady()
+    // An update's leftovers go without holding the start up: one try now, then a short retry timer
+    // while the copy that was replaced finishes ending.
+    if (!SelfUpdate.cleanUp()) {
+        State.cleanupAttempts = 0
+        SetTimer(window, CLEANUP_TIMER_ID, 500u, null)
+    }
     syncTimer()
     val msg = alloc<MSG>()
     while (GetMessageW(msg.ptr, null, 0u, 0u) > 0) {

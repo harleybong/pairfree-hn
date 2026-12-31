@@ -129,6 +129,48 @@ class StatusNotificationPolicyTest {
         assertFalse(StatusNotificationText.showAge(channelReleased = false, ageMinutes = 60))
     }
 
+    @Test fun anUnknownSoundAnswerDoesNotKeepTheNotificationForEver() {
+        val past = QcyNotificationPolicy.UNCONFIRMED_TIMEOUT_MS + 1
+        // audio null, restart after restart: the age is persisted, so the
+        // deadline still ends it instead of each restart starting over.
+        assertTrue(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = null, channelReleased = true, audioSeenConnected = false, unconfirmedAgeMs = 60_000))
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = null, channelReleased = true, audioSeenConnected = false, unconfirmedAgeMs = past))
+        assertFalse(QcyNotificationPolicy.keepAfterChannelLoss(Brand.QCY, screensVisible = false, audioConnected = null, withinGrace = false, channelReleased = true, audioSeenConnected = false, unconfirmedAgeMs = past))
+        assertFalse(QcyNotificationPolicy.keepAfterFailure(Brand.QCY, audioConnected = null, withinGrace = false, channelReleased = true, audioSeenConnected = false, unconfirmedAgeMs = past))
+    }
+
+    @Test fun knownMultipointStillEndsAtTheDeadline() {
+        val past = QcyNotificationPolicy.UNCONFIRMED_TIMEOUT_MS + 1
+        // Sound on the other device is the released state itself: known
+        // Multipoint does not make an unconfirmed notification eternal.
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false, multipointOn = true, unconfirmedAgeMs = past))
+        assertFalse(QcyNotificationPolicy.keepAfterChannelLoss(Brand.QCY, screensVisible = false, audioConnected = false, withinGrace = false, channelReleased = true, audioSeenConnected = false, multipointOn = true, unconfirmedAgeMs = past))
+        // Multipoint off or unknown, or sound that was here and went: deadline.
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false, multipointOn = false, unconfirmedAgeMs = past))
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false, multipointOn = null, unconfirmedAgeMs = past))
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = true, multipointOn = true, unconfirmedAgeMs = past))
+        // Sound confirmed here needs no exception at any age.
+        assertTrue(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = true, channelReleased = true, audioSeenConnected = true, multipointOn = false, unconfirmedAgeMs = past))
+    }
+
+    @Test fun theRereadWaitsForSoundHereAndFifteenMinutesOfAge() {
+        val now = 10_000_000_000L
+        val fresh = now / 1000 - 14 * 60
+        val old = now / 1000 - 15 * 60
+        assertTrue(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = true, channelReleased = true, screensVisible = false, lastReadingAtSeconds = old, nowMs = now, nextAttemptAtMs = 0))
+        assertTrue(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = true, channelReleased = true, screensVisible = false, lastReadingAtSeconds = 0, nowMs = now, nextAttemptAtMs = 0))
+        assertFalse(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = true, channelReleased = true, screensVisible = false, lastReadingAtSeconds = fresh, nowMs = now, nextAttemptAtMs = 0))
+        // Sound on the other device, or unknown: never steal the channel to read.
+        assertFalse(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = false, channelReleased = true, screensVisible = false, lastReadingAtSeconds = old, nowMs = now, nextAttemptAtMs = 0))
+        assertFalse(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = null, channelReleased = true, screensVisible = false, lastReadingAtSeconds = old, nowMs = now, nextAttemptAtMs = 0))
+        // Screens open, channel held, other brands and a persisted next
+        // attempt in the future (a restart keeps the schedule) all wait.
+        assertFalse(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = true, channelReleased = true, screensVisible = true, lastReadingAtSeconds = old, nowMs = now, nextAttemptAtMs = 0))
+        assertFalse(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = true, channelReleased = false, screensVisible = false, lastReadingAtSeconds = old, nowMs = now, nextAttemptAtMs = 0))
+        assertFalse(QcyNotificationPolicy.rereadDue(Brand.SOUNDPEATS, audioConnected = true, channelReleased = true, screensVisible = false, lastReadingAtSeconds = old, nowMs = now, nextAttemptAtMs = 0))
+        assertFalse(QcyNotificationPolicy.rereadDue(Brand.QCY, audioConnected = true, channelReleased = true, screensVisible = false, lastReadingAtSeconds = old, nowMs = now, nextAttemptAtMs = now + 60_000))
+    }
+
     @Test fun theNotificationNeverOpensTheQcyChannelInTheBackground() {
         assertFalse(QcyNotificationPolicy.openChannelOnShow(Brand.QCY, screensVisible = false))
         assertTrue(QcyNotificationPolicy.openChannelOnShow(Brand.QCY, screensVisible = true))

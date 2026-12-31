@@ -225,16 +225,21 @@ internal fun planReapply(
 }
 
 /**
- * The once-per-connection guard of a reapply: the first [claim] wins and every later one
- * loses, so a channel that drops and opens again inside one connection, a refused write or
- * a restart the reapply itself caused never starts another round.
+ * The bounded-rounds guard of a reapply: at most [maxClaims] rounds run on one
+ * connection. The first round runs after the first settled read; a later round is
+ * claimed only where the channel dropped and came back with a fresh settled read and
+ * steps were still owed, so a restart the reapply itself caused gets its restoration
+ * finished, while a refused write or a flapping channel never loops forever.
  */
-internal class OnceGate {
-    private var claimed = false
+internal class BoundedGate(private val maxClaims: Int) {
+    private var claims = 0
 
     fun claim(): Boolean {
-        if (claimed) return false
-        claimed = true
+        if (claims >= maxClaims) return false
+        claims++
         return true
     }
+
+    /** How many rounds are still allowed. */
+    val left: Int get() = (maxClaims - claims).coerceAtLeast(0)
 }

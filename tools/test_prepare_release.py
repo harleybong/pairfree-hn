@@ -27,7 +27,7 @@ class PrepareRelease(unittest.TestCase):
 
     def test_the_draft_names_the_release_files(self):
         notes, _ = pr.drafts("edifier", (1, 5, 0), [], None)
-        for name in ("pairfreehn-v1.5.0.apk", "pairfreehn-v1.5.0-setup.exe", "PairFree.exe", "PairFree.exe.sig"):
+        for name in ("pairfreehn-v1.5.0.apk", "sonin-wear-v1.5.0.apk", "sonin-v1.5.0-setup.exe", "Sonin.exe", "PairFree.exe", "PairFree.exe.sig"):
             self.assertIn(name, notes)
 
     def test_rewrite_keeps_line_endings_and_refuses_missing_text(self):

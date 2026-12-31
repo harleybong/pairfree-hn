@@ -1,6 +1,6 @@
 # Sonin: open-source app for earbuds and headphones, on Android, Wear OS, Windows and Linux
 
-**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced with upstream main after v0.32.0 (the unreleased 0.33.0 and 0.34.0 work, head 629c134).** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
+**Sonin (the pairfree-hn repository, formerly PairFree-HN) is a fork of [PairFree](https://github.com/Omega-Destroyer/PairFree) by Harley Nascimento, now synced in stages with upstream v0.45.0, keeping Sonin identity and its own tested paths.** It is the same app under its own name, with a few things added: Brazilian Portuguese and Spanish, support for more earbuds, a graphite-and-orange look with a floating bar, and a Windows installer. Updates come from this fork's releases, not the original's, and the Windows program is `Sonin.exe` since 2.0.1, with the same program also published as `PairFree.exe` so a copy from before the rename keeps updating and renames itself on first start.
 
 ## Sonin x PairFree original
 
@@ -16,7 +16,7 @@ Sonin is a fork of the original PairFree, kept in sync with it every week. The p
 - **Extra compatibility.** QCY MeloBuds A30 game mode tried on real earbuds, Soundcore P31i game mode with multipoint and LDAC at the same time, and the Edifier catalogue (269 products, with the W820NB Plus tried on Windows and the rest awaiting a hardware test). QCY H3S support is being searched for and is not ready yet. JBL soundbars and the LG XBOOM Go PK5 are planned for the Friday package and are not presented as ready here.
 - **Windows installer and updates.** The original Windows program has no installer. Sonin ships `sonin-v<version>-setup.exe`, an option to start with Windows, settings in `%APPDATA%\Sonin\Sonin.toml`, and a migrated shortcut from the old name. Android and Windows check this fork's releases for updates, not the original's. On Android the check runs only when you tap it, and the new APK is handed to the system installer. On Windows a download is installed only after its signature checks against this fork's own release key.
 - **Android battery and RAM.** The status notification and the device screen poll less often when nothing is changing.
-- **Weekly sync.** The fork is synced with the original PairFree every week, so upstream fixes and new brands arrive here too, under the Sonin name and version.
+- **Weekly sync.** The fork is synced with the original PairFree every week, so upstream fixes arrive here too, under the Sonin name and version. New upstream brands are staged behind hardware tests before they are offered as controlled.
 
 ### New from PairFree after v0.32.0 (unreleased 0.33.0 and 0.34.0)
 
@@ -86,7 +86,7 @@ does what the Android app does for the same earbuds, in a window made for a mous
 | **Windows** 10 or 11, 64-bit | `sonin-v<version>-setup.exe` (installer) or portable `Sonin.exe` from [this fork's releases](https://github.com/harleybong/pairfree-hn/releases/latest) |
 | **Linux**, 64-bit, with GTK 4 and BlueZ | Build it from source: this fork's releases do not include a Linux tarball or AppImage yet. See [PairFree for Linux](docs/LINUX.md). |
 
-Latest release: v3.2.2. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
+Latest release: v3.3.0. Your earbuds must be paired in the phone's or computer's Bluetooth settings first. A few brands need a newer Android:
 AirPods need Android 17, or one of the few phones on Android 16 that already open their settings channel
 ([AirPods and Beats](docs/devices/apple.md)); they are not on Windows or Linux.
 

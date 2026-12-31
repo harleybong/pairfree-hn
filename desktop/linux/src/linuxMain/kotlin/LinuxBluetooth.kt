@@ -20,12 +20,16 @@ import io.github.omegadestroyer.pairfree.linux.gio.g_variant_iter_new
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_iter_next_value
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_lookup_value
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new
+import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_object_path
+import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_tuple
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_n_children
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_unref
 import io.github.omegadestroyer.pairfree.protocol.Identify
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.set
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
@@ -42,10 +46,12 @@ internal data class BluezDeviceRecord(
     val uuids: List<String>,
     /** BlueZ's Connected property: this computer has the device connected, for sound where it is an audio device. */
     val connected: Boolean = false,
+    /** The device's BlueZ object path, for Adapter1.RemoveDevice when the user forgets it. */
+    val path: String = "",
 )
 
-/** What one BlueZ ObjectManager reply says: the devices it knows, and whether an adapter is powered on. */
-internal data class BluezSnapshot(val devices: List<BluezDeviceRecord>, val powered: Boolean)
+/** What one BlueZ ObjectManager reply says: the devices it knows, whether an adapter is powered on, and the adapters' paths. */
+internal data class BluezSnapshot(val devices: List<BluezDeviceRecord>, val powered: Boolean, val adapters: List<String> = emptyList())
 
 internal fun BluezDeviceRecord.toPaired(): Paired? {
     if (!paired) return null
@@ -80,6 +86,54 @@ class LinuxBluetooth {
         val known = earbuds.map { it.address.lowercase() }.toSet()
         val sound = records.filter { it.connected && it.address.lowercase() in known }.map { it.address }.toSet()
         return earbuds to sound
+    }
+
+    /**
+     * Forgets the pairing at [address] through BlueZ's Adapter1.RemoveDevice, so the earbuds leave
+     * the paired list and must be paired again to come back. False where BlueZ does not know them
+     * or refuses.
+     */
+    fun forget(address: String): Boolean {
+        val snapshot = try {
+            readBluez()
+        } catch (_: IOException) {
+            return false
+        }
+        val device = snapshot.devices.firstOrNull { it.address.equals(address, ignoreCase = true) } ?: return false
+        if (device.path.isEmpty()) return false
+        // The adapter that owns the device: its path is the device path's parent.
+        val adapter = snapshot.adapters.firstOrNull { device.path.startsWith("$it/") }
+            ?: snapshot.adapters.firstOrNull() ?: return false
+        return memScoped {
+            val error = alloc<CPointerVar<GError>>()
+            error.value = null
+            val connection = g_bus_get_sync(G_BUS_TYPE_SYSTEM, null, error.ptr)
+                ?: run { error.value?.let { g_error_free(it) }; return@memScoped false }
+            val arguments = allocArray<CPointerVar<GVariant>>(1)
+            arguments[0] = g_variant_new_object_path(device.path)
+            val reply = g_dbus_connection_call_sync(
+                connection,
+                "org.bluez".cstr,
+                adapter.cstr,
+                "org.bluez.Adapter1".cstr,
+                "RemoveDevice".cstr,
+                g_variant_new_tuple(arguments, 1u),
+                null,
+                G_DBUS_CALL_FLAGS_NONE,
+                10_000,
+                null,
+                error.ptr,
+            )
+            g_object_unref(connection)
+            if (reply == null) {
+                error.value?.let { g_error_free(it) }
+                false
+            } else {
+                g_variant_unref(reply)
+                cache = null
+                true
+            }
+        }
     }
 }
 
@@ -123,21 +177,28 @@ private fun readBluez(): BluezSnapshot = memScoped {
                 ?: throw IOException("BlueZ returned an invalid object list")
             try {
                 val devices = mutableListOf<BluezDeviceRecord>()
+                val adapters = mutableListOf<String>()
                 var powered = false
                 while (true) {
                     val entry = g_variant_iter_next_value(iterator) ?: break
                     try {
+                        val objectPath = g_variant_get_child_value(entry, 0uL)
+                        val path = objectPath?.let {
+                            io.github.omegadestroyer.pairfree.linux.gio.g_variant_get_string(it, null)?.toKString()
+                        }.orEmpty()
+                        objectPath?.let { g_variant_unref(it) }
                         val interfaces = g_variant_get_child_value(entry, 1uL)
                         try {
                             g_variant_lookup_value(interfaces, "org.bluez.Device1".cstr, null)?.let { properties ->
                                 try {
-                                    deviceRecord(properties)?.let(devices::add)
+                                    deviceRecord(properties)?.copy(path = path)?.let(devices::add)
                                 } finally {
                                     g_variant_unref(properties)
                                 }
                             }
                             g_variant_lookup_value(interfaces, "org.bluez.Adapter1".cstr, null)?.let { adapter ->
                                 try {
+                                    if (path.isNotEmpty()) adapters += path
                                     if (booleanProperty(adapter, "Powered")) powered = true
                                 } finally {
                                     g_variant_unref(adapter)
@@ -150,7 +211,7 @@ private fun readBluez(): BluezSnapshot = memScoped {
                         g_variant_unref(entry)
                     }
                 }
-                BluezSnapshot(devices, powered)
+                BluezSnapshot(devices, powered, adapters)
             } finally {
                 g_variant_iter_free(iterator)
             }

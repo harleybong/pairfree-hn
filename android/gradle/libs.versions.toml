@@ -15,6 +15,7 @@ wear-tiles = "1.5.0"
 wear-protolayout = "1.3.0"
 play-services-wearable = "20.0.1"
 guava = "33.8.0-android"
+androidx-core = "1.17.0"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -39,6 +40,7 @@ play-services-wearable = { group = "com.google.android.gms", name = "play-servic
 # Tiles returns Guava ListenableFuture; the tiles artifact only brings the
 # listenablefuture interface stub, so Futures/SettableFuture need Guava itself.
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
+androidx-core = { group = "androidx.core", name = "core-ktx", version.ref = "androidx-core" }
 junit-bom = { group = "org.junit", name = "junit-bom", version.ref = "junit" }
 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter" }
 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher" }

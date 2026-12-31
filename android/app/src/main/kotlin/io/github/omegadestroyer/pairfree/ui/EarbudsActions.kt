@@ -21,6 +21,9 @@ interface EarbudsActions {
     /** Back to the list of paired earbuds. */
     fun switchEarbuds()
 
+    /** Forgets the connected earbuds' local data in Sonin. Call only from a confirmation. */
+    fun forgetDevice() = Unit
+
     /** Opens the EQ capture: recording PeatsAudio's curves for a model (docs/DESIGN.md). */
     fun openCapture()
 

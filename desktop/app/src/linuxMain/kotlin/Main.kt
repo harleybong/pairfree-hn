@@ -93,11 +93,12 @@ fun main(args: Array<String>) {
         scope.launch { connection.status.collect { if (it is LinkStatus.Connected) equalizer.channelOpened(it.device.address) } }
         scope.launch { connection.batteryAlerts.collect { app.batteryAlert(it) } }
         scope.launch { equalizer.state.collect { invalidate() } }
-        // Refresh Bluetooth pairings while Sonin runs.
+        // Refresh Bluetooth pairings while Sonin runs, at the pace the app asks for its state
+        // (fast on view before connecting, slow hidden in the tray).
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             while (true) {
                 app.setDevices(transport.devices(), transport.soundConnectedAddresses)
-                delay(10_000)
+                delay(app.deviceRefreshDelayMs())
             }
         }
         app

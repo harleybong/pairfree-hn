@@ -44,6 +44,7 @@ public class QcyJieliSession(
     private val writes = mutableSetOf<Int>()   // the sequence numbers of custom commands that write, whose answers are not read
     private val outbox = mutableListOf<ByteArray>()
     private var tracked = 0   // the attributes read on opening, read again when the earbuds ask
+    private var eqPollRetries = 0   // JieLi EQ re-reads on the poll while none has arrived, bounded
     private val _replies = linkedMapOf<String, ByteArray>()
 
     override val state: EarbudState get() = inner.state
@@ -89,12 +90,17 @@ public class QcyJieliSession(
     override fun start(): List<ByteArray> = translate(inner.start(), opening = true)
 
     /**
-     * The battery read, to send again now and then; on the older models, while no EQ has been reported, the EQ read goes with it: QCY's app reads it again when its EQ screen opens, and
-     * the first read at opening, among the others, may have been dropped (issue #75: a T13 ANC2 never showed an equalizer).
+     * The battery read, to send again now and then; on the older models, while no EQ has been reported, the EQ read goes with it, at most
+     * [EQ_POLL_RETRIES] times on this channel: QCY's app reads it again when its EQ screen opens, and the first read at opening, among the others,
+     * may have been dropped (issue #75: a T13 ANC2 never showed an equalizer), but a model that never answers is not asked on every poll forever.
+     * The parametric item 22 re-ask rides [QcySession.batteryRequests], bounded there the same way.
      */
     override fun batteryRequests(): List<ByteArray> = buildList {
         addAll(translate(inner.batteryRequests()))
-        if (!customOnly && inner.eq == null && model?.eq != null) add(sysGetEq())
+        if (!customOnly && inner.eq == null && model?.eq != null && eqPollRetries < EQ_POLL_RETRIES) {
+            eqPollRetries++
+            add(sysGetEq())
+        }
         // A declared in-ear switch whose opening answer was dropped is asked again (attribute 8, as
         // translate() maps its item); an undeclared one is never probed for. LDAC gets the same retry
         // where the model declares it, since its opening answer can be dropped in the case.
@@ -410,6 +416,7 @@ public class QcyJieliSession(
         const val PRESET_GAIN: Byte = 0x7F   // the gain QCY's app sends with a preset's type: the earbuds apply their own preset
         const val PRESET_BANDS = 10          // JieLi's EQ setting holds ten gains
         const val NOISE_GROUP = "noise"
+        const val EQ_POLL_RETRIES = 3
         val STRENGTH_KEYS = setOf("anc_scene_level", "transparency_strength")
 
         /** The settings attributes PairFree writes. */

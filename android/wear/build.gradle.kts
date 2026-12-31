@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.omegadestroyer.pairfree"
         minSdk = 30
         targetSdk = 37
-        versionCode = 3002002
-        versionName = "3.2.2"
+        versionCode = 3003000
+        versionName = "3.3.0"
     }
 
     val releaseStore = providers.gradleProperty("soundpeter.storeFile").orNull
@@ -48,9 +48,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
-    testOptions {
-        unitTests.all { it.useJUnitPlatform() }
-    }
+    testOptions { unitTests.all { it.useJUnitPlatform() } }
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
@@ -59,6 +57,9 @@ android {
 
 dependencies {
     implementation(platform(libs.compose.bom))
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui)
+    implementation(libs.androidx.core)
     implementation(libs.wear.compose.foundation)
     implementation(libs.wear.compose.material3)
     implementation(libs.activity.compose)
