@@ -173,7 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
             val answer = withContext(Dispatchers.IO) { handoffClient.release(host, token, device.address) }
             handoffBusy = false
             when (answer) {
-                is HandoffProtocol.Answer.Released -> connect(device)
+                is HandoffProtocol.Answer.Released -> connectNow(device)
                 is HandoffProtocol.Answer.Error -> {
                     if (answer.code == "BAD_TOKEN") {
                         handoffSettings.unpair()
@@ -392,7 +392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         val last = prefs.getString(KEY_LAST, null)
         if (last != null && (connection.status.value is LinkStatus.Idle || connection.status.value is LinkStatus.Failed)) {
             _paired.value.firstOrNull { it.address == last && hub.audio.connected(it.address) == true }
-                ?.let { openingConnect(it) }
+                ?.let { connectWithHandoff(it, opening = true) }
         }
         _soundOnly.value = _paired.value.mapNotNull { device ->
             val here = device.address == controlHere
@@ -449,7 +449,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
                 refreshSoundOnly()
                 return
             }
-            openingConnect(device)
+            connectWithHandoff(device, opening = true)
         }
     }
 
@@ -462,22 +462,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
      * overridden by the list resuming behind it. Everything else connects
      * plainly, as it always did.
      */
-    private fun openingConnect(device: Paired) {
+    private fun connectWithHandoff(device: Paired, opening: Boolean) {
         val host = handoffSettings.host
         val token = handoffSettings.token
         if (device.brand != Brand.QCY || host == null || token == null ||
             handoffSettings.mode == HandoffMode.NEVER || hub.audio.connected(device.address) != true
         ) {
-            connect(device)
+            connectNow(device)
             return
         }
-        if (handoffCheckedThisOpening) {
+        if (opening && handoffCheckedThisOpening) {
             if (_handoffPrompt.value?.address != device.address &&
                 handoffDeclinedAddress != device.address && !handoffBusy
-            ) connect(device)
+            ) connectNow(device)
             return
         }
-        handoffCheckedThisOpening = true
+        if (opening) handoffCheckedThisOpening = true
         viewModelScope.launch {
             val answer = withContext(Dispatchers.IO) { handoffClient.ping(host, token) }
             // The user may have connected or left meanwhile; only an
@@ -491,9 +491,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
                 answer is HandoffProtocol.Answer.Error && answer.code == "BAD_TOKEN" -> {
                     handoffSettings.unpair()
                     _handoffNotice.value = HandoffNotice.TOKEN_REJECTED
-                    connect(device)
+                    connectNow(device)
                 }
-                else -> connect(device)
+                else -> connectNow(device)
             }
         }
     }
@@ -511,8 +511,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         if (granted) onStart()
     }
 
-    @SuppressLint("MissingPermission") // only reachable once the permission is granted
     fun connect(device: Paired) {
+        if (_handoffPrompt.value?.address == device.address || handoffBusy) return
+        connectWithHandoff(device, opening = false)
+    }
+
+    @SuppressLint("MissingPermission") // only reachable once the permission is granted
+    private fun connectNow(device: Paired) {
         if (!checkPermission()) {
             _hasPermission.value = false
             return
@@ -544,6 +549,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
             connection.disconnect()
         }
         ForgetDevice.forget(prefs, device.address)
+        io.github.omegadestroyer.pairfree.widget.WidgetStore.forget(getApplication(), prefs, device.address)
+        io.github.omegadestroyer.pairfree.widget.PairFreeWidget.refreshAll(getApplication())
+        io.github.omegadestroyer.pairfree.wear.WearBridge.publishNow(getApplication(), hub)
         refreshPaired()
     }
 

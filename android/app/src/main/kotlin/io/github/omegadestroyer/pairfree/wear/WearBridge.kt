@@ -70,6 +70,12 @@ object WearBridge {
         }
     }
 
+    /** Republishes after a local change such as forgetting the shown earbuds. */
+    fun publishNow(context: Context, hub: Hub) {
+        lastPublished = ""
+        publish(context, hub, hub.connection.status.value, hub.connection.state.value)
+    }
+
     private fun publish(
         context: Context,
         hub: Hub,

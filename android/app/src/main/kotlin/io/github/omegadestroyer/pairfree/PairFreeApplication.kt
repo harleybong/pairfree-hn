@@ -96,7 +96,13 @@ class PairFreeApplication : Application() {
         // background publishes burn the ShortcutManager rate limit.
     }
 
-    val hub: Hub by lazy { Hub(this) }
+    @Volatile private var hubOrNull: Hub? = null
+
+    val hub: Hub
+        get() = hubOrNull ?: synchronized(this) { hubOrNull ?: Hub(this).also { hubOrNull = it } }
+
+    /** The Hub only where it already exists; background widget work must not create it. */
+    val hubIfCreated: Hub? get() = hubOrNull
 
     /** Dark mode or the wallpaper changed: a look that follows the phone's colours gets its widgets drawn again (widget/WidgetLook.kt). */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -128,6 +134,9 @@ private fun EarbudState.forWidgets(): EarbudState =
 
 /** The process's [Hub]. */
 val Context.hub: Hub get() = (applicationContext as PairFreeApplication).hub
+
+/** The Hub only where it already exists. */
+val Context.hubIfCreated: Hub? get() = (applicationContext as PairFreeApplication).hubIfCreated
 
 /**
  * What outlives the screens: the connection to the earbuds, the EQ this phone keeps for them,

@@ -382,8 +382,6 @@ class StatusService : Service() {
                 lastReadingAt, System.currentTimeMillis(), nextRereadAtMs,
             )
         ) return
-        nextRereadAtMs = System.currentTimeMillis() + REREAD_MS
-        hub.prefs.edit { putLong(KEY_REREAD_AT + current.address, nextRereadAtMs) }
         rereadJob = scope.launch {
             val settings = HandoffSettings(hub.prefs)
             val host = settings.host
@@ -392,15 +390,21 @@ class StatusService : Service() {
                 val answer = kotlinx.coroutines.withContext(Dispatchers.IO) { HandoffClient().ping(host, token) }
                 val pong = answer as? HandoffProtocol.Answer.Pong
                 if (pong?.held == true && (pong.address == null || pong.address.equals(current.address, ignoreCase = true))) {
+                    scheduleReread(current, REREAD_RETRY_MS)
                     return@launch
                 }
             }
             if (device?.address != current.address || hub.screensAreVisible) return@launch
             if (hub.audio.connected(current.address) != true) return@launch
             hub.connection.connect(current)
-            kotlinx.coroutines.withTimeoutOrNull(REREAD_CONNECT_MS) {
+            val connected = kotlinx.coroutines.withTimeoutOrNull(REREAD_CONNECT_MS) {
                 hub.connection.status.first { it is LinkStatus.Connected && it.device.address == current.address }
-            } ?: return@launch
+            }
+            if (connected == null) {
+                hub.connection.disconnect()
+                scheduleReread(current, REREAD_RETRY_MS)
+                return@launch
+            }
             // Read: a fresh battery, not the seeded kept one, then let go.
             kotlinx.coroutines.withTimeoutOrNull(REREAD_READ_MS) {
                 hub.connection.state.first { state ->
@@ -411,8 +415,14 @@ class StatusService : Service() {
             if (device?.address == current.address && !hub.screensAreVisible) {
                 hub.releaseQcyChannelNow()
                 markReleased(current.address)
+                scheduleReread(current, REREAD_MS)
             }
         }
+    }
+
+    private fun scheduleReread(current: Paired, delayMs: Long) {
+        nextRereadAtMs = System.currentTimeMillis() + delayMs
+        hub.prefs.edit { putLong(KEY_REREAD_AT + current.address, nextRereadAtMs) }
     }
 
     /** What a notification shows, its buttons included, to post it again only when that changes. */
@@ -728,6 +738,7 @@ class StatusService : Service() {
 
         /** A kept reading is re-read once it is this old, while the sound is on this phone. */
         private const val REREAD_MS = 15L * 60 * 1000
+        private const val REREAD_RETRY_MS = 2L * 60 * 1000
         private const val REREAD_CONNECT_MS = 45_000L
         private const val REREAD_READ_MS = 20_000L
         private const val READING_KEEP_SECONDS = 7L * 24 * 60 * 60
@@ -909,8 +920,7 @@ internal object QcyNotificationPolicy {
     private fun withinDeadline(
         channelReleased: Boolean, audioSeenConnected: Boolean,
         multipointOn: Boolean?, unconfirmedAgeMs: Long,
-    ): Boolean = (channelReleased && !audioSeenConnected && multipointOn == true) ||
-        unconfirmedAgeMs < UNCONFIRMED_TIMEOUT_MS
+    ): Boolean = unconfirmedAgeMs < UNCONFIRMED_TIMEOUT_MS
 
     fun keepAfterChannelLoss(
         brand: Brand, screensVisible: Boolean, audioConnected: Boolean?, withinGrace: Boolean,

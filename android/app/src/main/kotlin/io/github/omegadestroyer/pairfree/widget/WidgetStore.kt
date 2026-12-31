@@ -1,5 +1,8 @@
 package io.github.omegadestroyer.pairfree.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
@@ -44,6 +47,20 @@ object WidgetStore {
     }
 
     fun delete(prefs: SharedPreferences, id: Int) = prefs.edit { remove(KEY + id) }
+
+    /** Removes [address] from every widget configuration and last-shown choice. */
+    fun forget(context: Context, prefs: SharedPreferences, address: String) {
+        val ids = AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(ComponentName(context, PairFreeWidget::class.java))
+        for (id in ids) {
+            val config = load(prefs, id) ?: continue
+            if (config.last != address && address !in config.devices) continue
+            save(prefs, id, WidgetConfig(
+                last = config.last?.takeIf { it != address },
+                devices = config.devices - address,
+            ))
+        }
+    }
 
     /** Always [WidgetGrid.SLOTS] slots: missing ones are empty. */
     fun padded(slots: List<WidgetSlot>): List<WidgetSlot> = List(WidgetGrid.SLOTS) { slots.getOrNull(it) ?: WidgetSlot.Empty }

@@ -139,12 +139,12 @@ class StatusNotificationPolicyTest {
         assertFalse(QcyNotificationPolicy.keepAfterFailure(Brand.QCY, audioConnected = null, withinGrace = false, channelReleased = true, audioSeenConnected = false, unconfirmedAgeMs = past))
     }
 
-    @Test fun knownMultipointIsTheDeadlineException() {
+    @Test fun knownMultipointStillEndsAtTheDeadline() {
         val past = QcyNotificationPolicy.UNCONFIRMED_TIMEOUT_MS + 1
         // Sound on the other device is the released state itself: known
-        // multipoint, channel let go, sound never seen here keeps it.
-        assertTrue(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false, multipointOn = true, unconfirmedAgeMs = past))
-        assertTrue(QcyNotificationPolicy.keepAfterChannelLoss(Brand.QCY, screensVisible = false, audioConnected = false, withinGrace = false, channelReleased = true, audioSeenConnected = false, multipointOn = true, unconfirmedAgeMs = past))
+        // Multipoint does not make an unconfirmed notification eternal.
+        assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false, multipointOn = true, unconfirmedAgeMs = past))
+        assertFalse(QcyNotificationPolicy.keepAfterChannelLoss(Brand.QCY, screensVisible = false, audioConnected = false, withinGrace = false, channelReleased = true, audioSeenConnected = false, multipointOn = true, unconfirmedAgeMs = past))
         // Multipoint off or unknown, or sound that was here and went: deadline.
         assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false, multipointOn = false, unconfirmedAgeMs = past))
         assertFalse(QcyNotificationPolicy.keepAfterLinkCheck(Brand.QCY, audioConnected = false, channelReleased = true, audioSeenConnected = false, multipointOn = null, unconfirmedAgeMs = past))
