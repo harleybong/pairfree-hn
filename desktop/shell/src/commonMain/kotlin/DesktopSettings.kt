@@ -139,10 +139,10 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         get() = lock.withLock { doc["app", "minimize_to_tray"] == "true" }
         set(value) = change { it.setBoolean("app", "minimize_to_tray", value) }
 
-    /** Whether the tray also carries a battery icon for the case, beside the left and right ones. */
-    var trayCaseIcon: Boolean
-        get() = lock.withLock { doc["app", "tray_case_icon"] == "true" }
-        set(value) = change { it.setBoolean("app", "tray_case_icon", value) }
+    /** Whether the tray carries the one combined battery icon. On unless turned off in Settings. */
+    var trayBatteryIcon: Boolean
+        get() = lock.withLock { doc["app", "tray_battery_icon"] != "false" }
+        set(value) = change { it.setBoolean("app", "tray_battery_icon", value) }
 
     /** Whether the local handoff server listens for the phone asking for the QCY control channel. */
     var handoffEnabled: Boolean
@@ -209,7 +209,7 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         const val DEFAULT_HEADER = "Sonin's settings. You may edit this file while Sonin is closed; Sonin writes it whole, so comments are not kept.\n" +
             "[app]: language (a tag such as en or pt-BR, or system), look (sonin, sonin-oled, studio, studio-light, material-you, sketchbook), layout (new, classic),\n" +
             "close (tray, exit; asked the first time), minimize_to_tray (true: the minimise button goes to the tray, false: to the taskbar), start_minimized, check_for_updates,\n" +
-            "qcy_tray_notice_shown (the tray notice about releasing the QCY control has been shown), tray_case_icon (a tray battery icon for the case too),\n" +
+            "qcy_tray_notice_shown (the tray notice about releasing the QCY control has been shown), tray_battery_icon (the one combined tray battery icon; false turns it off),\n" +
             "handoff (the local server the phone asks to release the QCY control channel; its code and paired phone live in [store]).\n" +
             "[store]: texts Sonin keeps for its equalizer; delete a line to forget it."
     }

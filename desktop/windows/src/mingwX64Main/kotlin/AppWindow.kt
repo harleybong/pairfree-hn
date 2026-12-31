@@ -180,11 +180,10 @@ private class BatteryTrayIcon(
 
 /**
  * The battery icons that get a tray slot: the ones the shared app rendered from live readings
- * ([DesktopApp.trayBatteryIcons], the same pixels Linux composites into its one icon), one per
- * part, at most three (left, right and case).
+ * ([DesktopApp.trayBatteryIcons], the same pixels Linux composites into its one icon), combined, the one combined icon.
  */
 internal fun selectTrayBatteryIcons(icons: List<TrayBatteryIcon>): List<TrayBatteryIcon> =
-    icons.distinctBy { it.part }.take(3)
+    icons.take(1)
 
 /** What a command line asks for: "visible", "hidden" or "minimized", null when it says none of them. */
 internal fun launchVisibilityFromCommandLine(commandLine: String): String? {
@@ -368,7 +367,7 @@ private fun syncBatteryTrayIcons() {
     val size = trayIconSize()
     for (part in parts) {
         val percent = part.percent.coerceIn(0, 100)
-        val tip = "Sonin · ${part.label} $percent%" + if (part.charging) " ⚡" else ""
+        val tip = part.tipText ?: "Sonin · ${part.label} $percent%" + if (part.charging) " ⚡" else ""
         val existing = State.batteryIcons[part.part.name]
         if (existing != null && existing.percent == percent && existing.charging == part.charging && existing.label == part.label && existing.size == size) {
             if (!existing.added) {

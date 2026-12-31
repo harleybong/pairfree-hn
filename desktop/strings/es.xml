@@ -46,8 +46,8 @@
     <string name="preview_multipoint_note">PC y teléfono al mismo tiempo</string>
     <string name="eq_note_brand">0 dB en cada banda es la afinación propia de los auriculares. Los auriculares no pueden informar su EQ, así que cada vez que Sonin se conecta vuelve a poner el último que ajustó este ordenador, como hace %1$s.</string>
     <string name="desktop_tray_title">Bandeja</string>
-    <string name="desktop_tray_battery_note">Un icono de batería para cada auricular, izquierdo y derecho, mientras el control está conectado aquí. Desconectado, ningún icono queda en la bandeja.</string>
-    <string name="desktop_tray_case_icon">Icono del estuche en la bandeja</string>
+    <string name="desktop_tray_battery_note">Un solo icono en la bandeja, con los dos auriculares juntos, mientras el control está conectado aquí. Al pasar el mouse se ven izquierdo, derecho y estuche. Desconectado, ningún icono queda en la bandeja.</string>
+    <string name="desktop_tray_battery_icon">Batería en la bandeja</string>
     <string name="desktop_forget_device">Olvidar</string>
     <string name="desktop_forget_title">¿Olvidar %1$s?</string>
     <string name="desktop_forget_body">La vinculación de %1$s con este ordenador se elimina. Para usarlos de nuevo, vincúlalos en los ajustes de Bluetooth del ordenador.</string>

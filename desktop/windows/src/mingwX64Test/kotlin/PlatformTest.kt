@@ -47,7 +47,7 @@ class PlatformTest {
     }
 
     @Test
-    fun oneTrayIconPerPartAtMostThree() {
+    fun oneCombinedTrayIconOnly() {
         fun icon(part: TrayBatteryPart, percent: Int) =
             renderTrayBatteryIcon(part, part.name, percent, charging = false, letter = 'E')
         val icons = listOf(
@@ -57,10 +57,7 @@ class PlatformTest {
             icon(TrayBatteryPart.CASE, 55),
             icon(TrayBatteryPart.SINGLE, 60),
         )
-        assertEquals(
-            listOf(TrayBatteryPart.LEFT, TrayBatteryPart.RIGHT, TrayBatteryPart.CASE),
-            selectTrayBatteryIcons(icons).map { it.part },
-        )
+        assertEquals(listOf(TrayBatteryPart.LEFT), selectTrayBatteryIcons(icons).map { it.part })
         assertEquals(emptyList(), selectTrayBatteryIcons(emptyList()))
     }
 

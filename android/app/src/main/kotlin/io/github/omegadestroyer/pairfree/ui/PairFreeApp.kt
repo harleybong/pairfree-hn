@@ -255,6 +255,7 @@ private fun NotConnectedScreen(
     // (docs/qcy/PROTOCOL.md section 2). The permission is asked for only here, when the user opens one, and
     // connecting goes ahead whatever the answer.
     var opening by remember { mutableStateOf<Paired?>(null) }
+    var confirmForget by remember { mutableStateOf<Paired?>(null) }
     val scan = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         opening?.let(vm::connect)
         opening = null
@@ -328,6 +329,7 @@ private fun NotConnectedScreen(
                         device,
                         connecting = (status as? LinkStatus.Connecting)?.device == device,
                         soundOnly = soundOnly[device.address],
+                        onForget = { confirmForget = device },
                     ) {
                         val needsScan = Brands[device.brand].needsScan(device) &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
@@ -340,6 +342,16 @@ private fun NotConnectedScreen(
                     }
                 }
             }
+        }
+        confirmForget?.let { device ->
+            ConfirmDialog(
+                title = stringResource(R.string.forget_device_title, device.shownName),
+                body = stringResource(R.string.forget_device_body),
+                confirm = stringResource(R.string.forget_device_confirm),
+                onConfirm = { vm.forgetDevice(device) },
+                onDismiss = { confirmForget = null },
+                destructive = true,
+            )
         }
         // Recognised speakers and soundbars: basic support and the phone equalizer, no control
         // channel to open, so the row opens their screen instead of connecting.
@@ -451,7 +463,7 @@ private fun MissingDevice(vm: AppViewModel) {
 }
 
 @Composable
-private fun PairedRow(device: Paired, connecting: Boolean, soundOnly: SoundOnly? = null, onConnect: () -> Unit) {
+private fun PairedRow(device: Paired, connecting: Boolean, soundOnly: SoundOnly? = null, onForget: () -> Unit, onConnect: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(device.shownName, style = Look.type.heading)
@@ -475,13 +487,16 @@ private fun PairedRow(device: Paired, connecting: Boolean, soundOnly: SoundOnly?
                 }
             }
         }
-        if (connecting) {
-            Label(stringResource(R.string.connecting))
-        } else {
-            AppButton(
-                stringResource(if (soundOnly != null) R.string.qcy_resume_control else R.string.connect),
-                onConnect,
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (connecting) {
+                Label(stringResource(R.string.connecting))
+            } else {
+                AppButton(
+                    stringResource(if (soundOnly != null) R.string.qcy_resume_control else R.string.connect),
+                    onConnect,
+                )
+            }
+            AppButton(stringResource(R.string.forget_device), onForget, destructive = true)
         }
     }
 }
@@ -559,7 +574,6 @@ private fun NotificationSettingsSection(vm: AppViewModel) {
         // One pair open at a time: every pair's section stacked at once buried the
         // rest of this screen under the first pair's panel (2026-12-16).
         var openAddress by remember { mutableStateOf<String?>(null) }
-        var confirmForget by remember { mutableStateOf<Paired?>(null) }
         // Back folds the open pair first, then the notification settings, before closing.
         BackHandler(enabled = settingsOpen) { if (openAddress != null) openAddress = null else settingsOpen = false }
         AppButton(
@@ -593,26 +607,7 @@ private fun NotificationSettingsSection(vm: AppViewModel) {
                         }
                     },
                 )
-                if (open) AppButton(
-                    stringResource(R.string.forget_device),
-                    { confirmForget = device },
-                    Modifier.fillMaxWidth(),
-                    destructive = true,
-                )
             }
-        }
-        confirmForget?.let { device ->
-            ConfirmDialog(
-                title = stringResource(R.string.forget_device_title, device.shownName),
-                body = stringResource(R.string.forget_device_body),
-                confirm = stringResource(R.string.forget_device_confirm),
-                onConfirm = {
-                    vm.forgetDevice(device)
-                    if (openAddress == device.address) openAddress = null
-                },
-                onDismiss = { confirmForget = null },
-                destructive = true,
-            )
         }
     }
 }

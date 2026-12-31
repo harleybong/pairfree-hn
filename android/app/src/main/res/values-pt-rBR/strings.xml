@@ -4048,8 +4048,8 @@
     <string name="automation_notice_dismiss">Não mostrar de novo para esta regra</string>
     <string name="desktop_update_cancelled">O download da atualização foi cancelado.</string>
     <string name="desktop_tray_title">Bandeja</string>
-    <string name="desktop_tray_battery_note">Um ícone de bateria para cada fone, esquerdo e direito, enquanto o controle está conectado aqui. Desconectado, nenhum ícone fica na bandeja.</string>
-    <string name="desktop_tray_case_icon">Ícone do estojo na bandeja</string>
+    <string name="desktop_tray_battery_note">Um ícone só na bandeja, com os dois fones juntos, enquanto o controle está conectado aqui. Passar o mouse mostra esquerdo, direito e estojo. Desconectado, nenhum ícone fica na bandeja.</string>
+    <string name="desktop_tray_battery_icon">Bateria na bandeja</string>
     <string name="desktop_forget_device">Esquecer</string>
     <string name="desktop_forget_title">Esquecer %1$s?</string>
     <string name="desktop_forget_body">O pareamento de %1$s com este computador é removido. Para usar de novo, pareie nas configurações de Bluetooth do computador.</string>

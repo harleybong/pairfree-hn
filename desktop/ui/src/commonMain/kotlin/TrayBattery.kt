@@ -1,11 +1,10 @@
 package io.github.omegadestroyer.pairfree.ui
 
 /**
- * One battery icon for the tray, one per part as Perin does for its devices: the left earbud and the
- * right earbud each get their own icon with their own percentage, and the case gets one only where
- * Settings asks for it. Headphones and a speaker have the single icon. The drawing is plain RGBA made
- * here, in common code, so Windows turns it into tray icons and Linux into a StatusNotifier pixmap
- * from the same pixels, and a test can read them without a screen.
+ * One combined battery icon for the tray: an earbud drawing with both percentages together
+ * ("100 · 100"), never one ugly icon per side. The case stays in the tooltip. Headphones and a
+ * speaker show their single percentage. Plain RGBA made here, in common code, so Windows and Linux
+ * use the same pixels and a test can read them without a screen.
  */
 enum class TrayBatteryPart { LEFT, RIGHT, CASE, SINGLE }
 
@@ -18,10 +17,13 @@ class TrayBatteryIcon(
     val size: Int,
     /** [size] x [size] pixels, row by row, four bytes each: red, green, blue, alpha. */
     val rgba: ByteArray,
+    /** What the icon itself reads, both sides together for earbuds ("100 · 100"). */
+    val displayText: String = "$percent",
+    /** Full tooltip where it differs from the single-part form, case included. */
+    val tipText: String? = null,
 ) {
-    /** The tooltip one icon carries: the part and its level, charging said where it is. */
     fun tip(deviceName: String, chargingWord: String): String =
-        "$deviceName · $label $percent%" + if (charging) " · $chargingWord" else ""
+        tipText ?: "$deviceName · $label $percent%" + if (charging) " · $chargingWord" else ""
 
     /** The same pixels as ARGB32 in network byte order, the StatusNotifierItem IconPixmap form. */
     fun argbBytes(): ByteArray {
@@ -148,6 +150,91 @@ fun renderTrayBatteryIcon(
     rect(barX, barY, barW * level / 100, barH, levelColor)
 
     return TrayBatteryIcon(part, label, level, charging, size, rgba)
+}
+
+
+/** One part's reading for the combined tray icon and its tooltip. */
+class TrayBatteryReading(val part: TrayBatteryPart, val label: String, val percent: Int, val charging: Boolean)
+
+/**
+ * The approved combined icon: dark rounded tile, orange earbud pair on top and both percentages
+ * together under it. The tooltip names left, right and case in full.
+ */
+fun renderCombinedTrayBatteryIcon(
+    deviceName: String,
+    readings: List<TrayBatteryReading>,
+    chargingWord: String,
+    size: Int = 32,
+): TrayBatteryIcon? {
+    val shown = readings.filter { it.part != TrayBatteryPart.CASE }
+    if (shown.isEmpty()) return null
+    val display = shown.joinToString(" · ") { it.percent.coerceIn(0, 100).toString() }
+    val tip = deviceName + " · " + readings.joinToString(" · ") {
+        "${it.label} ${it.percent.coerceIn(0, 100)}%" + if (it.charging) " · $chargingWord" else ""
+    }
+    val rgba = ByteArray(size * size * 4)
+    fun set(x: Int, y: Int, argb: Int) {
+        if (x !in 0 until size || y !in 0 until size) return
+        val i = (y * size + x) * 4
+        rgba[i] = (argb shr 16).toByte(); rgba[i + 1] = (argb shr 8).toByte()
+        rgba[i + 2] = argb.toByte(); rgba[i + 3] = (argb ushr 24).toByte()
+    }
+    fun rect(x: Int, y: Int, w: Int, h: Int, argb: Int) {
+        for (yy in y until y + h) for (xx in x until x + w) set(xx, yy, argb)
+    }
+    val scale = size / 32f
+    fun px(v: Float): Int = (v * scale + 0.5f).toInt()
+    val tile = 0xFF20242C.toInt(); val edge = 0xFF565F6E.toInt()
+    for (y in 0 until size) for (x in 0 until size) {
+        val dx = maxOf(px(7f) - x, x - (size - 1 - px(7f)), 0)
+        val dy = maxOf(px(7f) - y, y - (size - 1 - px(7f)), 0)
+        val corner = dx * dx + dy * dy; val radius = px(7f)
+        when {
+            corner > radius * radius -> Unit
+            corner > (radius - maxOf(1, px(1f))) * (radius - maxOf(1, px(1f))) -> set(x, y, edge)
+            x == 0 || y == 0 || x == size - 1 || y == size - 1 -> set(x, y, edge)
+            else -> set(x, y, tile)
+        }
+    }
+    val accent = 0xFFFF7A1A.toInt(); val ink = 0xFFFFFFFF.toInt()
+    // Earbud pair: two orange heads with stems, centred above the percentages.
+    for (cx in listOf(px(11f), px(21f))) {
+        rect(cx - px(3f), px(3f), px(6f), px(7f), accent)
+        rect(cx - px(1f), px(9f), px(2f), px(5f), accent)
+    }
+    if (readings.any { it.charging }) {
+        drawGlyph(::set, '⚡', size - px(5f), px(2f), maxOf(1, px(1f)), 0xFFFFC02E.toInt())
+    }
+    // Both percentages together, compact glyphs so 100 · 100 fits the tile.
+    val compact = display.replace(" ", "")
+    val glyphScale = maxOf(1, px(1f))
+    val widths = compact.map { if (it == '·') 2 else 4 }
+    val totalW = widths.sum() * glyphScale + (compact.length - 1) * glyphScale
+    var dx = (size - totalW) / 2
+    for ((index, c) in compact.withIndex()) {
+        if (c == '·') rect(dx, px(22f), maxOf(1, glyphScale), maxOf(1, glyphScale), accent)
+        else drawGlyph(::set, c, dx, px(18f), glyphScale, ink)
+        dx += (widths[index] + 1) * glyphScale
+    }
+    val lowest = shown.minOf { it.percent.coerceIn(0, 100) }
+    val levelColor = when {
+        readings.any { it.charging } -> 0xFFFFC02E.toInt()
+        lowest <= 20 -> 0xFFFF4D4D.toInt()
+        lowest <= 35 -> 0xFFFFB02E.toInt()
+        else -> 0xFF35D07F.toInt()
+    }
+    rect(px(4f), size - px(5f), size - px(8f), maxOf(2, px(3f)), 0xFF3A404C.toInt())
+    rect(px(4f), size - px(5f), (size - px(8f)) * lowest / 100, maxOf(2, px(3f)), levelColor)
+    return TrayBatteryIcon(
+        part = if (shown.size > 1) TrayBatteryPart.LEFT else shown.first().part,
+        label = shown.joinToString(" · ") { it.label },
+        percent = lowest,
+        charging = readings.any { it.charging },
+        size = size,
+        rgba = rgba,
+        displayText = display,
+        tipText = tip,
+    )
 }
 
 private fun glyphWidth(c: Char): Int = GLYPHS[c]?.firstOrNull()?.length ?: 4

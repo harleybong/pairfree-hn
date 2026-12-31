@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.omegadestroyer.pairfree"
         minSdk = 30
         targetSdk = 37
-        versionCode = 3003002
-        versionName = "3.3.2"
+        versionCode = 3003003
+        versionName = "3.3.3"
     }
 
     val releaseStore = providers.gradleProperty("soundpeter.storeFile").orNull
