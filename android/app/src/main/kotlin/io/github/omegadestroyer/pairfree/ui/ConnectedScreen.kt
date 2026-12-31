@@ -347,7 +347,7 @@ internal fun ConnectedScreen(
         BatteryScreen(device, state, connection) { batteryScreen = false }
         return
     }
-    if (editProfiles && connection != null) {
+    if (editProfiles && live && connection != null) {
         EditProfilesScreen(device, state, profileGroups, connection) { editProfiles = false }
         return
     }
@@ -703,7 +703,7 @@ private fun ProfilesTab(
                                 modifier = Modifier.weight(1f),
                             )
                             if (connection != null) {
-                                AppButton(stringResource(R.string.profiles_edit), onEditProfiles)
+                                AppButton(stringResource(R.string.profiles_edit), onEditProfiles, enabled = live)
                             }
                         }
                         Segmented(

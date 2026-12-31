@@ -167,7 +167,7 @@ internal fun ProfilesSection(
                 Label(stringResource(R.string.profiles_title))
                 if (!compact) Text(stringResource(R.string.profiles_note), style = Look.type.small, color = Look.colors.secondaryText)
             }
-            PencilButton(onEdit)
+            PencilButton(live, onEdit)
         }
         if (compact) {
             Segmented(
@@ -254,14 +254,14 @@ private fun ProfileCard(
 
 /** The pencil beside the section title, named for screen readers as the preview has it. */
 @Composable
-private fun PencilButton(onClick: () -> Unit) {
-    val color = Look.colors.accent
+private fun PencilButton(enabled: Boolean, onClick: () -> Unit) {
+    val color = if (enabled) Look.colors.accent else Look.colors.label
     val description = stringResource(R.string.profiles_edit)
     Box(
         Modifier
             .size(Look.shape.touch)
             .surface(Look.shape.control, Color.Transparent, Look.colors.outline)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
