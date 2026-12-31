@@ -31,6 +31,7 @@ import io.github.omegadestroyer.pairfree.linux.gio.g_variant_type_free
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_type_new
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_boolean
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_dict_entry
+import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_fixed_array
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_int32
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_object_path
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_new_string
@@ -42,14 +43,19 @@ import io.github.omegadestroyer.pairfree.linux.gio.GVariantBuilder
 import io.github.omegadestroyer.pairfree.linux.gio.G_VARIANT_TYPE_VARDICT
 import io.github.omegadestroyer.pairfree.linux.gio.G_VARIANT_TYPE_VARIANT
 import io.github.omegadestroyer.pairfree.linux.gio.g_variant_type_new_array
+import io.github.omegadestroyer.pairfree.ui.TrayBatteryIcon
 import io.github.omegadestroyer.pairfree.ui.TrayItem
+import io.github.omegadestroyer.pairfree.ui.trayBatteryStrip
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
@@ -68,6 +74,8 @@ internal class LinuxTray(
     private val onActivate: () -> Unit,
     private val itemsProvider: () -> List<TrayItem>,
     private val tipProvider: () -> String,
+    /** The live battery icons, one per part; composited into this one StatusNotifier icon. */
+    private val iconsProvider: () -> List<TrayBatteryIcon> = { emptyList() },
 ) {
     private val busName = "org.kde.StatusNotifierItem.PairFree-${platform.posix.getpid()}"
     private var ownerId: UInt = 0u
@@ -76,6 +84,7 @@ internal class LinuxTray(
     private var menuReg: UInt = 0u
     private var revision: UInt = 1u
     private var lastTip: String? = null
+    private var lastIconKey: String? = null
     private var shownKey: String? = null
     private val actions = AtomicReference<Map<Int, () -> Unit>>(emptyMap())
 
@@ -104,9 +113,14 @@ internal class LinuxTray(
 
     fun update() {
         val conn = connection ?: return
-        val key = trayKey(itemsProvider(), tipProvider())
+        val iconKey = iconsProvider().joinToString("|") { "${it.part}:${it.percent}:${it.charging}" }
+        val key = trayKey(itemsProvider(), tipProvider()) + "\u0007" + iconKey
         if (key == shownKey) return
         shownKey = key
+        if (iconKey != lastIconKey) {
+            lastIconKey = iconKey
+            emitSignal(conn, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewIcon", null)
+        }
         memScoped {
             val params = allocArray<CPointerVar<GVariant>>(2)
             params[0] = g_variant_new_uint32(revision)
@@ -227,7 +241,11 @@ internal class LinuxTray(
         "Id" -> g_variant_new_string("PairFree")
         "Title" -> g_variant_new_string("Sonin")
         "Status" -> g_variant_new_string("Active")
-        "IconName" -> g_variant_new_string("audio-headphones")
+        // The battery pixmap where there is one; the theme's headphones where there is not
+        // (disconnected, so no old percentage stands in the tray).
+        "IconName" -> g_variant_new_string(if (iconsProvider().isEmpty()) "audio-headphones" else "")
+        "IconPixmap" -> buildIconPixmap()
+        "AttentionIconPixmap" -> buildIconPixmap()
         "ItemIsMenu" -> g_variant_new_boolean(0)
         "Menu" -> g_variant_new_object_path("/StatusNotifierItem/Menu")
         "ToolTip" -> buildTooltip()
@@ -237,13 +255,43 @@ internal class LinuxTray(
     private fun buildTooltip(): CPointer<GVariant>? = memScoped {
         val tip = tipProvider()
         // (sa(iiay)ss) - icon name, icon pixmap array, title, description
-        val pixmaps = emptyArrayOf("(iiay)")
         val items = allocArray<CPointerVar<GVariant>>(4)
-        items[0] = g_variant_new_string("audio-headphones")
-        items[1] = pixmaps!!
+        items[0] = g_variant_new_string(if (iconsProvider().isEmpty()) "audio-headphones" else "")
+        items[1] = buildIconPixmap()!!
         items[2] = g_variant_new_string("Sonin")
         items[3] = g_variant_new_string(tip)
         g_variant_new_tuple(items, 4u)
+    }
+
+    /**
+     * The battery icons as one a(iiay) pixmap: the parts side by side, ARGB32 in network byte
+     * order as the StatusNotifierItem specification asks. Empty where nothing is live.
+     */
+    private fun buildIconPixmap(): CPointer<GVariant>? = memScoped {
+        val strip = trayBatteryStrip(iconsProvider())
+            ?: return@memScoped emptyArrayOf("(iiay)")
+        val argb = strip.argbBytes()
+        val byteType = g_variant_type_new("y")
+        val bytes = try {
+            argb.usePinned {
+                g_variant_new_fixed_array(byteType, it.addressOf(0), argb.size.convert(), 1.convert())
+            }
+        } finally {
+            g_variant_type_free(byteType)
+        }
+        val tuple = allocArray<CPointerVar<GVariant>>(3)
+        tuple[0] = g_variant_new_int32(strip.width)
+        tuple[1] = g_variant_new_int32(strip.height)
+        tuple[2] = bytes
+        val builder = alloc<GVariantBuilder>()
+        val arrayType = g_variant_type_new("a(iiay)")
+        try {
+            g_variant_builder_init(builder.ptr, arrayType)
+            g_variant_builder_add_value(builder.ptr, g_variant_new_tuple(tuple, 3u))
+            g_variant_builder_end(builder.ptr)
+        } finally {
+            g_variant_type_free(arrayType)
+        }
     }
 
     internal fun handleMenuMethod(method: String, params: CPointer<GVariant>, invocation: CPointer<GDBusMethodInvocation>) {
@@ -377,6 +425,8 @@ internal class LinuxTray(
     <property name="Title" type="s" access="read"/>
     <property name="Status" type="s" access="read"/>
     <property name="IconName" type="s" access="read"/>
+    <property name="IconPixmap" type="a(iiay)" access="read"/>
+    <property name="AttentionIconPixmap" type="a(iiay)" access="read"/>
     <property name="ItemIsMenu" type="b" access="read"/>
     <property name="Menu" type="o" access="read"/>
     <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>

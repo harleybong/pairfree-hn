@@ -34,8 +34,8 @@ public data class QcyScene(val scene: String, val from: Int, val to: Int)
  * numbers of the model's own beyond QCY's table (the Capsule3 Pro's noise control cycle).
  */
 public data class QcyTouch(val gestures: List<String>, val actions: List<String>, val extraActions: Map<Int, String> = emptyMap()) {
-    /** Every action number this model takes, and its name. */
-    val table: Map<Int, String> get() = QcyKeys.ACTIONS + extraActions
+    /** Every action number this model takes, and its name, merged once. */
+    val table: Map<Int, String> by lazy { QcyKeys.ACTIONS + extraActions }
 }
 
 /** One switch a model has: its item and PairFree's name for it. */
@@ -134,21 +134,42 @@ public data class QcyModel(
     val phoneList: Boolean = false,
 ) {
     /** The vendor id as four hex digits, as PairFree's tables and reports name the model. */
-    val code: String get() = vendorId.toString(16).uppercase().padStart(4, '0')
+    val code: String by lazy { vendorId.toString(16).uppercase().padStart(4, '0') }
 
-    public fun has(setting: String): Boolean = settings.any { it.setting == setting }
+    // Read on every session message; indexed once instead of scanned each time.
+    private val settingsByName: Map<String, QcySetting> by lazy {
+        buildMap { for (setting in settings) if (setting.setting !in this) put(setting.setting, setting) }
+    }
+    private val modesByName: Map<String, QcyNoiseMode> by lazy {
+        buildMap { for (mode in anc) if (mode.mode !in this) put(mode.mode, mode) }
+    }
 
-    public fun item(setting: String): Int? = settings.firstOrNull { it.setting == setting }?.item
+    public fun has(setting: String): Boolean = setting in settingsByName
 
-    public fun mode(name: String): QcyNoiseMode? = anc.firstOrNull { it.mode == name }
+    public fun item(setting: String): Int? = settingsByName[setting]?.item
+
+    public fun mode(name: String): QcyNoiseMode? = modesByName[name]
 }
 
 /** Every QCY model PairFree knows, and how a paired device is recognised as QCY's. */
 public object QcyModels {
     public val ALL: List<QcyModel> get() = QCY_MODELS
 
+    // Identification indexes, built once: by vendor id (the first model of an id,
+    // as the scan gave) and by Bluetooth name, lowercased, in table order.
+    private val byVendorId: Map<Int, QcyModel> by lazy {
+        buildMap { for (model in QCY_MODELS) if (model.vendorId !in this) put(model.vendorId, model) }
+    }
+    private val byName: Map<String, List<QcyModel>> by lazy {
+        buildMap<String, MutableList<QcyModel>> {
+            for (model in QCY_MODELS) for (name in model.names.map { it.trim().lowercase() }.distinct()) {
+                getOrPut(name) { mutableListOf() } += model
+            }
+        }
+    }
+
     /** The model that advertises [vendorId], or null. */
-    public fun of(vendorId: Int?): QcyModel? = QCY_MODELS.firstOrNull { it.vendorId == vendorId }
+    public fun of(vendorId: Int?): QcyModel? = vendorId?.let { byVendorId[it] }
 
     /**
      * How QCY's app talks to earbuds that advertise [vendorId]: the model's own protocol where PairFree knows it, else the app's rule. QCY Audio 1.2.2
@@ -168,13 +189,10 @@ public object QcyModels {
     }
 
     /** The model with [code] (four hex digits), or null. */
-    public fun ofCode(code: String?): QcyModel? = code?.toIntOrNull(16)?.let { v -> QCY_MODELS.firstOrNull { it.vendorId == v } }
+    public fun ofCode(code: String?): QcyModel? = code?.toIntOrNull(16)?.let { byVendorId[it] }
 
     /** The models a Bluetooth [name] can be: several vendor ids share a name, and the advert decides. */
-    public fun fromName(name: String): List<QcyModel> {
-        val n = name.trim()
-        return QCY_MODELS.filter { m -> m.names.any { it.equals(n, ignoreCase = true) } }
-    }
+    public fun fromName(name: String): List<QcyModel> = byName[name.trim().lowercase()].orEmpty()
 
     /** True for a paired device whose name is QCY's: it starts with "QCY", or it is a model's. */
     public fun identify(name: String): Boolean {

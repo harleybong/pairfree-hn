@@ -41,6 +41,9 @@ import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.bluetooth.Profiles
 import io.github.omegadestroyer.pairfree.bluetooth.UseProfile
+import io.github.omegadestroyer.pairfree.handoff.HandoffClient
+import io.github.omegadestroyer.pairfree.handoff.HandoffProtocol
+import io.github.omegadestroyer.pairfree.handoff.HandoffSettings
 import io.github.omegadestroyer.pairfree.hub
 import io.github.omegadestroyer.pairfree.protocol.BatteryLevel
 import io.github.omegadestroyer.pairfree.protocol.Command
@@ -94,8 +97,22 @@ class StatusService : Service() {
     private var audioSeenConnected = false
     private var lastReadingAt = 0L
 
+    /**
+     * When the QCY channel was let go, wall clock, kept in preferences: the
+     * released notification's deadline and its reading's age are measured
+     * from here and from [lastReadingAt], so a service restart, a task
+     * removal or a process death does not reset either clock and keep a
+     * stale notification alive for ever.
+     */
+    private var releasedAtMs = 0L
+    private var rereadJob: Job? = null
+
+    /** The next periodic re-read may not start before this, wall clock, kept across restarts. */
+    private var nextRereadAtMs = 0L
+
     /** When the notification started, so earbuds that are still connecting get a moment. */
     private var since = 0L
+    private var startedAtMs = 0L
     private var listening = false
 
     /** The earbuds disconnecting, or Bluetooth turning off, while the notification shows. */
@@ -198,8 +215,15 @@ class StatusService : Service() {
         // is one, and opening PairFree is what opens the channel again.
         if (device?.address != target.address) {
             since = SystemClock.elapsedRealtime()
-            channelReleased = false
-            audioSeenConnected = false
+            startedAtMs = System.currentTimeMillis()
+            // A restart resumes the released state as it was, deadline and
+            // all, instead of starting a fresh eternal notification.
+            channelReleased = released
+            audioSeenConnected = hub.prefs.getBoolean(KEY_AUDIO_SEEN + target.address, false)
+            releasedAtMs = hub.prefs.getLong(KEY_RELEASED_AT + target.address, 0L)
+                .takeIf { it > 0 }
+                ?: hub.prefs.getLong(KEY_QCY_RELEASED + target.address, 0L)
+            nextRereadAtMs = hub.prefs.getLong(KEY_REREAD_AT + target.address, 0L)
         }
         device = target
         hub.audio.start()
@@ -292,6 +316,33 @@ class StatusService : Service() {
      * open the connection itself says when it drops, so this waits for that instead of waking on a timer
      * (docs/DESIGN.md, Notification).
      */
+    /** The released state began: noted once, in memory and in preferences, so its deadline survives restarts. */
+    private fun markReleased(address: String) {
+        if (channelReleased && releasedAtMs > 0) return
+        channelReleased = true
+        releasedAtMs = System.currentTimeMillis()
+        hub.prefs.edit { putLong(KEY_RELEASED_AT + address, releasedAtMs) }
+    }
+
+    /** Sound was here on this phone: noted once, so sound leaving later ends the notification as before. */
+    private fun markAudioSeen(address: String) {
+        if (audioSeenConnected) return
+        audioSeenConnected = true
+        hub.prefs.edit { putBoolean(KEY_AUDIO_SEEN + address, true) }
+    }
+
+    /**
+     * How long the earbuds have been unconfirmed here: since the channel was
+     * let go, or since the last reading, whichever is later. This is the age
+     * the deadline and the re-read timer both measure, across restarts.
+     */
+    private fun unconfirmedAgeMs(): Long {
+        val anchor = maxOf(releasedAtMs, lastReadingAt * 1000).takeIf { it > 0 } ?: startedAtMs
+        return if (anchor <= 0) 0 else (System.currentTimeMillis() - anchor).coerceAtLeast(0)
+    }
+
+    private fun multipointOn(): Boolean? = lastState.switch(Command.MULTIPOINT)
+
     private suspend fun watchLink() {
         while (true) {
             if (hub.connection.status.value is LinkStatus.Connected) {
@@ -303,9 +354,64 @@ class StatusService : Service() {
             if (hub.connection.status.value is LinkStatus.Connected) continue
             if (SystemClock.elapsedRealtime() - since < LINK_GRACE_MS) continue
             val audio = hub.audio.connected(current.address)
-            if (audio == true) audioSeenConnected = true
-            if (hub.qcyReleaseWasIntentional(current.address)) channelReleased = true
-            if (!QcyNotificationPolicy.keepAfterLinkCheck(current.brand, audio, channelReleased, audioSeenConnected)) return stop()
+            if (audio == true) markAudioSeen(current.address)
+            if (hub.qcyReleaseWasIntentional(current.address)) markReleased(current.address)
+            if (!QcyNotificationPolicy.keepAfterLinkCheck(
+                    current.brand, audio, channelReleased, audioSeenConnected,
+                    multipointOn = multipointOn(), unconfirmedAgeMs = unconfirmedAgeMs(),
+                )
+            ) return stop()
+            maybeReread(current, audio)
+        }
+    }
+
+    /**
+     * The kept reading grows old while the QCY channel is let go. Every
+     * fifteen minutes of reading age, and only while the sound is on this
+     * phone, the channel opens, reads and lets go again, so the notification
+     * and the watch stop showing a battery from an hour ago. Sound on the
+     * other device is never disturbed: no sound here, no re-read, and where
+     * the paired computer says it holds the channel the re-read waits too,
+     * multipoint or not. The timer is the reading's age and the persisted
+     * next attempt, so a restart neither re-reads at once nor forgets.
+     */
+    private fun maybeReread(current: Paired, audio: Boolean?) {
+        if (rereadJob?.isActive == true) return
+        if (!QcyNotificationPolicy.rereadDue(
+                current.brand, audio, channelReleased, hub.screensAreVisible,
+                lastReadingAt, System.currentTimeMillis(), nextRereadAtMs,
+            )
+        ) return
+        nextRereadAtMs = System.currentTimeMillis() + REREAD_MS
+        hub.prefs.edit { putLong(KEY_REREAD_AT + current.address, nextRereadAtMs) }
+        rereadJob = scope.launch {
+            val settings = HandoffSettings(hub.prefs)
+            val host = settings.host
+            val token = settings.token
+            if (host != null && token != null) {
+                val answer = kotlinx.coroutines.withContext(Dispatchers.IO) { HandoffClient().ping(host, token) }
+                val pong = answer as? HandoffProtocol.Answer.Pong
+                if (pong?.held == true && (pong.address == null || pong.address.equals(current.address, ignoreCase = true))) {
+                    return@launch
+                }
+            }
+            if (device?.address != current.address || hub.screensAreVisible) return@launch
+            if (hub.audio.connected(current.address) != true) return@launch
+            hub.connection.connect(current)
+            kotlinx.coroutines.withTimeoutOrNull(REREAD_CONNECT_MS) {
+                hub.connection.status.first { it is LinkStatus.Connected && it.device.address == current.address }
+            } ?: return@launch
+            // Read: a fresh battery, not the seeded kept one, then let go.
+            kotlinx.coroutines.withTimeoutOrNull(REREAD_READ_MS) {
+                hub.connection.state.first { state ->
+                    listOf(Command.BATTERY_LEFT, Command.BATTERY_RIGHT, Command.BATTERY_CASE)
+                        .any { state.supports(it) && it !in state.seededBattery }
+                }
+            }
+            if (device?.address == current.address && !hub.screensAreVisible) {
+                hub.releaseQcyChannelNow()
+                markReleased(current.address)
+            }
         }
     }
 
@@ -325,16 +431,17 @@ class StatusService : Service() {
                     // going away: the notification stays with the last reading while they
                     // are connected for sound, and watchLink ends it when they are not.
                     // An Idle on the screens is the user switching earbuds, and ends it.
-                    if (hub.qcyReleaseWasIntentional(current.address)) channelReleased = true
+                    if (hub.qcyReleaseWasIntentional(current.address)) markReleased(current.address)
                     val audio = hub.audio.connected(current.address)
-                    if (audio == true) audioSeenConnected = true
-                    if (!QcyNotificationPolicy.keepAfterChannelLoss(current.brand, hub.screensAreVisible, audio, SystemClock.elapsedRealtime() - since < LINK_GRACE_MS, channelReleased, audioSeenConnected)) {
+                    if (audio == true) markAudioSeen(current.address)
+                    if (!QcyNotificationPolicy.keepAfterChannelLoss(current.brand, hub.screensAreVisible, audio, SystemClock.elapsedRealtime() - since < LINK_GRACE_MS, channelReleased, audioSeenConnected, multipointOn(), unconfirmedAgeMs())) {
                         return@collect stop()
                     }
                 }
                 is LinkStatus.Connected -> {
                     retries = 0
                     channelReleased = false
+                    releasedAtMs = 0L
                     if (status.device.address != current.address) {
                         // The screens switched earbuds: follow them if the user wants this notification for them.
                         if (wanted(this, status.device)) {
@@ -343,7 +450,9 @@ class StatusService : Service() {
                             lastState = restored.first
                             lastGroups = restored.second
                             lastReadingAt = restored.third
-                            audioSeenConnected = false
+                            audioSeenConnected = hub.prefs.getBoolean(KEY_AUDIO_SEEN + status.device.address, false)
+                            releasedAtMs = hub.prefs.getLong(KEY_RELEASED_AT + status.device.address, 0L)
+                            nextRereadAtMs = hub.prefs.getLong(KEY_REREAD_AT + status.device.address, 0L)
                         } else return@collect stop()
                     }
                     if (device?.address == status.device.address) {
@@ -363,7 +472,7 @@ class StatusService : Service() {
                         retries++
                         delay(RETRY_MS)
                         hub.connection.connect(current)
-                    } else if (!QcyNotificationPolicy.keepAfterFailure(current.brand, hub.audio.connected(current.address), SystemClock.elapsedRealtime() - since < LINK_GRACE_MS, channelReleased || hub.qcyReleaseWasIntentional(current.address), audioSeenConnected)) {
+                    } else if (!QcyNotificationPolicy.keepAfterFailure(current.brand, hub.audio.connected(current.address), SystemClock.elapsedRealtime() - since < LINK_GRACE_MS, channelReleased || hub.qcyReleaseWasIntentional(current.address), audioSeenConnected, multipointOn(), unconfirmedAgeMs())) {
                         return@collect stop()
                     }
                 }
@@ -542,6 +651,17 @@ class StatusService : Service() {
     private fun stop() {
         watching?.cancel()
         watching = null
+        rereadJob?.cancel()
+        rereadJob = null
+        device?.address?.let { address ->
+            hub.prefs.edit {
+                remove(KEY_RELEASED_AT + address)
+                remove(KEY_AUDIO_SEEN + address)
+                remove(KEY_REREAD_AT + address)
+            }
+        }
+        releasedAtMs = 0L
+        nextRereadAtMs = 0L
         device = null
         channelReleased = false
         audioSeenConnected = false
@@ -600,6 +720,16 @@ class StatusService : Service() {
         private const val EXTRA_FROM_DISCONNECT = "fromDisconnect"
         private const val KEY_LAST_ADDRESS = "status_last_address"
         private const val KEY_READING = "status_reading_"
+        private const val KEY_RELEASED_AT = "status_released_at_"
+        private const val KEY_AUDIO_SEEN = "status_audio_seen_"
+        private const val KEY_REREAD_AT = "status_reread_at_"
+        /** The Hub's own QCY release note, read as the deadline's anchor after a restart. */
+        private const val KEY_QCY_RELEASED = "qcy_control_released_"
+
+        /** A kept reading is re-read once it is this old, while the sound is on this phone. */
+        private const val REREAD_MS = 15L * 60 * 1000
+        private const val REREAD_CONNECT_MS = 45_000L
+        private const val REREAD_READ_MS = 20_000L
         private const val READING_KEEP_SECONDS = 7L * 24 * 60 * 60
 
         /**
@@ -765,29 +895,72 @@ internal object StatusSnapshot {
  * QCY channel on its own in the background.
  */
 internal object QcyNotificationPolicy {
+    /**
+     * How long a released or unconfirmed notification may stay without proof
+     * the earbuds are still here. Sound confirmed on this phone keeps it
+     * without a deadline, and so does known multipoint with the channel let
+     * go and sound never seen here: the sound may be on the other device,
+     * which is the state the released notification exists for. Everything
+     * else, an unknown sound answer included, ends at the deadline instead
+     * of staying for ever when a disconnect broadcast was missed.
+     */
+    const val UNCONFIRMED_TIMEOUT_MS = 30L * 60 * 1000
+
+    private fun withinDeadline(
+        channelReleased: Boolean, audioSeenConnected: Boolean,
+        multipointOn: Boolean?, unconfirmedAgeMs: Long,
+    ): Boolean = (channelReleased && !audioSeenConnected && multipointOn == true) ||
+        unconfirmedAgeMs < UNCONFIRMED_TIMEOUT_MS
+
     fun keepAfterChannelLoss(
         brand: Brand, screensVisible: Boolean, audioConnected: Boolean?, withinGrace: Boolean,
         channelReleased: Boolean = false, audioSeenConnected: Boolean = false,
+        multipointOn: Boolean? = null, unconfirmedAgeMs: Long = 0,
     ): Boolean = brand == Brand.QCY && !screensVisible &&
-        (audioConnected != false || withinGrace || (channelReleased && !audioSeenConnected))
+        (audioConnected == true || withinGrace ||
+            ((audioConnected == null || (channelReleased && !audioSeenConnected)) &&
+                withinDeadline(channelReleased, audioSeenConnected, multipointOn, unconfirmedAgeMs)))
 
     fun keepAfterFailure(
         brand: Brand, audioConnected: Boolean?, withinGrace: Boolean,
         channelReleased: Boolean = false, audioSeenConnected: Boolean = false,
+        multipointOn: Boolean? = null, unconfirmedAgeMs: Long = 0,
     ): Boolean = brand == Brand.QCY &&
-        (audioConnected != false || withinGrace || (channelReleased && !audioSeenConnected))
+        (audioConnected == true || withinGrace ||
+            ((audioConnected == null || (channelReleased && !audioSeenConnected)) &&
+                withinDeadline(channelReleased, audioSeenConnected, multipointOn, unconfirmedAgeMs)))
 
     /**
      * The periodic sound check. With multipoint the sound can be on the other
      * device, so this phone reporting no sound after PairFree let the channel
      * go on purpose is not the earbuds leaving, unless sound was here and went.
+     * An unknown answer keeps it only until the deadline.
      */
     fun keepAfterLinkCheck(
         brand: Brand, audioConnected: Boolean?, channelReleased: Boolean, audioSeenConnected: Boolean,
-    ): Boolean = audioConnected != false || (brand == Brand.QCY && channelReleased && !audioSeenConnected)
+        multipointOn: Boolean? = null, unconfirmedAgeMs: Long = 0,
+    ): Boolean = audioConnected == true ||
+        (audioConnected == null && unconfirmedAgeMs < UNCONFIRMED_TIMEOUT_MS) ||
+        (brand == Brand.QCY && channelReleased && !audioSeenConnected &&
+            withinDeadline(channelReleased, audioSeenConnected, multipointOn, unconfirmedAgeMs))
 
     fun openChannelOnShow(brand: Brand, screensVisible: Boolean): Boolean =
         brand != Brand.QCY || screensVisible
+
+    /**
+     * The periodic re-read is due: QCY, channel let go, sound on this phone
+     * (never the other device's), screens hidden, the kept reading at least
+     * fifteen minutes old (or never taken) and the persisted next attempt
+     * reached, so restarts keep the schedule instead of restarting it.
+     */
+    fun rereadDue(
+        brand: Brand, audioConnected: Boolean?, channelReleased: Boolean, screensVisible: Boolean,
+        lastReadingAtSeconds: Long, nowMs: Long, nextAttemptAtMs: Long,
+    ): Boolean = brand == Brand.QCY && audioConnected == true && channelReleased && !screensVisible &&
+        nowMs >= nextAttemptAtMs &&
+        (lastReadingAtSeconds <= 0 || nowMs - lastReadingAtSeconds * 1000 >= REREAD_AGE_MS)
+
+    const val REREAD_AGE_MS = 15L * 60 * 1000
 }
 
 /** Starts the status notification when supported earbuds connect, and ends it when they disconnect. */

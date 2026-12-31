@@ -306,12 +306,13 @@ class QcyTest {
         assertEquals(Setting.Information("qcy_ai_noise_now", "medium"), setting(s, "qcy_ai_noise_now"))
         assertEquals(Setting.Information("qcy_ai_scene_now", "indoor"), setting(s, "qcy_ai_scene_now"))
         assertEquals(Setting.Information("qcy_ai_controlled", "on"), setting(s, "qcy_ai_controlled"))
-        // The 30 s poll on the open channel re-reads battery, 17 and 54 while AI is on.
+        // The 30 s poll on the open channel re-reads battery, 17 and 54 while AI is
+        // on, and re-asks item 22 while no parametric EQ has arrived.
         val poll = s.batteryRequests().map { GattEnvelope.out(it)!! }
-        assertEquals(3, poll.size)
+        assertEquals(4, poll.size)
         assertTrue(poll.any { it.operation == GattEnvelope.READ })
         assertEquals(
-            setOf(QcyItem.ANC_SETTING, QcyItem.AI_ANC),
+            setOf(QcyItem.ANC_SETTING, QcyItem.AI_ANC, QcyItem.MULTI_EQ_2),
             requestedItems(poll.filter { it.operation == GattEnvelope.WRITE }.map { it.value }),
         )
         // A manual scene change writes 17, re-reads 17 and 54, and the shown scene stays the
@@ -560,6 +561,92 @@ class QcyTest {
     }
 
     private fun ancNumber(name: String): Int = Command.ANC_MODE.labels.entries.first { it.value == name }.key
+
+    @Test
+    fun item22ArrivingAlonePublishesAndItsPollRetryIsBounded() {
+        val s = QcySession(QcyModels.of(23877))
+        assertNull(s.eq)
+        // The opening item 22 answer dropped: the poll re-asks it, bounded, and a
+        // model that never answers is not asked on every poll forever.
+        repeat(3) {
+            val poll = s.batteryRequests().map { GattEnvelope.out(it)!! }
+            assertTrue(
+                QcyItem.MULTI_EQ_2 in requestedItems(poll.filter { it.operation == GattEnvelope.WRITE }.map { it.value }),
+                "poll ${it + 1} re-asks item 22",
+            )
+        }
+        val spent = s.batteryRequests().map { GattEnvelope.out(it)!! }
+        assertFalse(
+            QcyItem.MULTI_EQ_2 in requestedItems(spent.filter { it.operation == GattEnvelope.WRITE }.map { it.value }),
+            "the retry is bounded",
+        )
+        // Item 22 arriving on its own changes no row and no shared value, and still
+        // publishes: the Sound tab learns the custom curve came.
+        val curve = settings("ff1a2218" + "080000" + "1f002c01640000" + "e8036aff8d0001" + "803e0000460002")
+        assertTrue(s.receive(curve), "item 22 alone is a change")
+        assertEquals(listOf(3, -2, 0), s.eq?.gains)
+        assertFalse(s.receive(curve), "the same curve again is not")
+        // Once it has arrived, the poll stops asking for it.
+        val settled = s.batteryRequests().map { GattEnvelope.out(it)!! }
+        assertFalse(
+            QcyItem.MULTI_EQ_2 in requestedItems(settled.filter { it.operation == GattEnvelope.WRITE }.map { it.value }),
+        )
+    }
+
+    @Test
+    fun manualAncOffAndOnPutsAiCancellingBack() {
+        // The owner's A30: AI on, ANC off by hand, ANC on by hand came back as manual
+        // cancelling with AI gone. The intention is kept at the manual move away from
+        // cancelling and item 54 goes back on right after cancelling is chosen again.
+        val s = QcySession(QcyModels.of(32893))
+        s.receive(settings("ff051703010102"))
+        s.receive(settings("ff085406020101010101"))
+        assertEquals(Setting.Toggle("qcy_ai_anc", true), setting(s, "qcy_ai_anc"))
+        assertEquals("ff051703020000", packet(s.set(Command.ANC_MODE, ancNumber("off"))))
+        assertTrue(s.takeOutbox().isEmpty(), "nothing restored while ANC is off")
+        s.receive(settings("ff0854060400000000"))
+        assertEquals(Setting.Toggle("qcy_ai_anc", false), setting(s, "qcy_ai_anc"), "the firmware dropped AI")
+        packet(s.set(Command.ANC_MODE, ancNumber("anc")))
+        assertEquals(
+            listOf("ff085406000000000001"),
+            s.takeOutbox().map { hex(GattEnvelope.out(it)!!.value) },
+            "item 54 back on after the manual cancelling write",
+        )
+        // And it does not fire again on the next manual cancelling choice.
+        s.receive(settings("ff085406020101010101"))
+        packet(s.set(Command.ANC_MODE, ancNumber("anc")))
+        assertTrue(s.takeOutbox().isEmpty())
+    }
+
+    @Test
+    fun anExplicitAiOffIsNotUndoneByManualAnc() {
+        val s = QcySession(QcyModels.of(32893))
+        s.receive(settings("ff051703010102"))
+        s.receive(settings("ff085406020101010101"))
+        packet(s.change(SettingChange.Toggle("qcy_ai_anc", false)))
+        s.receive(settings("ff0854060400000000"))
+        packet(s.set(Command.ANC_MODE, ancNumber("off")))
+        packet(s.set(Command.ANC_MODE, ancNumber("anc")))
+        assertTrue(s.takeOutbox().isEmpty(), "the user turned AI off: no intention to restore")
+    }
+
+    @Test
+    fun aiRestoresOnTheReportWhereAncCycledFasterThanItem54() {
+        val s = QcySession(QcyModels.of(32893))
+        s.receive(settings("ff051703010102"))
+        s.receive(settings("ff085406020101010101"))
+        packet(s.set(Command.ANC_MODE, ancNumber("off")))
+        // On again before item 54 reported AI dropping: the write saw AI still on,
+        // so the later report (AI off, cancelling already manual) restores it.
+        packet(s.set(Command.ANC_MODE, ancNumber("anc")))
+        assertTrue(s.takeOutbox().isEmpty())
+        s.receive(settings("ff051703010102"))
+        s.receive(settings("ff0854060400000000"))
+        assertEquals(
+            listOf("ff085406000000000001"),
+            s.takeOutbox().map { hex(GattEnvelope.out(it)!!.value) },
+        )
+    }
 
     @Test
     fun theParametricEq() {

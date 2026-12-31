@@ -5,13 +5,26 @@ import io.github.omegadestroyer.pairfree.protocol.Form
 /** The drawings of one model: the left earbud (the right is its mirror), or the whole product for headphones, and the closed case when there is one. */
 data class DeviceArt(val bud: String, val case: String?)
 
-/** Which drawings a model has: by Bluetooth name, then by firmware or model code, else a generic one of its [form] (tools/gen_device_art.py's lookup). */
-fun deviceArt(firmwareCode: String?, name: String, form: Form = Form.EARBUDS): DeviceArt =
-    DeviceArtTables.byName[name.lowercase()] ?: firmwareCode?.let { DeviceArtTables.byCode[it] } ?: when (form) {
+/**
+ * Which drawings a model has: by Bluetooth name, then by firmware or model code, else a generic one of
+ * its [form] (tools/gen_device_art.py's lookup). The home asks on every frame it rebuilds, so the
+ * answer is kept by the identity it was asked for (code, name, form), bounded so a long run over many
+ * pairs cannot grow it without end.
+ */
+fun deviceArt(firmwareCode: String?, name: String, form: Form = Form.EARBUDS): DeviceArt {
+    val key = Triple(firmwareCode, name, form)
+    deviceArtCache[key]?.let { return it }
+    val art = DeviceArtTables.byName[name.lowercase()] ?: firmwareCode?.let { DeviceArtTables.byCode[it] } ?: when (form) {
         Form.EARBUDS -> DeviceArtTables.genericEarbuds
         Form.HEADPHONES -> DeviceArtTables.genericHeadphones
         Form.SPEAKER -> DeviceArtTables.genericSpeaker
     }
+    if (deviceArtCache.size >= 64) deviceArtCache.clear()
+    deviceArtCache[key] = art
+    return art
+}
+
+private val deviceArtCache = HashMap<Triple<String?, String, Form>, DeviceArt>()
 
 /**
  * The seven colours the drawings are written in, each standing for a role of the look: the toolkit paints a drawing with the look's

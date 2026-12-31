@@ -67,13 +67,33 @@ public enum class Maker { SOUNDPEATS, SOUNDCORE, SAMSUNG, SONY, BOSE, JBL, APPLE
  */
 public object Identify {
     private val WORD_SPLIT = Regex("[^A-Z0-9+\u0400-\u04FF]+")
+
+    // Identification runs over every paired device, so everything that does not
+    // depend on the device is split, lowercased and indexed once: the not-ours
+    // phrases, each brand's words, and each brand's own service UUIDs.
     private val notOursWords: List<List<String>> by lazy { IdentifyTables.NOT_OURS.map(::words) }
+    private val brandWords: Map<String, List<List<String>>> by lazy {
+        IdentifyTables.BRAND_WORDS.mapValues { (_, phrases) -> phrases.map(::words) }
+    }
+    private val ownServices: Map<Maker, Set<String>> by lazy {
+        mapOf(
+            Maker.SONY to setOf(SonyWire.SET1_SERVICE, SonyWire.SET2_SERVICE),
+            Maker.APPLE to setOf(AppleWire.SERVICE_UUID),
+            Maker.NOTHING to setOf(NothingWire.SERVICE_UUID),
+            Maker.ONEPLUS to setOf(OneplusWire.SPP_UUID),
+            Maker.QCY to setOf(JieliWire.SERVICE, QcyWire.SERVICE),
+            Maker.SENNHEISER to setOf(SennheiserWire.CLASSIC_UUID, Gaia2Wire.SPP_UUID, NautilusWire.SPP_UUID),
+            Maker.SKULLCANDY to setOf(SkullcandyServices.AT, SkullcandyServices.RPC),
+            Maker.YANDEX to setOf(YandexWire.SERVICE),
+        ).mapValues { (_, services) -> services.map { it.lowercase() }.toSet() }
+    }
 
     public fun maker(name: String, uuids: List<String>): Maker? {
         val n = name.trim()
         val words = words(n)
-        if (IdentifyTables.NOT_OURS.any { phrase -> containsPhrase(words, words(phrase)) }) return null
-        val byService = Maker.entries.filter { hasOwnService(it, uuids.map { u -> u.lowercase() }) }
+        if (notOursWords.any { phrase -> containsPhrase(words, phrase) }) return null
+        val lowered = uuids.map { it.lowercase() }
+        val byService = Maker.entries.filter { hasOwnService(it, lowered) }
         // Two brands' services on one device (a user's "Nothing Ear" listed Nothing's and another brand's, issue #30) are told apart by the name, never guessed.
         val only = byService.singleOrNull()
         // EPOS' headsets open the same serial service as Sennheiser's Nautilus headphones (EPOS was Sennheiser's headset line), so a name of EPOS' decides over it.
@@ -86,7 +106,7 @@ public object Identify {
 
     /** Steps 3 to 5 over [candidates]: a brand word of the name, else the name as a model name, else a word that is also a person's name; null when none says. */
     private fun byName(candidates: List<Maker>, name: String, words: List<String>): Claim? {
-        fun byWord(m: Maker) = IdentifyTables.BRAND_WORDS.getValue(m.name).any { w -> containsPhrase(words, words(w)) }
+        fun byWord(m: Maker) = brandWords.getValue(m.name).any { w -> containsPhrase(words, w) }
         return single(candidates.filter { it.name !in IdentifyTables.WEAK_BRANDS && byWord(it) })
             ?: single(candidates.filter { modelName(it, name) })
             ?: single(candidates.filter { it.name in IdentifyTables.WEAK_BRANDS && byWord(it) })
@@ -106,23 +126,21 @@ public object Identify {
             Maker.SOUNDCORE -> list.any(SoundcoreModels::isVendorService)
             Maker.EDIFIER -> list.any(EdifierServices::isVendorService)
             Maker.SAMSUNG -> SamsungModels.hasOwnService(list)
-            Maker.SONY -> SonyWire.SET1_SERVICE.lowercase() in list || SonyWire.SET2_SERVICE.lowercase() in list
+            Maker.SONY, Maker.APPLE, Maker.NOTHING, Maker.ONEPLUS ->
+                ownServices.getValue(m).any { it in list }
             Maker.BOSE -> BoseModels.hasService(list)
-            Maker.APPLE -> AppleWire.SERVICE_UUID.lowercase() in list
-            Maker.NOTHING -> NothingWire.SERVICE_UUID.lowercase() in list
-            Maker.ONEPLUS -> OneplusWire.SPP_UUID.lowercase() in list
             Maker.PIXEL -> PixelModels.hasService(list) || PixelModels.isFirstGeneration(list)
             // QCY's JieLi RCSP service and its older custom service; other JieLi brands may list them too, so the name still decides first.
-            Maker.QCY -> JieliWire.SERVICE.lowercase() in list || QcyWire.SERVICE.lowercase() in list
+            Maker.QCY -> ownServices.getValue(m).any { it in list }
             // Sennheiser's GAIA 3 serial service (its own UUID, not Qualcomm's) and the one that differs in its last letter for GAIA v2: Smart Control opens them.
-            Maker.SENNHEISER -> SennheiserWire.CLASSIC_UUID.lowercase() in list || Gaia2Wire.SPP_UUID.lowercase() in list || NautilusWire.SPP_UUID.lowercase() in list
+            Maker.SENNHEISER -> ownServices.getValue(m).any { it in list }
             // The standard serial service, and Airoha's and JieLi's, which other brands' earbuds offer too.
             // Skullcandy's own serial services: the AT one its Airoha earbuds list and Bragi's RPC one (docs/skullcandy/PROTOCOL.md section 9).
-            Maker.SKULLCANDY -> SkullcandyServices.AT.lowercase() in list || SkullcandyServices.RPC.lowercase() in list
+            Maker.SKULLCANDY -> ownServices.getValue(m).any { it in list }
             Maker.BEYERDYNAMIC -> BeyerModels.ownService(list) != null
             Maker.SOUNDPEATS, Maker.JBL, Maker.ONEMORE, Maker.EARFUN, Maker.CAMBRIDGE, Maker.JABRA, Maker.HUAWEI, Maker.BASEUS, Maker.DELL, Maker.FAIRBUDS, Maker.MOONDROP, Maker.TEUFEL, Maker.MOTOROLA, Maker.KZ, Maker.XIAOMI, Maker.TOZO, Maker.WALKERS, Maker.EPOS -> false
             // Yandex's state service (the same one a Drops earbud lists over GATT on the classic radio, docs/yandex/PROTOCOL.md section 2).
-            Maker.YANDEX -> YandexWire.SERVICE.lowercase() in list
+            Maker.YANDEX -> ownServices.getValue(m).any { it in list }
         }
     }
 

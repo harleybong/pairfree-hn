@@ -48,11 +48,11 @@ class FormatArt(private val format: DeviceFormat, private val boxHeight: Float) 
         // A vertical gradient in fine bands, clipped band by band: the canvas
         // has no gradient brush on either system.
         fun gradientBands(top: Float, bottom: Float, draw: (Int) -> Unit, topColor: Int, bottomColor: Int) {
-            val bands = 28
-            val bandH = (bottom - top) / bands
-            for (i in 0 until bands) {
+            val colors = gradientColors(topColor, bottomColor) { a, b, f -> lerp(a, b, f) }
+            val bandH = (bottom - top) / colors.size
+            for (i in colors.indices) {
                 c.pushClip(x, top + i * bandH, w, bandH + 1f)
-                draw(lerp(topColor, bottomColor, (i + 0.5f) / bands))
+                draw(colors[i])
                 c.popClip()
             }
         }
@@ -119,8 +119,23 @@ class FormatArt(private val format: DeviceFormat, private val boxHeight: Float) 
     }
 
     private companion object {
+        // The identity drawing's paths and gradient bands never change: they are built once and
+        // kept, instead of being rebuilt and re-lerped on every frame the home draws.
+        private val stemBuds = listOf(buildStemBud(false), buildStemBud(true))
+        private val shines = listOf(buildShine(false), buildShine(true))
+        private val ellipses = HashMap<List<Float>, List<PathCommand>>()
+        private val arcs = HashMap<List<Float>, List<PathCommand>>()
+        private val gradients = HashMap<Pair<Int, Int>, List<Int>>()
+
+        fun gradientColors(top: Int, bottom: Int, lerp: (Int, Int, Float) -> Int): List<Int> =
+            gradients.getOrPut(top to bottom) { List(28) { lerp(top, bottom, (it + 0.5f) / 28) } }
+
+        fun stemBud(mirror: Boolean): List<PathCommand> = stemBuds[if (mirror) 1 else 0]
+
+        fun shine(mirror: Boolean): List<PathCommand> = shines[if (mirror) 1 else 0]
+
         /** One stem bud of the preview hero, mirrored for the right side. */
-        fun stemBud(mirror: Boolean): List<PathCommand> {
+        private fun buildStemBud(mirror: Boolean): List<PathCommand> {
             fun x(v: Float) = if (mirror) 270f - v else v
             return listOf(
                 PathCommand.MoveTo(x(82f), 18f),
@@ -135,7 +150,7 @@ class FormatArt(private val format: DeviceFormat, private val boxHeight: Float) 
             )
         }
 
-        fun shine(mirror: Boolean): List<PathCommand> {
+        private fun buildShine(mirror: Boolean): List<PathCommand> {
             fun x(v: Float) = if (mirror) 270f - v else v
             return listOf(
                 PathCommand.MoveTo(x(74f), 34f),
@@ -143,8 +158,11 @@ class FormatArt(private val format: DeviceFormat, private val boxHeight: Float) 
             )
         }
 
-        /** An ellipse as four cubic curves. */
-        fun ellipse(cx: Float, cy: Float, rx: Float, ry: Float): List<PathCommand> {
+        /** An ellipse as four cubic curves, kept by its measures. */
+        fun ellipse(cx: Float, cy: Float, rx: Float, ry: Float): List<PathCommand> =
+            ellipses.getOrPut(listOf(cx, cy, rx, ry)) { buildEllipse(cx, cy, rx, ry) }
+
+        private fun buildEllipse(cx: Float, cy: Float, rx: Float, ry: Float): List<PathCommand> {
             val k = 0.5523f
             return listOf(
                 PathCommand.MoveTo(cx - rx, cy),
@@ -156,8 +174,11 @@ class FormatArt(private val format: DeviceFormat, private val boxHeight: Float) 
             )
         }
 
-        /** An elliptical arc from [fromDeg] to [toDeg] (0 at the right, growing clockwise, y down), in cubic pieces. */
-        fun arc(cx: Float, cy: Float, rx: Float, ry: Float, fromDeg: Float, toDeg: Float): List<PathCommand> {
+        /** An elliptical arc from [fromDeg] to [toDeg] (0 at the right, growing clockwise, y down), in cubic pieces, kept by its measures. */
+        fun arc(cx: Float, cy: Float, rx: Float, ry: Float, fromDeg: Float, toDeg: Float): List<PathCommand> =
+            arcs.getOrPut(listOf(cx, cy, rx, ry, fromDeg, toDeg)) { buildArc(cx, cy, rx, ry, fromDeg, toDeg) }
+
+        private fun buildArc(cx: Float, cy: Float, rx: Float, ry: Float, fromDeg: Float, toDeg: Float): List<PathCommand> {
             val pieces = maxOf(1, ((toDeg - fromDeg) / 45f).toInt() + 1)
             val step = (toDeg - fromDeg) / pieces
             fun point(deg: Float): Pair<Float, Float> {
@@ -196,21 +217,8 @@ class LogoMark(private val size: Float = 40f) : Widget() {
         val s = size / 24f
         c.fillRoundRect(x, y, size, size, 13f * size / 40f, t.accent)
         // The preview's logo paths, in its 24 box.
-        fun bud(mirror: Boolean): List<PathCommand> {
-            fun px(v: Float) = if (mirror) 24f - v else v
-            return listOf(
-                PathCommand.MoveTo(px(8f), 6f),
-                PathCommand.CubicTo(px(10.2f), 6f, px(12f), 7.8f, px(12f), 10f),
-                PathCommand.LineTo(px(12f), 15f),
-                PathCommand.CubicTo(px(12f), 17.2f, px(10.2f), 19f, px(8f), 19f),
-                PathCommand.CubicTo(px(5.8f), 19f, px(4f), 17.2f, px(4f), 15f),
-                PathCommand.LineTo(px(4f), 10f),
-                PathCommand.CubicTo(px(4f), 7.8f, px(5.8f), 6f, px(8f), 6f),
-                PathCommand.Close,
-            )
-        }
-        c.path(bud(false), x, y, s, false, size, null, t.onAccent, 2.2f * s)
-        c.path(bud(true), x, y, s, false, size, null, t.onAccent, 2.2f * s)
+        c.path(BUD_PATHS[0], x, y, s, false, size, null, t.onAccent, 2.2f * s)
+        c.path(BUD_PATHS[1], x, y, s, false, size, null, t.onAccent, 2.2f * s)
     }
 }
 
@@ -235,23 +243,10 @@ class NavIcon(private val kind: String, private val color: Int) : Widget() {
         val s = 19f / 24f
         fun path(commands: List<PathCommand>, fill: Int? = null) =
             c.path(commands, x, y, s, false, 19f, fill, if (fill == null) color else null, 2f * s)
-        fun bud(mirror: Boolean): List<PathCommand> {
-            fun px(v: Float) = if (mirror) 24f - v else v
-            return listOf(
-                PathCommand.MoveTo(px(8f), 6f),
-                PathCommand.CubicTo(px(10.2f), 6f, px(12f), 7.8f, px(12f), 10f),
-                PathCommand.LineTo(px(12f), 15f),
-                PathCommand.CubicTo(px(12f), 17.2f, px(10.2f), 19f, px(8f), 19f),
-                PathCommand.CubicTo(px(5.8f), 19f, px(4f), 17.2f, px(4f), 15f),
-                PathCommand.LineTo(px(4f), 10f),
-                PathCommand.CubicTo(px(4f), 7.8f, px(5.8f), 6f, px(8f), 6f),
-                PathCommand.Close,
-            )
-        }
         when (kind) {
             "earbuds" -> {
-                path(bud(false))
-                path(bud(true))
+                path(BUD_PATHS[0])
+                path(BUD_PATHS[1])
             }
             "profiles" -> {
                 c.line(x + 5f * s, y + 20f * s, x + 5f * s, y + 10f * s, color, 2f * s)
@@ -284,7 +279,13 @@ class NavIcon(private val kind: String, private val color: Int) : Widget() {
 }
 
 private object FormatArtArc {
-    fun arc(cx: Float, cy: Float, rx: Float, ry: Float, fromDeg: Float, toDeg: Float): List<PathCommand> {
+    private val arcs = HashMap<List<Float>, List<PathCommand>>()
+    private val circles = HashMap<List<Float>, List<PathCommand>>()
+
+    fun arc(cx: Float, cy: Float, rx: Float, ry: Float, fromDeg: Float, toDeg: Float): List<PathCommand> =
+        arcs.getOrPut(listOf(cx, cy, rx, ry, fromDeg, toDeg)) { buildArc(cx, cy, rx, ry, fromDeg, toDeg) }
+
+    private fun buildArc(cx: Float, cy: Float, rx: Float, ry: Float, fromDeg: Float, toDeg: Float): List<PathCommand> {
         val pieces = maxOf(1, ((toDeg - fromDeg) / 45f).toInt() + 1)
         val step = (toDeg - fromDeg) / pieces
         fun point(deg: Float): Pair<Float, Float> {
@@ -311,7 +312,10 @@ private object FormatArtArc {
         return out
     }
 
-    fun circle(cx: Float, cy: Float, r: Float): List<PathCommand> {
+    fun circle(cx: Float, cy: Float, r: Float): List<PathCommand> =
+        circles.getOrPut(listOf(cx, cy, r)) { buildCircle(cx, cy, r) }
+
+    private fun buildCircle(cx: Float, cy: Float, r: Float): List<PathCommand> {
         val k = 0.5523f * r
         return listOf(
             PathCommand.MoveTo(cx - r, cy),
@@ -362,4 +366,19 @@ class IconTile(private val kind: String) : Widget() {
             }
         }
     }
+}
+
+/** The mark's two buds in their 24 box, built once: the logo and the side menu draw them every frame. */
+private val BUD_PATHS: List<List<PathCommand>> = listOf(false, true).map { mirror ->
+    fun px(v: Float) = if (mirror) 24f - v else v
+    listOf(
+        PathCommand.MoveTo(px(8f), 6f),
+        PathCommand.CubicTo(px(10.2f), 6f, px(12f), 7.8f, px(12f), 10f),
+        PathCommand.LineTo(px(12f), 15f),
+        PathCommand.CubicTo(px(12f), 17.2f, px(10.2f), 19f, px(8f), 19f),
+        PathCommand.CubicTo(px(5.8f), 19f, px(4f), 17.2f, px(4f), 15f),
+        PathCommand.LineTo(px(4f), 10f),
+        PathCommand.CubicTo(px(4f), 7.8f, px(5.8f), 6f, px(8f), 6f),
+        PathCommand.Close,
+    )
 }

@@ -9,11 +9,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,12 +94,20 @@ private fun SoninWatch() {
         Modifier.fillMaxSize().background(
             Brush.radialGradient(listOf(Color(0xFF23262E), Color(0xFF14161B), Color(0xFF0C0E11))),
         ),
-        contentAlignment = Alignment.Center,
     ) {
+        // Every screen scrolls: the connected screen with its update button
+        // is taller than a small round watch, and the button used to be cut
+        // off at the bottom in all three languages. Centred while it fits,
+        // reachable by scrolling when it does not, top included.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.padding(horizontal = 26.dp, vertical = 26.dp),
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 20.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
             when {
                 !state.hasEarbuds -> {
@@ -121,6 +135,7 @@ private fun SoninWatch() {
                 )
             }
             UpdateControl()
+        }
         }
     }
 }
@@ -223,7 +238,7 @@ private fun UpdateControl() {
     if (state is UpdateState.Failed) {
         Text(
             stringResource(R.string.update_failed), color = Muted, fontSize = 10.sp,
-            modifier = Modifier.width(170.dp),
+            modifier = Modifier.widthIn(max = 156.dp),
             textAlign = TextAlign.Center, maxLines = 2,
         )
     }
@@ -237,13 +252,16 @@ private fun UpdateControl() {
         }
     }
     Box(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(PillBg)
+        Modifier.widthIn(max = 156.dp).clip(RoundedCornerShape(999.dp)).background(PillBg)
             .clickable(enabled = !busy) { start() }
             .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
     ) {
+        // Two lines where the round screen is narrow: the longest labels
+        // (Verificar atualização, Buscar actualización) wrap, never cut.
         Text(
-            label, color = if (busy) Muted else Ink, fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center,
+            label, color = if (busy) Muted else Ink, fontSize = 11.sp, lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center,
         )
     }
 }
@@ -258,7 +276,11 @@ private fun Brand() {
 
 @Composable
 private fun DeviceName(name: String) {
-    Text(name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(
+        name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

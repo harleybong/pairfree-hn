@@ -38,11 +38,16 @@ class QcyJieliTest {
     @Test
     fun framesAsJieLisSdkPacksThem() {
         // Ask for the battery attribute: command with an answer wanted, opcode C1, length 5, sn 0, mask 1.
-        // While no EQ has been reported, the EQ read goes with each battery read (issue #75).
-        val polled = QcyJieliSession(t13).batteryRequests()
-        assertEquals(2, polled.size)
-        val battery = polled.first()
-        assertEquals(JieliWire.GET_SYS_INFO, RcspParser().feed(GattEnvelope.out(polled[1])!!.value).single().opcode)
+        // While no EQ has been reported, the EQ reads go with the battery read, bounded
+        // (issue #75): JieLi's own EQ setting and QCY's parametric item 22 in the custom command.
+        val session = QcyJieliSession(t13)
+        val polled = session.batteryRequests()
+        assertEquals(3, polled.size)
+        val battery = polled[1]
+        assertEquals(JieliWire.GET_SYS_INFO, RcspParser().feed(GattEnvelope.out(polled[2])!!.value).single().opcode)
+        // The retries are bounded: after three polls neither EQ read goes out again.
+        repeat(2) { session.batteryRequests() }
+        assertEquals(1, session.batteryRequests().size, "only the battery read is left")
         assertEquals("fedcbac0c1000500" + "00000001" + "ef", hex(GattEnvelope.out(battery)!!.value))
         // An answer: status, then sn, then the payload; split across notifications and after stray bytes.
         val bytes = RcspFrame(command = false, wantsAnswer = false, opcode = JieliWire.ADV_GET, sn = 7, payload = "0400bc602b".hexBytes()).bytes()
@@ -170,7 +175,8 @@ class QcyJieliTest {
         val adv = start.single { it.opcode == JieliWire.ADV_GET }
         assertEquals((1 shl JieliWire.ADV_BALANCE), hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_BALANCE))
         assertEquals(0, hex(adv.payload).toInt(16) and (1 shl JieliWire.ADV_BATTERY))
-        assertEquals(listOf("fe012f"), s.batteryRequests().map { hex(frame(it).payload) })
+        // The battery item, and the bounded item 22 re-ask while no parametric EQ arrived.
+        assertEquals(listOf("fe012f", "fe0122"), s.batteryRequests().map { hex(frame(it).payload) })
         // The answers: left 60 % charging, right 96 %, case 43 %; firmware 1.2.3 on the left, 1.2.4 on the right.
         s.receive(answer(JieliWire.CUSTOM, "2f03bc602b".hexBytes()))
         assertEquals(listOf(60, 96, 43), listOf(s.state.batteryLeft, s.state.batteryRight, s.state.batteryCase))

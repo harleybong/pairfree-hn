@@ -1,6 +1,7 @@
 package io.github.omegadestroyer.pairfree.windows
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -31,6 +32,31 @@ class SelfUpdateTest {
     @Test
     fun withoutAKeyNothingIsAccepted() {
         assertFalse(SelfUpdate.verify(message, SelfUpdate.hex(signature), "", ""))
+    }
+
+    @Test
+    fun theStreamingHashMatchesTheKnownDigests() {
+        fun hexOf(bytes: ByteArray) = bytes.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+        assertEquals(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            hexOf(Sha256Stream().digest()),
+        )
+        val abc = Sha256Stream()
+        abc.update("a".encodeToByteArray())
+        abc.update("bc".encodeToByteArray())
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hexOf(abc.digest()))
+        // A million a's in uneven chunks, crossing block boundaries: the FIPS 180-4 example.
+        val many = Sha256Stream()
+        var left = 1_000_000
+        while (left > 0) {
+            val take = minOf(left, 65_537)
+            many.update(ByteArray(take) { 'a'.code.toByte() })
+            left -= take
+        }
+        assertEquals("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", hexOf(many.digest()))
+        // And the streamed digest verifies the same signature the one-shot check does.
+        val streamed = Sha256Stream().also { it.update(message) }
+        assertTrue(SelfUpdate.verifyDigest(streamed.digest(), SelfUpdate.hex(signature), x, y))
     }
 
     @Test

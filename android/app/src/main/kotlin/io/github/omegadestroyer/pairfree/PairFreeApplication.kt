@@ -87,7 +87,11 @@ class PairFreeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        io.github.omegadestroyer.pairfree.wear.WearBridge.start(this)
+        // The Hub is lazy in fact, not only in declaration: nothing here
+        // touches it, so a process started for anything else does not build
+        // the connection, the EQ and their collectors. The watch bridge
+        // starts from the Hub itself, and a watch command creates the Hub
+        // through WearListenerService, so tile commands keep working.
         // Search shortcuts are published from MainActivity in the foreground only:
         // background publishes burn the ShortcutManager rate limit.
     }
@@ -315,6 +319,18 @@ class Hub(private val app: Application) {
             prefs.edit { putLong(KEY_QCY_RELEASED + device.address, System.currentTimeMillis()) }
             connection.disconnect(keepFailure = true)
         }
+    }
+
+    /**
+     * Lets go of the QCY channel now, for the status notification's periodic
+     * re-read: it opened the channel only to read, and holding it would stop
+     * the earbuds advertising for the other device again. Screens, widget and
+     * automation holds still win, exactly as in [releaseQcyChannel].
+     */
+    fun releaseQcyChannelNow() {
+        if (screensVisible) return
+        releaseQcyChannel()
+        releaseIfUnused()
     }
 
     /** Whether PairFree itself let go of the QCY channel at [address] just now. */
@@ -699,6 +715,13 @@ class Hub(private val app: Application) {
                 }
             }
         }
+    }
+
+    init {
+        // Last, once every field the bridge reads exists: publishing the
+        // watch state starts with the Hub, whenever and by whoever it was
+        // first needed (screens, notification, widget or a watch command).
+        io.github.omegadestroyer.pairfree.wear.WearBridge.start(app, this)
     }
 
     companion object {

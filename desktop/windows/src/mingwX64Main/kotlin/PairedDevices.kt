@@ -10,6 +10,7 @@ import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.UIntVar
+import kotlinx.cinterop.ULongVar
 import kotlinx.cinterop.UShortVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
@@ -108,6 +109,41 @@ object PairedDevices {
         return earbuds to sound
     }
 
+    /**
+     * Forgets the pairing at [address] in Windows' own store (BluetoothRemoveDevice in bthprops,
+     * the same library the search above uses), so the earbuds leave the paired list and must be
+     * paired again in Bluetooth settings to come back. True only when Windows says it removed
+     * them (ERROR_SUCCESS); the identification cache goes with it, so the next listing is fresh.
+     */
+    fun forget(address: String): Boolean {
+        val value = bluetoothAddressValue(address) ?: return false
+        val remove = bth<(COpaquePointer?) -> UInt>("BluetoothRemoveDevice") ?: return false
+        val removed = memScoped {
+            val target = alloc<ULongVar>()
+            target.value = value
+            remove(target.ptr) == 0u
+        }
+        if (removed) cache = null
+        return removed
+    }
+
     /** Whether Windows has the earbuds connected for audio, which their control channel needs. */
     fun isConnected(address: String): Boolean = all().firstOrNull { it.address.equals(address, ignoreCase = true) }?.connected == true
+}
+
+/**
+ * A Bluetooth address as Windows' BLUETOOTH_ADDRESS value: the six octets read as one number,
+ * first octet most significant, which is how the search above reads them back (it reverses the
+ * stored bytes to show them). Null where [address] is not six hex octets.
+ */
+internal fun bluetoothAddressValue(address: String): ULong? {
+    val octets = address.split(':')
+    if (octets.size != 6) return null
+    var value = 0uL
+    for (octet in octets) {
+        if (octet.length != 2) return null
+        val byte = octet.toULongOrNull(16) ?: return null
+        value = (value shl 8) or byte
+    }
+    return value
 }

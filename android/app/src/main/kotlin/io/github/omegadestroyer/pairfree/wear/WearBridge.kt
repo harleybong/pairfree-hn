@@ -11,7 +11,7 @@ import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
-import io.github.omegadestroyer.pairfree.hub
+import io.github.omegadestroyer.pairfree.Hub
 import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.widget.WidgetOptions
 import kotlinx.coroutines.CoroutineScope
@@ -39,18 +39,24 @@ object WearBridge {
     private var audioRetry: Job? = null
     private var audioRetryCount = 0
 
-    fun start(context: Context) {
+    /**
+     * Starts publishing for [hub]. Called from the Hub's own construction,
+     * never from Application.onCreate: starting the bridge must not be what
+     * creates the Hub in a process that needs nothing else. A watch command
+     * reaches the Hub through WearListenerService first, so the bridge is
+     * running before any tile command is applied.
+     */
+    fun start(context: Context, hub: Hub) {
         if (started) return
         started = true
         val app = context.applicationContext
-        val hub = app.hub
         // The control status alone cannot say when earbuds whose QCY channel
         // was released leave the phone for sound: that status is already Idle
         // and the last EarbudState is kept. Android's link broadcasts are the
         // event that makes us publish the empty state instead of stale battery.
         val links = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                publish(app, hub.connection.status.value, hub.connection.state.value)
+                publish(app, hub, hub.connection.status.value, hub.connection.state.value)
             }
         }
         val filter = IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED).apply {
@@ -60,16 +66,16 @@ object WearBridge {
         ContextCompat.registerReceiver(app, links, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch {
             combine(hub.connection.status, hub.connection.state) { status, state -> status to state }
-                .collect { (status, state) -> publish(app, status, state) }
+                .collect { (status, state) -> publish(app, hub, status, state) }
         }
     }
 
     private fun publish(
         context: Context,
+        hub: Hub,
         status: LinkStatus,
         state: io.github.omegadestroyer.pairfree.protocol.EarbudState,
     ) {
-        val hub = context.hub
         val connectedDevice = (status as? LinkStatus.Connected)?.device
         // A persisted QCY release only means control was let go once. It is
         // the PC state only while those earbuds are still connected to this
@@ -79,7 +85,7 @@ object WearBridge {
         } else null
         val releasedAudio = releasedCandidate?.let { hub.audio.connected(it.address) }
         if (releasedCandidate != null && releasedAudio == null) {
-            scheduleAudioRetry(context)
+            scheduleAudioRetry(context, hub)
         } else {
             audioRetryCount = 0
         }
@@ -149,13 +155,12 @@ object WearBridge {
      * released candidate can briefly be unknown. Publish disconnected first,
      * then recheck a few times; this is bounded startup settling, not polling.
      */
-    private fun scheduleAudioRetry(context: Context) {
+    private fun scheduleAudioRetry(context: Context, hub: Hub) {
         if (audioRetry?.isActive == true || audioRetryCount >= AUDIO_RETRY_LIMIT) return
         audioRetryCount++
         audioRetry = scope.launch {
             delay(AUDIO_RETRY_MS)
-            val hub = context.hub
-            publish(context, hub.connection.status.value, hub.connection.state.value)
+            publish(context, hub, hub.connection.status.value, hub.connection.state.value)
         }
     }
 

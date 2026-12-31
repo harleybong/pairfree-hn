@@ -29,6 +29,14 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
     private val readNotes = mutableListOf<String>()
     private var doc: TomlDocument = load()
     private var writeCounter = 0
+
+    /**
+     * How many times the document has changed this run. A cache keyed on kept texts (the game
+     * rules) reads this instead of re-reading and re-parsing them on every poll.
+     */
+    @kotlin.concurrent.Volatile
+    var storeRevision: Int = 0
+        private set
     private var writeErrorValue: String? = null
 
     init {
@@ -70,6 +78,7 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
 
     /** Writes the whole document beside itself and renames it over. The caller holds [lock]. */
     private fun save() {
+        storeRevision++
         // A name of this write's own: two saves (or a second copy of the
         // program) never write into the same temporary file, and the rename
         // over the settings is atomic, so a crash leaves the old file whole.
@@ -129,6 +138,16 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
     var minimizeToTray: Boolean
         get() = lock.withLock { doc["app", "minimize_to_tray"] == "true" }
         set(value) = change { it.setBoolean("app", "minimize_to_tray", value) }
+
+    /** Whether the tray also carries a battery icon for the case, beside the left and right ones. */
+    var trayCaseIcon: Boolean
+        get() = lock.withLock { doc["app", "tray_case_icon"] == "true" }
+        set(value) = change { it.setBoolean("app", "tray_case_icon", value) }
+
+    /** Whether the local handoff server listens for the phone asking for the QCY control channel. */
+    var handoffEnabled: Boolean
+        get() = lock.withLock { doc["app", "handoff"] == "true" }
+        set(value) = change { it.setBoolean("app", "handoff", value) }
 
     var startMinimized: Boolean
         get() = lock.withLock { doc["app", "start_minimized"] == "true" }
@@ -190,7 +209,8 @@ class DesktopSettings(private val path: Path, private val header: String = DEFAU
         const val DEFAULT_HEADER = "Sonin's settings. You may edit this file while Sonin is closed; Sonin writes it whole, so comments are not kept.\n" +
             "[app]: language (a tag such as en or pt-BR, or system), look (sonin, sonin-oled, studio, studio-light, material-you, sketchbook), layout (new, classic),\n" +
             "close (tray, exit; asked the first time), minimize_to_tray (true: the minimise button goes to the tray, false: to the taskbar), start_minimized, check_for_updates,\n" +
-            "qcy_tray_notice_shown (the tray notice about releasing the QCY control has been shown).\n" +
+            "qcy_tray_notice_shown (the tray notice about releasing the QCY control has been shown), tray_case_icon (a tray battery icon for the case too),\n" +
+            "handoff (the local server the phone asks to release the QCY control channel; its code and paired phone live in [store]).\n" +
             "[store]: texts Sonin keeps for its equalizer; delete a line to forget it."
     }
 }

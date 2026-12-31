@@ -15,8 +15,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandHorizontally
@@ -67,7 +65,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -163,6 +160,7 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
         requestedTab = requestedTab,
         onRequestedTabDone = onRequestedTabDone,
         onOpenBatteryDone = vm::clearOpenBattery,
+        handoffSection = { HandoffSection(vm) },
     )
 }
 
@@ -202,6 +200,7 @@ internal fun ConnectedScreen(
     /** A tab a shortcut asked for, applied once. */
     requestedTab: Tab? = null,
     onRequestedTabDone: () -> Unit = {},
+    handoffSection: @Composable () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // The multipoint peer list, only where the protocol exposes it (Baseus, Soundcore,
@@ -209,8 +208,6 @@ internal fun ConnectedScreen(
     val peerGroups = settings.filter { it.key.contains("peers") && it.settings.isNotEmpty() }
     val devicesVisible = peerGroups.isNotEmpty()
     var sub by rememberSaveable { mutableStateOf(startSub) }
-    // The preview's profile sheet, opened from the bar's Switch item.
-    var switchSheet by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
             tab = requestedTab
@@ -222,7 +219,6 @@ internal fun ConnectedScreen(
     // Earbuds, and only Earbuds itself lets back close the app.
     BackHandler(enabled = sub != null) { sub = null }
     BackHandler(enabled = sub == null && tab != Tab.EARBUDS) { tab = Tab.EARBUDS }
-    BackHandler(enabled = switchSheet) { switchSheet = false }
     var editProfiles by rememberSaveable { mutableStateOf(false) }
     // A short notice at the foot of the screen, as the profiles preview has it; the count makes the
     // same words shown twice in a row count as a new notice each time.
@@ -485,7 +481,7 @@ internal fun ConnectedScreen(
                     currentTab == Tab.AUTOMATION -> AutomationScreen(
                         pairedDevices.ifEmpty { listOf(device) }, device.address,
                     ) { tab = Tab.EARBUDS }
-                    else -> DeviceScreen(device, state, model, actions, settings.filterNot { it.key.contains("peers") }, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep)
+                    else -> DeviceScreen(device, state, model, actions, settings.filterNot { it.key.contains("peers") }, status, { fitTest = true }, { sealCheck = true }, if (uploader != null) ({ sleepSounds = true }) else null, localSleep, handoffSection)
                 }
                 notice?.let { (_, text) ->
                     Box(
@@ -553,7 +549,7 @@ internal fun ConnectedScreen(
         Box(Modifier.fillMaxSize()) {
             if (tablet) {
                 Row(Modifier.fillMaxSize()) {
-                    TabRail(tab, devicesVisible, onSwitch = { switchSheet = true }) { tab = it; sub = null }
+                    TabRail(tab, devicesVisible) { tab = it; sub = null }
                     Box(Modifier.weight(1f)) { content() }
                 }
             } else {
@@ -561,89 +557,9 @@ internal fun ConnectedScreen(
                     Box(Modifier.fillMaxSize().padding(bottom = if (preview) 96.dp else 88.dp)) { content() }
                     FloatingTabBar(
                         tab, Modifier.align(Alignment.BottomCenter), devicesVisible = devicesVisible,
-                        switchVisible = preview, onSwitch = { switchSheet = true },
                     ) { tab = it; sub = null }
                 }
             }
-            // The preview's profile sheet: radius 28, padding 22, X at the
-            // corner, sliding up in 380 ms over the bar.
-            AnimatedVisibility(
-                visible = switchSheet && preview,
-                enter = slideInVertically(tween(380)) { it },
-                exit = slideOutVertically(tween(380)) { it },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                ProfileSwitchSheet(
-                    device = device,
-                    state = state,
-                    profileGroups = profileGroups,
-                    connection = connection,
-                    applying = applyingProfile,
-                    onPick = { profile ->
-                        switchSheet = false
-                        requestProfile(profile)
-                    },
-                    onClose = { switchSheet = false },
-                )
-            }
-        }
-    }
-}
-
-/** The bar's Switch sheet: the three profiles in a segmented row, as the preview has it. */
-@Composable
-private fun ProfileSwitchSheet(
-    device: Paired,
-    state: EarbudState,
-    profileGroups: List<SettingGroup>,
-    connection: EarbudsConnection?,
-    applying: UseProfile?,
-    onPick: (UseProfile) -> Unit,
-    onClose: () -> Unit,
-) {
-    val c = Look.colors
-    val store = remember(device.address, connection) { connection?.profileStore(device.address) }
-    val active = store?.let { Profiles.activeProfile(state, profileGroups, it) }
-    Box(
-        Modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth()
-            .padding(14.dp)
-            .shadow(24.dp, RoundedCornerShape(28.dp))
-            .surface(RoundedCornerShape(28.dp), c.panel, c.outline)
-            .padding(22.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.profile_switch_title),
-                style = Look.type.heading.copy(fontSize = 17.sp, lineHeight = 22.sp),
-                modifier = Modifier.padding(end = 44.dp),
-            )
-            Text(
-                stringResource(R.string.profile_switch_body),
-                style = Look.type.body.copy(fontSize = 13.sp, lineHeight = 19.5.sp),
-                color = c.secondaryText,
-            )
-            Spacer(Modifier.height(10.dp))
-            Segmented(
-                UseProfile.entries,
-                active,
-                { stringResource(profileName(it)) },
-                { if (applying == null) onPick(it) },
-            )
-        }
-        val closeDescription = stringResource(R.string.close)
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(c.raised)
-                .clickable(role = Role.Button, onClick = onClose)
-                .clearAndSetSemantics { contentDescription = closeDescription },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("✕", style = Look.type.body.copy(fontSize = 16.sp, lineHeight = 16.sp))
         }
     }
 }
@@ -763,7 +679,7 @@ private fun ProfilesTab(
         // with its segmented row and LDAC/ANC chips, then everything the tab
         // already held below it (reapply, sound, controls, automation, the
         // multipoint peers and the other earbuds), so nothing is stranded by
-        // the bar showing only Fones, Perfis, Trocar and Ajustes.
+        // the bar showing only Fones, Perfis and Ajustes.
         var ldacDialog by remember { mutableStateOf(false) }
         if (ldacDialog) LdacPhoneDialog { ldacDialog = false }
         val store = remember(device.address, connection) { connection?.profileStore(device.address) }
@@ -1586,8 +1502,8 @@ private fun RowScope.PreviewBarSlot(visible: Boolean, content: @Composable () ->
 /**
  * The floating bar. In the new interface it is the preview's smart bar:
  * margins 18, padding 10, gap 6, radius 26, the chosen item filled orange.
- * Connected it shows Fones, Perfis, Trocar and Ajustes; disconnected only
- * Fones and Ajustes (Perfis and Trocar enter expanding, automation and the
+ * Connected it shows Fones, Perfis and Ajustes; disconnected only
+ * Fones and Ajustes (Perfis enters expanding, automation and the
  * multipoint peers live behind buttons in Perfis). In the current interface
  * it keeps direction F's tabs exactly as they were.
  */
@@ -1597,8 +1513,6 @@ internal fun FloatingTabBar(
     modifier: Modifier = Modifier,
     profilesVisible: Boolean = true,
     devicesVisible: Boolean = false,
-    switchVisible: Boolean = false,
-    onSwitch: () -> Unit = {},
     onSelect: (Tab) -> Unit,
 ) {
     val c = Look.colors
@@ -1622,9 +1536,6 @@ internal fun FloatingTabBar(
             PreviewBarSlot(profilesVisible) {
                 TabItem(Tab.PROFILES, Tab.PROFILES == selected, Modifier.fillMaxWidth()) { onSelect(Tab.PROFILES) }
             }
-            PreviewBarSlot(switchVisible) {
-                SwitchTabItem(Modifier.fillMaxWidth(), onSwitch)
-            }
             TabItem(Tab.SETTINGS, Tab.SETTINGS == selected, Modifier.weight(1f)) { onSelect(Tab.SETTINGS) }
             return@Row
         }
@@ -1645,7 +1556,7 @@ internal fun FloatingTabBar(
 
 /** The tablet side rail: the same items as the bar, down the side. */
 @Composable
-private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSwitch: () -> Unit = {}, onSelect: (Tab) -> Unit) {
+private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSelect: (Tab) -> Unit) {
     val c = Look.colors
     val preview = Look.newInterface
     Column(
@@ -1661,7 +1572,6 @@ private fun TabRail(selected: Tab, devicesVisible: Boolean = false, onSwitch: ()
         if (preview) {
             TabItem(Tab.EARBUDS, Tab.EARBUDS == selected, Modifier.fillMaxWidth()) { onSelect(Tab.EARBUDS) }
             TabItem(Tab.PROFILES, Tab.PROFILES == selected, Modifier.fillMaxWidth()) { onSelect(Tab.PROFILES) }
-            SwitchTabItem(Modifier.fillMaxWidth(), onSwitch)
             TabItem(Tab.SETTINGS, Tab.SETTINGS == selected, Modifier.fillMaxWidth()) { onSelect(Tab.SETTINGS) }
             return@Column
         }
@@ -1748,20 +1658,6 @@ private fun BarItem(
 @Composable
 private fun TabItem(tab: Tab, on: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) {
     BarItem(stringResource(tab.title), on, modifier, onSelect) { ink -> TabMark(tab, ink) }
-}
-
-/** The bar's Trocar item: opens the profile sheet, never a tab of its own. */
-@Composable
-private fun SwitchTabItem(modifier: Modifier = Modifier, onSwitch: () -> Unit) {
-    BarItem(stringResource(R.string.tab_switch), on = false, modifier = modifier, onSelect = onSwitch) { ink ->
-        Canvas(Modifier.size(22.dp)) {
-            val u = size.width / 24f
-            val stroke = Stroke(width = 2f * u, cap = StrokeCap.Round)
-            drawCircle(ink, 8f * u, center, style = stroke)
-            drawLine(ink, Offset(12f * u, 8f * u), Offset(12f * u, 12f * u), 2f * u, StrokeCap.Round)
-            drawLine(ink, Offset(12f * u, 12f * u), Offset(15f * u, 14f * u), 2f * u, StrokeCap.Round)
-        }
-    }
 }
 
 /**

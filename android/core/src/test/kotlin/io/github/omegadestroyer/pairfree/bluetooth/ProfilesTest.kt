@@ -287,11 +287,52 @@ class ProfilesTest {
     }
 
     @Test
-    fun theReapplyGateClaimsOnce() {
-        val gate = OnceGate()
+    fun theReapplyGateClaimsOnlyItsBoundedRounds() {
+        val gate = BoundedGate(2)
+        assertEquals(2, gate.left)
         assertTrue(gate.claim())
-        assertFalse(gate.claim())
-        assertFalse(gate.claim())
+        assertTrue(gate.claim())
+        assertFalse(gate.claim(), "a flapping channel never loops the reapply")
+        assertEquals(0, gate.left)
+    }
+
+    @Test
+    fun aStepMatchesOnlyWhatTheEarbudsReport() {
+        val game = SettingStep.CommandStep("gameMode", Command.GAME_MODE, 1)
+        assertEquals(true, stepMatches(game, state(game = true), emptyList()))
+        assertEquals(false, stepMatches(game, state(game = false), emptyList()), "the read-back reverted a refused write")
+        assertNull(stepMatches(game, EarbudState(), emptyList()), "not reported yet confirms nothing")
+        val anc = SettingStep.CommandStep("ancMode", Command.ANC_MODE, Profiles.ancValue("anc"))
+        assertEquals(true, stepMatches(anc, state(anc = Profiles.ancValue("anc")), emptyList()))
+        assertEquals(false, stepMatches(anc, state(anc = Profiles.ancValue("off")), emptyList()))
+        val wind = SettingStep.ToggleStep("wind", "wind_detection", true)
+        assertEquals(true, stepMatches(wind, EarbudState(), groups(Setting.Toggle("wind_detection", true))))
+        assertEquals(false, stepMatches(wind, EarbudState(), groups(Setting.Toggle("wind_detection", false))))
+        assertNull(stepMatches(wind, EarbudState(), emptyList()))
+        val eq = SettingStep.ChoiceStep("eqPreset", "eq_preset", "Bass")
+        assertEquals(
+            true,
+            stepMatches(eq, EarbudState(), groups(Setting.Choice("eq_preset", "Bass", listOf("Flat", "Bass")))),
+        )
+        assertNull(
+            stepMatches(eq, EarbudState(), groups(Setting.Choice("eq_preset", null, listOf("Flat", "Bass")))),
+            "a row with no reported value confirms nothing",
+        )
+    }
+
+    @Test
+    fun replanningAfterAReconnectDropsLandedAndExhaustedSteps() {
+        // The fresh plan after the restart: multipoint was reverted by game mode and
+        // comes back, ANC landed while the channel was down and is not in the fresh
+        // plan at all, and a field whose retries are spent never returns.
+        val fresh = planProfile(
+            Profiles.defaults(UseProfile.GAME),
+            state(game = true, multipoint = false, ldac = false, anc = Profiles.ancValue("off")),
+            emptyList(),
+        )
+        assertEquals(listOf("multipoint"), fields(fresh))
+        assertEquals(listOf("multipoint"), remainingSteps(fresh.steps, emptySet()).map { it.field })
+        assertTrue(remainingSteps(fresh.steps, setOf("multipoint")).isEmpty())
     }
 
     @Test

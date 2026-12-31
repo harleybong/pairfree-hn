@@ -151,11 +151,12 @@ fun main(args: Array<String>) {
             }
         }
         scope.launch { equalizer.state.collect { invalidate() } }
-        // Refresh Bluetooth pairings and connected USB headsets while Sonin runs.
+        // Refresh Bluetooth pairings and connected USB headsets while Sonin runs, at the pace the
+        // app asks for its state (fast on view before connecting, slow hidden in the tray).
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             while (true) {
                 app.setDevices(transport.devices(), transport.soundConnectedAddresses)
-                delay(10_000)
+                delay(app.deviceRefreshDelayMs())
             }
         }
         app

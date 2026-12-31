@@ -298,13 +298,16 @@ abstract class TalkDriver<M, T : Talk<M>>(host: DriverHost) : BrandDriver(host) 
     override fun set(command: Command, payload: IntArray) {
         val talk = talk ?: return
         val out = talk.set(command, payload.singleOrNull() ?: return) ?: return
-        if (send(talk, out)) publish(talk)
+        // What the session queued behind its own write (QCY's item 54 going back on
+        // after a manual ANC change) rides the same queue, in order, instead of
+        // waiting for the next frame from the earbuds to flush the outbox.
+        if (send(talk, out + talk.takeOutbox())) publish(talk)
     }
 
     override fun changeSetting(change: SettingChange) {
         val talk = talk ?: return
         val out = talk.change(change) ?: return
-        if (send(talk, out)) publish(talk)
+        if (send(talk, out + talk.takeOutbox())) publish(talk)
     }
 
     override val fitTest: FitTest? get() = talk?.fitTest

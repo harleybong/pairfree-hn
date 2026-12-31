@@ -59,6 +59,11 @@ import io.github.omegadestroyer.pairfree.shell.GameRule
 import io.github.omegadestroyer.pairfree.shell.GameRuleStore
 import io.github.omegadestroyer.pairfree.shell.DesktopStrings
 import io.github.omegadestroyer.pairfree.shell.SystemTones
+import io.github.omegadestroyer.pairfree.shell.HandoffControl
+import io.github.omegadestroyer.pairfree.shell.HandoffProtocol
+import io.github.omegadestroyer.pairfree.shell.HandoffRelease
+import io.github.omegadestroyer.pairfree.shell.HandoffService
+import io.github.omegadestroyer.pairfree.shell.localLanAddresses
 import kotlin.math.max
 import kotlin.math.min
 
@@ -122,6 +127,15 @@ interface Host {
 
     /** Lets the user choose where to save [text], suggesting [name]; false when none was chosen or it could not be written. */
     fun saveTextFile(name: String, text: String): Boolean
+
+    /** True where this system can forget a paired device itself (BlueZ RemoveDevice, Windows' pairing store). */
+    val canForgetDevice: Boolean get() = false
+
+    /**
+     * Forgets the pairing at [address] in the system, so the earbuds leave the paired list and must
+     * be paired again to come back. Blocks: call from [background]. False where it could not.
+     */
+    fun forgetDevice(address: String): Boolean = false
 
     /** Opens a web page in the user's browser. */
     fun openUrl(url: String)
@@ -240,6 +254,24 @@ sealed interface TrayItem {
 }
 
 /**
+ * How long the platform waits before listing the paired devices and the sound connections again.
+ * Fast while the window is on view and nothing is connected yet, so a pair arriving for sound is
+ * recognised and its control reconnected within about a second; slower once connected, and slowest
+ * hidden in the tray with nothing released to watch. A released QCY pair is watched at the middle
+ * pace, so its leaving the sound (into the case, to the phone alone) expires the release promptly.
+ * The platform loops ask this after every listing instead of sleeping a fixed ten seconds.
+ */
+fun adaptiveDeviceRefreshMs(windowVisible: Boolean, windowShown: Boolean, connected: Boolean, released: Boolean, hasDevice: Boolean): Long = when {
+    windowVisible && !connected -> 1_000
+    windowVisible -> 3_000
+    released -> 4_000
+    windowShown && !hasDevice -> 2_000
+    windowShown -> 5_000
+    connected -> 10_000
+    else -> 8_000
+}
+
+/**
  * The desktop app's window content, the same on every system: the sidebar (the earbuds, the tabs, the look and the version) and the
  * current tab at its right. The system's window code feeds it the pointer and asks it to draw ([render]); [invalidate] is how it asks
  * for another frame. Everything it shows comes from the shared connection, strings, looks and settings.
@@ -347,6 +379,35 @@ class DesktopApp(
         connection.setForeground(windowShown)
     }
 
+    /** How long the platform should wait before listing devices again; see [adaptiveDeviceRefreshMs]. */
+    fun deviceRefreshDelayMs(): Long = adaptiveDeviceRefreshMs(
+        windowVisible = windowVisible,
+        windowShown = windowShown,
+        connected = connection.status.value is LinkStatus.Connected,
+        released = releasedQcy != null,
+        hasDevice = device != null,
+    )
+
+    private fun nowMs(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
+
+    /** True while the phone's handoff hold keeps this computer from retaking [address]'s control. */
+    private fun handoffHeld(address: String): Boolean =
+        handoffHoldAddress == address && nowMs() < handoffHoldUntilMs
+
+    private fun clearHandoffHold() {
+        handoffHoldAddress = null
+        handoffHoldUntilMs = 0
+    }
+
+    /** Keeps [d] as the released pair, stamping when, so its kept reading can expire. */
+    private fun markReleased(d: Paired) {
+        releasedQcy = d
+        releasedAtMs = nowMs()
+    }
+
+    /** A kept reading is shown only while it is recent; past that the tray says disconnected instead. */
+    private fun releasedReadingFresh(): Boolean = releasedAtMs > 0 && nowMs() - releasedAtMs < RELEASED_READING_TTL_MS
+
     /**
      * The QCY earbuds whose control channel was let go when the window hid to the tray, kept so showing the window
      * reconnects them and the tray menu can offer to connect the control without opening the window. QCY earbuds
@@ -361,6 +422,59 @@ class DesktopApp(
     /** The last reading before the QCY channel was let go, for the tray menu and tip. */
     @kotlin.concurrent.Volatile
     private var releasedState: EarbudState = EarbudState()
+
+    /** When the QCY channel was let go, so a reading kept past its welcome is not shown as current. */
+    @kotlin.concurrent.Volatile
+    private var releasedAtMs: Long = 0
+
+    /**
+     * The pair whose control the phone asked for through the local handoff, and until when this
+     * computer must not take it back on its own: showing the window or the sound arriving here does
+     * not reconnect it while the hold stands. Pressing Connect control by hand, the sound leaving
+     * and returning, or the hold running out ends it.
+     */
+    @kotlin.concurrent.Volatile
+    private var handoffHoldAddress: String? = null
+
+    @kotlin.concurrent.Volatile
+    private var handoffHoldUntilMs: Long = 0
+
+    /** Why the handoff server could not start, for Settings; null where it runs or is off. */
+    @kotlin.concurrent.Volatile
+    private var handoffFailed: Boolean = false
+
+    /** The local handoff server, where the user turned it on; see Handoff.kt for the protocol. */
+    private val handoff = HandoffService(settings, object : HandoffControl {
+        override fun release(address: String?) = releaseControlForHandoff(address)
+        override fun isFree(address: String?): Boolean {
+            val status = connection.status.value
+            return status !is LinkStatus.Connected && status !is LinkStatus.Connecting && status !is LinkStatus.Reconnecting ||
+                (address != null && when (status) {
+                    is LinkStatus.Connected -> status.device.address != address
+                    is LinkStatus.Connecting -> status.device.address != address
+                    is LinkStatus.Reconnecting -> status.device.address != address
+                    else -> true
+                })
+        }
+        override fun status(): Pair<String?, Boolean> {
+            val status = connection.status.value
+            val held = status is LinkStatus.Connected || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
+            val address = when (status) {
+                is LinkStatus.Connected -> status.device.address
+                is LinkStatus.Connecting -> status.device.address
+                is LinkStatus.Reconnecting -> status.device.address
+                else -> device?.address
+            }
+            return address to held
+        }
+    }) { address ->
+        host.notify(
+            strings.text("desktop_handoff_released_title"),
+            strings.text("desktop_handoff_released_body", devices.firstOrNull { it.address == address }?.shownName ?: address),
+            listOf(openAction()),
+        )
+        invalidate()
+    }
 
     /**
      * The addresses this computer has connected for sound, as the system last listed them (the paired list is
@@ -386,6 +500,16 @@ class DesktopApp(
     /** The game rule of each pair, kept in the settings; the watcher's debounce per address. */
     private val gameRules = GameRuleStore(settings)
     private val gameWatch = mutableMapOf<String, GameWatchState>()
+
+    /**
+     * The eligible game rules as last read, keyed by the paired addresses and the settings revision:
+     * the poll runs every couple of seconds and re-reading and re-parsing every rule each time was
+     * the whole cost where no rule is on. Any settings write moves the revision and rereads.
+     */
+    private var gameEligibleCache: Pair<Pair<List<String>, Int>, List<Pair<String, GameRule>>>? = null
+
+    /** The last foreground executable and whether each rule's list matches it, for the same reason. */
+    private var gameForegroundCache: Pair<String, Map<Set<String>, Boolean>>? = null
 
     /** Executables with a window, as last listed for the automation section. */
     @kotlin.concurrent.Volatile
@@ -497,6 +621,9 @@ class DesktopApp(
 
     /** Called once when the window is up: asks the question on the first run, else checks if the user said so. */
     fun started() {
+        // Left on in Settings, the handoff server listens from the start, tray or window: the phone
+        // asks for the control precisely while nobody is looking at this computer.
+        if (settings.handoffEnabled && !handoff.running) handoffFailed = !handoff.start()
         if (!host.canCheckUpdates) return
         when (settings.checkForUpdates) {
             null -> {
@@ -577,6 +704,12 @@ class DesktopApp(
 
     private companion object {
         const val ISSUES = "https://github.com/harleybong/pairfree-hn/issues"
+
+        /** How long a released pair's last reading may stand in the tray before it counts as stale. */
+        const val RELEASED_READING_TTL_MS = 30 * 60_000L
+
+        /** How long a phone handoff keeps this computer from retaking the control on its own. */
+        const val HANDOFF_HOLD_MS = 30 * 60_000L
     }
     private val rowState = RowState()
     private val rowCallbacks = RowCallbacks(
@@ -707,6 +840,7 @@ class DesktopApp(
      */
     fun setDevices(list: List<Paired>, soundConnectedAddresses: Set<String> = emptySet()) {
         val sound = soundConnectedAddresses.map { it.lowercase() }.toSet()
+        val previousSound = soundConnected
         // The refresh runs every few seconds: an unchanged list redraws nothing.
         if (scanned && devices == list && soundConnected == sound) return
         devices = list
@@ -715,13 +849,41 @@ class DesktopApp(
         // Earbuds that are no longer paired are not reconnected when the window comes back.
         if (releasedQcy != null && list.none { it.address == releasedQcy?.address }) {
             releasedQcy = null
+            releasedState = EarbudState()
             connectingControl = false
         }
+        // The released pair left the sound here (into the case, or to the phone alone): the release
+        // expires with it, so the tray stops showing its last battery and modes as if they were
+        // current and the window does not reconnect a pair that is no longer here. The handoff hold
+        // expires the same way, so the next arrival is a fresh one.
+        val released = releasedQcy
+        val statusNow = connection.status.value
+        if (released != null && released.address.lowercase() !in sound &&
+            (statusNow is LinkStatus.Idle || statusNow is LinkStatus.Failed)
+        ) {
+            releasedQcy = null
+            releasedState = EarbudState()
+            connectingControl = false
+        }
+        if (handoffHoldAddress != null && handoffHoldAddress!!.lowercase() !in sound) clearHandoffHold()
         val current = device
         val stillThere = current?.let { shown -> list.firstOrNull { it.address == shown.address } }
         if (stillThere != null) {
             // The same pair with fresher facts (name, model): show those, not the stale copy.
             device = stillThere
+            // The pair just arrived for sound while the window is on view: take its control back at
+            // once instead of waiting for a press, unless the phone holds it through the handoff.
+            // An arrival after leaving also ends a manual disconnect: reconnecting the sound was
+            // the user's own doing.
+            val arrived = stillThere.address.lowercase() in sound && stillThere.address.lowercase() !in previousSound
+            if (arrived && windowVisible && !handoffHeld(stillThere.address)) {
+                val status = connection.status.value
+                if (status is LinkStatus.Idle || status is LinkStatus.Failed) {
+                    manuallyDisconnected = false
+                    if (stillThere.brand == Maker.QCY && host.qcyControlSupported) markReleased(stillThere)
+                    act { connect(stillThere) }
+                }
+            }
         } else {
             val next = list.firstOrNull { it.address.equals(settings.lastDevice, ignoreCase = true) } ?: list.firstOrNull()
             // A real automatic switch (the shown pair went away) clears the page,
@@ -736,13 +898,20 @@ class DesktopApp(
             when {
                 next == null -> {
                     releasedQcy = null
+                    releasedState = EarbudState()
                     connectingControl = false
                     act { disconnect() }
                 }
                 // Hidden in the tray from the start, or the shown earbuds went away while hidden: a QCY channel is
                 // not opened behind the user's back. It is kept as released, so the tray menu says the control is
-                // free and showing the window connects it.
-                !windowShown && next.brand == Maker.QCY && host.qcyControlSupported -> releasedQcy = next
+                // free and showing the window connects it. Only where the sound is really here, though:
+                // a pair merely paired is disconnected, not released, and shows no kept reading.
+                !windowShown && next.brand == Maker.QCY && host.qcyControlSupported &&
+                    next.address.lowercase() in sound -> {
+                    markReleased(next)
+                }
+                !windowShown && next.brand == Maker.QCY && host.qcyControlSupported -> Unit
+                handoffHeld(next.address) -> markReleased(next)
                 else -> act { connect(next) }
             }
         }
@@ -784,6 +953,7 @@ class DesktopApp(
 
     private fun select(d: Paired) {
         if (d.address == device?.address) return
+        clearHandoffHold()
         clearForDeviceSwitch()
         releasedQcy = null
         manuallyDisconnected = false
@@ -1010,6 +1180,11 @@ class DesktopApp(
         val updateChannel: InstallChannel,
         val writeError: String?,
         val notes: List<String>,
+        val trayCaseIcon: Boolean,
+        val handoffEnabled: Boolean,
+        val handoffFailed: Boolean,
+        val handoffCode: String?,
+        val handoffPaired: String?,
     )
 
     private var settingsCache: Widget? = null
@@ -1021,7 +1196,13 @@ class DesktopApp(
         val status = connection.status.value
         val current = device
         val shown = current?.let { if (soundOnly(it, status)) lastReadingState(it) else state }
-        val battery = shown?.let { batteryLine(it, current?.let { d -> modelOf(d, it)?.form } ?: Form.EARBUDS) }
+        // No kept battery in the sidebar once the pair is disconnected: the last reading belongs to
+        // the released state, where it is labelled as such, not to a plain disconnected pair.
+        val battery = if (current != null && (trayLive(current) || soundOnly(current, status))) {
+            shown?.let { batteryLine(it, modelOf(current, it)?.form ?: Form.EARBUDS) }
+        } else {
+            null
+        }
         val key = SidebarKey(theme, s, devices, current, battery, status, tab, section, settings.layoutClassic, update, soundConnected, releasedQcy?.address, peerGroups().size, windowHeight)
         val cached = sidebarCache
         if (cached != null && key == sidebarKey) return cached
@@ -1142,8 +1323,10 @@ class DesktopApp(
                     if (released) s.text("desktop_qcy_sound_only") else linkLine(status),
                     theme.labelFont, if (status is LinkStatus.Connected) theme.label else theme.accent, caps = true,
                 )
-                val shown = if (released) lastReadingState(d) else state
-                batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
+                if (released || trayLive(d)) {
+                    val shown = if (released) lastReadingState(d) else state
+                    batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
+                }
             }
             Card(Column(lines, 4f), "device_${d.address}", selected) { select(d) } as Widget
         }
@@ -1205,15 +1388,87 @@ class DesktopApp(
     private var contentKey: ContentKey? = null
 
     /** The main area: the section title and subtitle, the light and dark theme button, then the section itself. */
-    /** The remembered-devices section: the multipoint peer rows where the protocol exposes them. */
+    /**
+     * The remembered-devices section: every pair this computer has paired, with its state, a press to
+     * open it and, where the system can, Forget, which removes the pairing itself after a
+     * confirmation. The multipoint peer rows the protocol exposes stay under them.
+     */
     private fun devicesSection(theme: Theme): Widget {
         val s = strings
-        val peers = rows(SettingTab.DEVICE, theme, peers = true)
-        return if (peers.isEmpty()) {
-            Column(listOf(Panel(Label(s.text(if (devices.isEmpty()) "no_paired" else "desktop_devices_empty"), theme.body)), automationDevicesButtons()), 16f)
+        val status = connection.status.value
+        val parts = mutableListOf<Widget>()
+        if (devices.isEmpty()) {
+            parts += Panel(Label(s.text("no_paired"), theme.body))
         } else {
-            Column(peers + automationDevicesButtons(), 16f)
+            val cards = devices.map { d ->
+                val selected = d.address == device?.address
+                val lines = mutableListOf<Widget>(
+                    Label(d.shownName, theme.heading),
+                    Label(
+                        when {
+                            selected && soundOnly(d, status) -> s.text("desktop_qcy_sound_only")
+                            selected -> linkLine(status)
+                            isSoundConnected(d) -> s.text("desktop_status_sound")
+                            else -> s.text("disconnected")
+                        },
+                        theme.labelFont, theme.accent, caps = true,
+                    ),
+                )
+                if (host.canForgetDevice) {
+                    lines += Button(s.text("desktop_forget_device"), "forget_${d.address}") { askForget(d) }
+                }
+                Card(Column(lines, 6f), "device_${d.address}", selected) { select(d) } as Widget
+            }
+            val rows = cards.chunked(2).map { row ->
+                Row(row + if (row.size == 1) listOf(Spacer(0f)) else emptyList(), 12f, weights = listOf(1f, 1f))
+            }
+            parts += Column(listOf(Label(s.text("desktop_devices"), theme.labelFont, theme.label, caps = true)) + rows, 10f)
         }
+        parts += rows(SettingTab.DEVICE, theme, peers = true)
+        parts += automationDevicesButtons()
+        return Column(parts, 16f)
+    }
+
+    /** Forget [d]: the confirmation names what goes, then the system removes the pairing. */
+    private fun askForget(d: Paired) {
+        dialog = Dialog(
+            strings.text("desktop_forget_title", d.shownName),
+            strings.text("desktop_forget_body", d.shownName),
+            strings.text("desktop_forget_device"),
+            false, "",
+        ) { forget(d) }
+        invalidate()
+    }
+
+    private fun forget(d: Paired) {
+        // Let go of the channel first where it is this pair's, so nothing reconnects a pairing that
+        // is being removed; the list refresh then drops it and the next pair, if any, opens.
+        if (device?.address == d.address || releasedQcy?.address == d.address) {
+            clearHandoffHold()
+            releasedQcy = null
+            releasedState = EarbudState()
+            manuallyDisconnected = true
+            act { disconnect() }
+        }
+        if (settings.lastDevice.equals(d.address, ignoreCase = true)) settings.lastDevice = null
+        host.background {
+            val forgotten = host.forgetDevice(d.address)
+            host.runOnUi {
+                if (forgotten) {
+                    // Out of the list at once, without waiting for the next listing.
+                    setDevices(devices.filterNot { it.address == d.address }, soundConnected - d.address.lowercase())
+                } else {
+                    dialog = Dialog(
+                        strings.text("desktop_forget_title", d.shownName),
+                        strings.text("desktop_forget_failed", d.shownName),
+                        strings.text("close"),
+                        false, "", single = true,
+                    ) {}
+                    invalidate()
+                }
+            }
+        }
+        invalidate()
     }
 
     private fun content(theme: Theme, wide: Boolean): Widget {
@@ -1498,7 +1753,7 @@ class DesktopApp(
                 },
                 theme.labelFont, if (selected && status is LinkStatus.Connected) theme.label else theme.accent, caps = true,
             )
-            if (selected) {
+            if (selected && (soundOnly(d, status) || trayLive(d))) {
                 val shown = if (soundOnly(d, status)) lastReadingState(d) else state
                 batteryLine(shown, modelOf(d, shown)?.form ?: Form.EARBUDS)?.let { lines += Label(it, theme.small, theme.secondaryText) }
             }
@@ -1565,8 +1820,8 @@ class DesktopApp(
                 },
                 // The full equalizer in Profiles and sound, as on Android:
                 // every preset the model offers plus bands and custom
-                // curves, never dynamic EQ alone.
-                Label(s.text("tab_sound"), theme.heading),
+                // curves, never dynamic EQ alone. Its own title is the one
+                // "Som" here; a second heading above it said the same word twice.
                 soundScreen(current, theme),
                 Label(s.text("automation_desktop_note"), theme.small, theme.secondaryText),
                 automationDevicesButtons(),
@@ -1742,10 +1997,18 @@ class DesktopApp(
     fun pollGameAutomation() {
         if (!host.supportsGameAutomation) return
         if (applyingProfile != null || pendingGameApply != null) return
+        // Out early where no rule can fire: no foreground read, no rule parsing, nothing.
+        val addresses = devices.map { it.address }
+        val cacheKey = addresses to settings.storeRevision
+        val eligibleRules = gameEligibleCache?.takeIf { it.first == cacheKey }?.second
+            ?: gameRules.eligible(addresses).also { gameEligibleCache = cacheKey to it }
+        if (eligibleRules.isEmpty()) return
         val foreground = host.foregroundExecutable()
+        // Sonin's own window, or none readable, holds every watch as it is: nothing to decide.
+        if (foreground == null || executableKey(foreground) in setOf("sonin", "pairfree")) return
         val status = connection.status.value
         val connectedAddress = (status as? LinkStatus.Connected)?.device?.address
-        val eligible = gameRules.eligible(devices.map { it.address }).sortedBy { (address, _) ->
+        val eligible = eligibleRules.sortedBy { (address, _) ->
             when {
                 address == connectedAddress -> 0
                 address == device?.address -> 1
@@ -1755,10 +2018,10 @@ class DesktopApp(
         }
         for ((address, rule) in eligible) {
             val d = devices.firstOrNull { it.address == address } ?: continue
-            val reading = when {
-                foreground == null -> null
-                executableKey(foreground) in setOf("sonin", "pairfree") -> null
-                else -> isGameExecutable(rule.executables, foreground)
+            val matches = gameForegroundCache?.takeIf { it.first == foreground }?.second
+                ?: emptyMap<Set<String>, Boolean>().also { gameForegroundCache = foreground to it }
+            val reading = matches[rule.executables] ?: isGameExecutable(rule.executables, foreground).also {
+                gameForegroundCache = foreground to (matches + (rule.executables to it))
             }
             val watch = gameWatch.getOrPut(address) { GameWatchState(inGame = rule.inGame) }
             val (next, transition) = gameReading(watch, reading)
@@ -1818,7 +2081,7 @@ class DesktopApp(
                     releaseAfter = !windowVisible && !connectingControl,
                     capturePrevious = entering,
                 )
-                if (d.brand == Maker.QCY && host.qcyControlSupported) releasedQcy = d
+                if (d.brand == Maker.QCY && host.qcyControlSupported) markReleased(d)
                 connectingControl = false
                 val opening = (status is LinkStatus.Connecting && status.device.address == d.address) ||
                     (status is LinkStatus.Reconnecting && status.device.address == d.address)
@@ -1836,6 +2099,7 @@ class DesktopApp(
      * is opened, so the screen never shows one pair while writing to another.
      */
     private fun canOpenForGame(d: Paired, status: LinkStatus): Boolean {
+        if (handoffHeld(d.address)) return false
         if (manuallyDisconnected && d.address == device?.address) return false
         if (!isSoundConnected(d) && releasedQcy?.address != d.address) return false
         if (windowVisible && d.address != device?.address) return false
@@ -1924,7 +2188,7 @@ class DesktopApp(
                 )
                 if (releaseAfter && !windowVisible) {
                     if (d.brand == Maker.QCY && host.qcyControlSupported) {
-                        releasedQcy = d
+                        markReleased(d)
                         releasedState = connection.state.value
                     }
                     act { disconnect() }
@@ -2080,6 +2344,12 @@ class DesktopApp(
         val hearing = hearingOpener(d)
         return SoundScreen(
             eq, eqActions, eqBand, eqMessage, strings, theme, soundCallbacks, hearing, eqAboutQ,
+            officialApp = when (d.soldAs ?: d.brand) {
+                // The brand table names both of SOUNDPEATS' apps; the note names the one whose
+                // behaviour it describes, and every other brand its own, never PeatsAudio for all.
+                Maker.SOUNDPEATS -> "PeatsAudio"
+                else -> Brands[d.soldAs ?: d.brand].officialApp
+            },
             onFinder = eq?.takeIf { it.target.hasCustom }?.let { state ->
                 { openPage(FinderPage(state, eqActions, strings, theme(), { invalidate() }, { closePage() })) }
             },
@@ -2133,6 +2403,71 @@ class DesktopApp(
         },
     )
 
+    /**
+     * The phone handoff in Settings: the switch, where the phone should ask, the pairing code and
+     * the paired phone, with a new code and revoke beside them. Off by default; nothing listens
+     * until the user turns it on.
+     */
+    private fun handoffPanel(theme: Theme): Widget {
+        val s = strings
+        fun label(text: String) = Label(text, theme.labelFont, theme.label, caps = true)
+        val rows = mutableListOf<Widget>(
+            label(s.text("desktop_handoff_title")),
+            Label(s.text("desktop_handoff_note"), theme.small, theme.secondaryText),
+            Button(
+                s.text("desktop_on_off", s.text("desktop_handoff_toggle"), s.text(if (settings.handoffEnabled) "on" else "off")),
+                "handoff_toggle",
+                primary = settings.handoffEnabled,
+            ) {
+                val next = !settings.handoffEnabled
+                settings.handoffEnabled = next
+                handoffFailed = if (next) !handoff.start() else {
+                    handoff.stop()
+                    false
+                }
+                invalidate()
+            },
+        )
+        if (settings.handoffEnabled) {
+            if (handoffFailed) {
+                rows += Label(s.text("desktop_handoff_failed", HandoffProtocol.PORT), theme.small, theme.destructive)
+            } else {
+                val addresses = localLanAddresses()
+                rows += Label(
+                    if (addresses.isEmpty()) {
+                        s.text("desktop_handoff_address_unknown", HandoffProtocol.PORT)
+                    } else {
+                        s.text("desktop_handoff_address", addresses.joinToString(", "), HandoffProtocol.PORT)
+                    },
+                    theme.small, theme.secondaryText,
+                )
+                rows += Label(s.text("desktop_handoff_code", handoff.code()), theme.heading)
+                rows += Label(
+                    handoff.pairedName?.let { s.text("desktop_handoff_paired", it) } ?: s.text("desktop_handoff_unpaired"),
+                    theme.small, theme.secondaryText,
+                )
+                rows += Row(
+                    listOfNotNull(
+                        Button(s.text("desktop_handoff_new_code"), "handoff_new_code") {
+                            handoff.regenerateCode()
+                            invalidate()
+                        },
+                        if (handoff.pairedName != null) {
+                            Button(s.text("desktop_handoff_revoke"), "handoff_revoke") {
+                                handoff.revoke()
+                                invalidate()
+                            }
+                        } else {
+                            null
+                        },
+                    ),
+                    8f,
+                )
+            }
+        }
+        return Panel(Column(rows, 10f))
+    }
+
     private fun settingsScreen(theme: Theme): Widget {
         val s = strings
         val key = SettingsKey(
@@ -2156,6 +2491,11 @@ class DesktopApp(
             host.updateChannel,
             settings.writeError,
             settings.notes,
+            settings.trayCaseIcon,
+            settings.handoffEnabled,
+            handoffFailed,
+            if (settings.handoffEnabled) handoff.code() else null,
+            handoff.pairedName,
         )
         settingsCache?.takeIf { key == settingsKey }?.let { return it }
         fun label(text: String) = Label(text, theme.labelFont, theme.label, caps = true)
@@ -2237,6 +2577,17 @@ class DesktopApp(
                         10f,
                     ),
                 ),
+                Panel(
+                    Column(
+                        listOf(
+                            label(s.text("desktop_tray_title")),
+                            Label(s.text("desktop_tray_battery_note"), theme.small, theme.secondaryText),
+                            toggle("tray_case", "desktop_tray_case_icon", settings.trayCaseIcon) { settings.trayCaseIcon = it },
+                        ),
+                        10f,
+                    ),
+                ),
+                handoffPanel(theme),
                 Panel(automationDevicesButtons(includeProfiles = settings.layoutClassic)),
                 updatesPanel(theme),
                 // Support on Ko-fi: the browser opens only on the click; nothing is fetched or sent before.
@@ -2384,11 +2735,12 @@ class DesktopApp(
 
     /** Connect control from the window: opens the released QCY channel by hand, once, and keeps it as the released pair until it opens. */
     private fun resumeControl(d: Paired) {
+        clearHandoffHold()
         when (connection.status.value) {
             is LinkStatus.Connecting, is LinkStatus.Reconnecting, is LinkStatus.Connected -> return
             else -> Unit
         }
-        releasedQcy = d
+        markReleased(d)
         manuallyDisconnected = false
         connectingControl = false
         act { connect(d) }
@@ -2422,7 +2774,7 @@ class DesktopApp(
         }
         when {
             held?.brand == Maker.QCY -> {
-                releasedQcy = held
+                markReleased(held)
                 releasedState = connection.state.value
                 connectingControl = false
                 act { disconnect() }
@@ -2450,10 +2802,11 @@ class DesktopApp(
         // Showing the window resumes control automatically, including a QCY pair
         // connected for sound after a restart. A manual disconnect wins, and the
         // tray never opens the channel on its own.
-        val released = if (manuallyDisconnected) null else releasedQcy
-            ?: device?.takeIf { soundOnly(it, connection.status.value) }
+        val released = if (manuallyDisconnected) null else (releasedQcy
+            ?: device?.takeIf { soundOnly(it, connection.status.value) })
+            ?.takeUnless { handoffHeld(it.address) }
         if (released != null) {
-            releasedQcy = released
+            markReleased(released)
             when (connection.status.value) {
                 is LinkStatus.Idle, is LinkStatus.Failed -> act { connect(released) }
                 else -> Unit
@@ -2464,8 +2817,9 @@ class DesktopApp(
 
     /** The tray menu's Connect control: opens the released QCY channel without showing the window, once. */
     private fun connectControl() {
+        clearHandoffHold()
         val released = trayReleased() ?: return
-        releasedQcy = released
+        markReleased(released)
         manuallyDisconnected = false
         if (connectingControl) return
         when (connection.status.value) {
@@ -2477,8 +2831,46 @@ class DesktopApp(
         invalidate()
     }
 
+    /**
+     * The phone asked through the local handoff for [address]'s control (null: the pair shown): let
+     * go of the QCY channel and hold this computer off retaking it on its own, so the phone can take
+     * it. Called on the handoff server's thread; the disconnect itself runs where the connection
+     * lives, and the service confirms only once the channel is free. A channel already free is
+     * answered as such, never opened to answer.
+     */
+    private fun releaseControlForHandoff(address: String?): Pair<HandoffRelease, String?> {
+        val target = if (address == null) device else devices.firstOrNull { it.address.equals(address, ignoreCase = true) }
+            ?: return HandoffRelease.UNKNOWN_DEVICE to address
+        if (target == null) return HandoffRelease.UNKNOWN_DEVICE to address
+        if (target.brand != Maker.QCY || !host.qcyControlSupported) return HandoffRelease.NOT_QCY to target.address
+        val status = connection.status.value
+        val heldHere = when (status) {
+            is LinkStatus.Connected -> status.device.address == target.address
+            is LinkStatus.Connecting -> status.device.address == target.address
+            is LinkStatus.Reconnecting -> status.device.address == target.address
+            else -> false
+        }
+        val heldOther = (status is LinkStatus.Connected || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting) && !heldHere
+        if (heldOther) return HandoffRelease.BUSY to target.address
+        handoffHoldAddress = target.address
+        handoffHoldUntilMs = nowMs() + HANDOFF_HOLD_MS
+        manuallyDisconnected = false
+        connectingControl = false
+        if (pendingGameApply?.device?.address == target.address) {
+            pendingGameApply = null
+            applyingProfile = null
+        }
+        markReleased(target)
+        if (!heldHere) return HandoffRelease.ALREADY_FREE to target.address
+        releasedState = connection.state.value
+        act { disconnect() }
+        invalidate()
+        return HandoffRelease.RELEASED to target.address
+    }
+
     /** A disconnect the user asked for: nothing reconnects on its own afterwards. */
     private fun disconnectByHand() {
+        clearHandoffHold()
         releasedQcy = null
         manuallyDisconnected = true
         connectingControl = false
@@ -2531,41 +2923,104 @@ class DesktopApp(
         ).joinToString(" · ").ifEmpty { null }
     }
 
-    /** The tray icon's tooltip: the earbuds and their batteries, or that the QCY control was released. */
     /** The pair the tray speaks for while hidden: the released QCY pair, or a known QCY pair connected for sound with no control open. */
     private fun trayReleased(): Paired? =
         releasedQcy ?: device?.takeIf { it.brand == Maker.QCY && host.qcyControlSupported && isSoundConnected(it) }
 
+    /** True where the tray may show live readings: the control channel is open on [d] now. */
+    private fun trayLive(d: Paired): Boolean {
+        val status = connection.status.value
+        return status is LinkStatus.Connected && status.device.address == d.address
+    }
+
+    /**
+     * The tray tooltip. Battery and modes appear only where they are live, or as the released pair's
+     * recent last reading beside the word that the control is free; a disconnected pair's old
+     * readings never stand in the tray as if they were current.
+     */
     fun trayTip(): String {
         val released = trayReleased()
-        if (released != null && !windowShown && connection.status.value !is LinkStatus.Connected) {
+        val status = connection.status.value
+        if (released != null && !windowShown && status !is LinkStatus.Connected && isSoundConnected(released)) {
             val state = lastReadingState(released)
+            val fresh = releasedQcy?.address == released.address && releasedReadingFresh()
             return listOfNotNull(
                 released.name,
-                batteryLine(state, modelOf(released, state)?.form ?: Form.EARBUDS),
-                releasedDetails(state),
+                if (fresh) batteryLine(state, modelOf(released, state)?.form ?: Form.EARBUDS) else null,
+                if (fresh) releasedDetails(state) else null,
+                strings.text("desktop_tray_qcy_released"),
             ).joinToString(" · ")
         }
-        val d = device ?: return "Sonin"
+        val d = device ?: return "Sonin · " + strings.text("desktop_no_device_present")
+        if (!trayLive(d)) {
+            val word = when (status) {
+                is LinkStatus.Connecting, is LinkStatus.Reconnecting -> strings.text("connecting")
+                else -> strings.text("disconnected")
+            }
+            return "${d.shownName} · $word"
+        }
         val state = connection.state.value
         return listOfNotNull(d.name, batteryLine(state, modelOf(d, state)?.form ?: Form.EARBUDS)).joinToString(" · ")
     }
 
-    /** The tray icon's menu, built from what the earbuds report now. */
+    /**
+     * The tray battery icons, one per part: left and right by default, the case only where Settings
+     * asks for it, the single battery for headphones and a speaker. Live readings only: disconnected,
+     * released or still connecting, there are no icons, so no old percentage stands in the tray.
+     * Windows makes one tray icon of each; Linux composites them into its one StatusNotifier icon.
+     */
+    fun trayBatteryIcons(): List<TrayBatteryIcon> {
+        val d = device ?: return emptyList()
+        if (!trayLive(d)) return emptyList()
+        val state = connection.state.value
+        val form = modelOf(d, state)?.form ?: Form.EARBUDS
+        val parts = when (form) {
+            Form.EARBUDS -> listOf(
+                Triple(TrayBatteryPart.LEFT, Command.BATTERY_LEFT, "left"),
+                Triple(TrayBatteryPart.RIGHT, Command.BATTERY_RIGHT, "right"),
+            ) + if (settings.trayCaseIcon) {
+                listOf(Triple(TrayBatteryPart.CASE, Command.BATTERY_CASE, "case_label"))
+            } else {
+                emptyList()
+            }
+            else -> listOf(Triple(TrayBatteryPart.SINGLE, Command.BATTERY_LEFT, "battery"))
+        }
+        return parts.mapNotNull { (part, command, nameKey) ->
+            val reading = state.battery(command) ?: return@mapNotNull null
+            // Steps stay steps: an icon percentage is never invented from a fifths reading.
+            if (!reading.isPercent) return@mapNotNull null
+            val percent = reading.level ?: return@mapNotNull null
+            val label = strings.text(nameKey)
+            renderTrayBatteryIcon(
+                part = part,
+                label = label,
+                percent = percent,
+                charging = reading.charging == true,
+                letter = if (part == TrayBatteryPart.SINGLE) null else label.firstOrNull()?.uppercaseChar(),
+            )
+        }
+    }
+
+    /**
+     * The tray icon's menu. Live battery, noise modes and the sound profile appear only while the
+     * control channel is open; the released pair shows its recent last reading as such, with Connect
+     * control; anything else is plainly disconnected, with Connect and nothing stale.
+     */
     fun trayItems(): List<TrayItem> {
         val s = strings
         val status = connection.status.value
         val released = trayReleased()
-        if (released != null && !windowShown && status !is LinkStatus.Connected) {
+        if (released != null && !windowShown && status !is LinkStatus.Connected && isSoundConnected(released)) {
             // No channel is open, so nothing here is live: the menu shows the last
             // reading this computer received, says the control is free for the phone
             // and offers to take it back without opening the window.
             val opening = connectingControl || status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
             val reading = lastReadingState(released)
+            val fresh = releasedQcy?.address == released.address && releasedReadingFresh()
             return listOfNotNull(
                 TrayItem.Info(released.shownName),
-                batteryLine(reading, modelOf(released, reading)?.form ?: Form.EARBUDS)?.let { TrayItem.Info(it) },
-                releasedDetails(reading)?.let { TrayItem.Info(it) },
+                if (fresh) batteryLine(reading, modelOf(released, reading)?.form ?: Form.EARBUDS)?.let { TrayItem.Info(it) } else null,
+                if (fresh) releasedDetails(reading)?.let { TrayItem.Info(it) } else null,
                 TrayItem.Info(s.text("desktop_tray_qcy_released")),
                 TrayItem.Separator,
                 TrayItem.Action(
@@ -2580,7 +3035,7 @@ class DesktopApp(
         val items = mutableListOf<TrayItem>()
         val d = device
         val state = connection.state.value
-        if (d != null) {
+        if (d != null && trayLive(d)) {
             items += TrayItem.Info(d.shownName)
             batteryLine(state, modelOf(d, state)?.form ?: Form.EARBUDS)?.let { items += TrayItem.Info(it) }
             if (state.supports(Command.ANC_MODE)) {
@@ -2600,8 +3055,26 @@ class DesktopApp(
                 }
             }
             items += TrayItem.Separator
-            if (connection.status.value is LinkStatus.Connected) items += TrayItem.Action(s.text("desktop_tray_disconnect")) { disconnectByHand() }
-            else items += TrayItem.Action(s.text("connect")) { act { connect(d) } }
+            items += TrayItem.Action(s.text("desktop_tray_disconnect")) { disconnectByHand() }
+            items += TrayItem.Separator
+        } else if (d != null) {
+            // Disconnected, failed or still connecting: no battery, noise or EQ from an old reading.
+            items += TrayItem.Info(d.shownName)
+            items += TrayItem.Info(
+                s.text(
+                    when (status) {
+                        is LinkStatus.Connecting, is LinkStatus.Reconnecting -> "connecting"
+                        else -> "disconnected"
+                    },
+                ),
+            )
+            items += TrayItem.Separator
+            val opening = status is LinkStatus.Connecting || status is LinkStatus.Reconnecting
+            items += TrayItem.Action(s.text("connect"), enabled = !opening) {
+                clearHandoffHold()
+                manuallyDisconnected = false
+                act { connect(d) }
+            }
             items += TrayItem.Separator
         }
         if (d == null) {
@@ -2786,7 +3259,9 @@ class DesktopApp(
             }
             is LinkStatus.Idle -> {
                 announcedConnection = null
-                if (windowVisible && released != null && pendingGameApply == null) act { connect(released) }
+                if (windowVisible && released != null && pendingGameApply == null && !handoffHeld(released.address)) {
+                    act { connect(released) }
+                }
             }
             else -> Unit
         }

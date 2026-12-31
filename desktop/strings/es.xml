@@ -44,4 +44,25 @@
     <string name="desktop_toast_game_mode">Modo de juego: %1$s</string>
     <string name="desktop_present">%1$s presente</string>
     <string name="preview_multipoint_note">PC y teléfono al mismo tiempo</string>
+    <string name="eq_note_brand">0 dB en cada banda es la afinación propia de los auriculares. Los auriculares no pueden informar su EQ, así que cada vez que Sonin se conecta vuelve a poner el último que ajustó este ordenador, como hace %1$s.</string>
+    <string name="desktop_tray_title">Bandeja</string>
+    <string name="desktop_tray_battery_note">Un icono de batería para cada auricular, izquierdo y derecho, mientras el control está conectado aquí. Desconectado, ningún icono queda en la bandeja.</string>
+    <string name="desktop_tray_case_icon">Icono del estuche en la bandeja</string>
+    <string name="desktop_forget_device">Olvidar</string>
+    <string name="desktop_forget_title">¿Olvidar %1$s?</string>
+    <string name="desktop_forget_body">La vinculación de %1$s con este ordenador se elimina. Para usarlos de nuevo, vincúlalos en los ajustes de Bluetooth del ordenador.</string>
+    <string name="desktop_forget_failed">No se pudo olvidar %1$s en este ordenador. Prueba en los ajustes de Bluetooth.</string>
+    <string name="desktop_handoff_title">Traspaso de control con el teléfono</string>
+    <string name="desktop_handoff_note">Sonin en el teléfono, en la misma red de casa, puede pedir a este ordenador que suelte el canal de control de los auriculares QCY. Solo en la red local, con el código de abajo.</string>
+    <string name="desktop_handoff_toggle">Escuchar pedidos del teléfono</string>
+    <string name="desktop_handoff_address">Dirección en este ordenador: %1$s, puerto %2$d</string>
+    <string name="desktop_handoff_address_unknown">Puerto %1$d en este ordenador, en su dirección de la red de casa.</string>
+    <string name="desktop_handoff_code">Código de vinculación: %1$s</string>
+    <string name="desktop_handoff_paired">Teléfono vinculado: %1$s</string>
+    <string name="desktop_handoff_unpaired">Ningún teléfono vinculado todavía.</string>
+    <string name="desktop_handoff_new_code">Nuevo código</string>
+    <string name="desktop_handoff_revoke">Desvincular teléfono</string>
+    <string name="desktop_handoff_failed">No se pudo escuchar en el puerto %1$d. Otra copia de Sonin puede estar abierta, o el cortafuegos lo rechazó.</string>
+    <string name="desktop_handoff_released_title">Control liberado para el teléfono</string>
+    <string name="desktop_handoff_released_body">El teléfono lo pidió y este ordenador soltó el canal de control de %1$s.</string>
 </resources>

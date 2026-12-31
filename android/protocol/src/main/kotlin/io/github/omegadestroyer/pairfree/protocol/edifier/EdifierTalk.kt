@@ -168,8 +168,17 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
     /** The last reply to each read, for the device report. */
     public val replies: Map<String, ByteArray> get() = kept
 
-    private var framing = EdifierFraming.V1
-    private var xor = false
+    // Upstream 0.45's per-model hint only chooses the first attempt; every
+    // framing is still tried before giving up, and a valid reply locks it.
+    private val framingAttempts: List<Pair<EdifierFraming, Boolean>> = run {
+        val hint = EdifierExpansion045.firstFraming(model?.name)?.let {
+            it to (it == EdifierFraming.V2 && EdifierExpansion045.expectsXor(model?.name))
+        }
+        listOfNotNull(hint, EdifierFraming.V1 to false, EdifierFraming.V2 to false, EdifierFraming.V2 to true).distinct()
+    }
+    private var framingAttempt = 0
+    private var framing = framingAttempts[0].first
+    private var xor = framingAttempts[0].second
     private var framingLocked = false
 
     private var battery: Int? = null
@@ -276,11 +285,10 @@ public class EdifierTalk(private val model: EdifierModel?, private val desired: 
      */
     override fun unanswered(sent: EdifierMessage): Boolean {
         if (framingLocked) return false
-        when {
-            framing == EdifierFraming.V1 -> framing = EdifierFraming.V2
-            framing == EdifierFraming.V2 && !xor -> xor = true
-            else -> return false
-        }
+        framingAttempt++
+        if (framingAttempt >= framingAttempts.size) return false
+        framing = framingAttempts[framingAttempt].first
+        xor = framingAttempts[framingAttempt].second
         log?.invoke("Edifier: no answer as ${if (framing == EdifierFraming.V2 && xor) "v2 XOR" else if (framing == EdifierFraming.V2) "v2" else "v1"}; trying the next framing")
         outbox.addAll(start())
         return false
