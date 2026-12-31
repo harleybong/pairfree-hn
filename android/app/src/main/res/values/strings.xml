@@ -4231,6 +4231,7 @@
     <string name="shortcut_settings_short">Settings</string>
     <string name="shortcut_settings_long">Sonin (PairFree) settings</string>
     <string name="anc_ai_controlled">AI is controlling noise cancelling. A manual change shows what the earbuds report back.</string>
+    <string name="anc_adaptive_ai_disabled">Adaptive is unavailable while AI noise cancelling is on. Turn AI off to pick it.</string>
     <string name="anc_ai_now">Now: %1$s, %2$s, %3$s</string>
     <string name="anc_ai_detecting">Detecting activity</string>
     <string name="anc_adaptive_spatial_conflict">Adaptive noise cancelling and the Spatial sound effects EQ preset cannot stay on together. Turn one of them off first.</string>

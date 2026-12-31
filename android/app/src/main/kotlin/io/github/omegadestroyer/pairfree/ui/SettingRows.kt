@@ -254,6 +254,8 @@ internal fun SettingGroups(groups: List<SettingGroup>, tab: SettingTab, onChange
             label = { optionName(choice.key, it) },
             onPick = { if (Rows.words.confirmsChoice(choice.key)) confirmingChoice = SettingChange.Choice(choice.key, it) else onChange(SettingChange.Choice(choice.key, it)) },
             onDismiss = { picking = null },
+            disabled = choice.disabledOptions,
+            note = if ("adaptive" in choice.disabledOptions) stringResource(R.string.anc_adaptive_ai_disabled) else null,
         )
     }
 }
