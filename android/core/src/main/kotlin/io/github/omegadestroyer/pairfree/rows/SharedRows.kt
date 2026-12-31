@@ -395,11 +395,11 @@ object SharedRows {
                 "*" to listOf("scene_wind"),
                 "@any" to listOf("{any}"),
                 "adaptive" to listOf("scene_adaptive"),
+                "anti_wind" to listOf("scene_wind"),
                 "commuting" to listOf("setting_scene_commuting"),
                 "indoor" to listOf("scene_indoor"),
                 "noisy" to listOf("setting_scene_noisy"),
                 "outdoor" to listOf("scene_outdoor"),
-                "anti_wind" to listOf("scene_wind"),
             ),
             "t_anr" to mapOf(
                 "*" to listOf("setting_level_high"),
