@@ -4354,6 +4354,8 @@
     <string name="handoff_popup_take">Traer al teléfono</string>
     <string name="handoff_popup_later">Ahora no</string>
     <string name="handoff_release_failed">El ordenador no soltó el canal de control. Sigue donde está.</string>
+    <string name="handoff_not_paired">Ningún ordenador emparejado para el cambio de control todavía. Emparejalo en Ajustes, en la misma red de casa, e inténtalo de nuevo.</string>
+    <string name="handoff_retry">Intentar de nuevo</string>
     <string name="handoff_token_rejected">El ordenador ya no acepta este teléfono. Empareja de nuevo en Ajustes para usar el cambio de control.</string>
     <string name="forget_device">Olvidar dispositivo</string>
     <string name="forget_device_title">¿Olvidar %1$s?</string>

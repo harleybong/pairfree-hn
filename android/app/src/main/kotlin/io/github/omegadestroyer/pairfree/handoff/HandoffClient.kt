@@ -152,3 +152,17 @@ class HandoffClient(
         }
     }
 }
+
+
+/** What a manual "Resume control" press does next. Manual always asks the computer, even where
+ * sound is on the computer (not this phone) or the opening mode is NEVER: the press is the word.
+ * Without a paired computer it must say so, never silently try a channel the computer holds. */
+enum class HandoffResumeAction { ASK_COMPUTER, NOT_PAIRED, BUSY }
+
+object HandoffResume {
+    fun decide(pairedComputer: Boolean, busy: Boolean): HandoffResumeAction = when {
+        busy -> HandoffResumeAction.BUSY
+        !pairedComputer -> HandoffResumeAction.NOT_PAIRED
+        else -> HandoffResumeAction.ASK_COMPUTER
+    }
+}

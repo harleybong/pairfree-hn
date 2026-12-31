@@ -4344,6 +4344,8 @@
     <string name="handoff_popup_take">Trazer para o celular</string>
     <string name="handoff_popup_later">Agora não</string>
     <string name="handoff_release_failed">O computador não soltou o canal de controle. Ele continua onde está.</string>
+    <string name="handoff_not_paired">Nenhum computador pareado para troca de controle ainda. Pareie nos Ajustes, na mesma rede de casa, e tente de novo.</string>
+    <string name="handoff_retry">Tentar de novo</string>
     <string name="handoff_token_rejected">O computador não aceita mais este celular. Pareie de novo nos Ajustes para usar a troca de controle.</string>
     <string name="forget_device">Esquecer dispositivo</string>
     <string name="forget_device_title">Esquecer %1$s?</string>

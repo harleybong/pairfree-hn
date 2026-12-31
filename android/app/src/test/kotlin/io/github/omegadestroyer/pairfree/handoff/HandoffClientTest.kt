@@ -87,6 +87,12 @@ class HandoffClientTest {
         assertFalse(HandoffProtocol.isLanAddress("192.168.1.999"))
     }
 
+    @Test fun manualResumeAlwaysAsksOrSaysWhyNot() {
+        assertEquals(HandoffResumeAction.ASK_COMPUTER, HandoffResume.decide(pairedComputer = true, busy = false))
+        assertEquals(HandoffResumeAction.NOT_PAIRED, HandoffResume.decide(pairedComputer = false, busy = false))
+        assertEquals(HandoffResumeAction.BUSY, HandoffResume.decide(pairedComputer = true, busy = true))
+    }
+
     @Test fun aPublicHostIsRefusedBeforeAnySocket() {
         assertEquals(
             HandoffProtocol.Answer.Error("NOT_LAN"),

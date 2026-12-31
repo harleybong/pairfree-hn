@@ -177,15 +177,24 @@ internal fun PairFreeApp(vm: AppViewModel = viewModel(), requestedTab: Tab? = nu
         // the QCY control channel and the choice is to ask.
         HandoffPopup(vm)
         handoffNotice?.let { notice ->
-            NoticeDialog(
-                stringResource(R.string.handoff_title),
-                stringResource(
-                    when (notice) {
-                        AppViewModel.HandoffNotice.RELEASE_FAILED -> R.string.handoff_release_failed
-                        AppViewModel.HandoffNotice.TOKEN_REJECTED -> R.string.handoff_token_rejected
-                    },
-                ),
-            ) { vm.clearHandoffNotice() }
+            val body = stringResource(
+                when (notice) {
+                    AppViewModel.HandoffNotice.RELEASE_FAILED -> R.string.handoff_release_failed
+                    AppViewModel.HandoffNotice.TOKEN_REJECTED -> R.string.handoff_token_rejected
+                    AppViewModel.HandoffNotice.NOT_PAIRED -> R.string.handoff_not_paired
+                },
+            )
+            if (vm.handoffRetryDevice != null && notice != AppViewModel.HandoffNotice.NOT_PAIRED) {
+                ConfirmDialog(
+                    title = stringResource(R.string.handoff_title),
+                    body = body,
+                    confirm = stringResource(R.string.handoff_retry),
+                    onConfirm = vm::retryHandoff,
+                    onDismiss = vm::clearHandoffNotice,
+                )
+            } else {
+                NoticeDialog(stringResource(R.string.handoff_title), body) { vm.clearHandoffNotice() }
+            }
         }
     }
 }

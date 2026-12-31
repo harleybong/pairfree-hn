@@ -4376,6 +4376,8 @@
     <string name="handoff_popup_take">Bring to phone</string>
     <string name="handoff_popup_later">Not now</string>
     <string name="handoff_release_failed">The computer did not let go of the control channel. It stays where it is.</string>
+    <string name="handoff_not_paired">No computer is paired for control handoff yet. Pair it in Settings, on the same home network, then try again.</string>
+    <string name="handoff_retry">Try again</string>
     <string name="handoff_token_rejected">The computer no longer accepts this phone. Pair again in Settings to use the handoff.</string>
     <string name="forget_device">Forget device</string>
     <string name="forget_device_title">Forget %1$s?</string>
