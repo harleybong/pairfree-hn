@@ -585,12 +585,12 @@ private class Trough(private val child: Widget, private val preview: Boolean = f
 }
 
 /** Choices side by side, one of them selected: noise control's modes, a scene. Several rows when they do not fit one. */
-fun segmented(prefix: String, items: List<String>, selected: Int?, primary: Boolean = true, perRow: Int = items.size, preview: Boolean = false, enabled: Boolean = true, onSelect: (Int) -> Unit): Widget {
+fun segmented(prefix: String, items: List<String>, selected: Int?, primary: Boolean = true, perRow: Int = items.size, preview: Boolean = false, enabled: Boolean = true, disabled: Set<Int> = emptySet(), onSelect: (Int) -> Unit): Widget {
     // Rows of nearly equal length, so that seven choices at three a row are 3, 2 and 2 and not 3, 3 and 1.
     val lines = ((items.size + perRow.coerceAtLeast(1) - 1) / perRow.coerceAtLeast(1)).coerceAtLeast(1)
     val each = (items.size + lines - 1) / lines
     val rows = items.withIndex().chunked(each.coerceAtLeast(1)).map { chunk ->
-        val cells = chunk.map { (i, text) -> Choice(text, "$prefix$i", i == selected, primary, enabled, preview) { onSelect(i) } as Widget }
+        val cells = chunk.map { (i, text) -> Choice(text, "$prefix$i", i == selected, primary, enabled && i !in disabled, preview) { onSelect(i) } as Widget }
         Trough(Row(cells, gap = 0f), preview) as Widget
     }
     return Column(rows, gap = 6f)

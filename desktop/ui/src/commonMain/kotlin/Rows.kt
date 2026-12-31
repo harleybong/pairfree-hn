@@ -31,6 +31,8 @@ internal fun choiceRow(
     selected: Int?,
     theme: Theme,
     changed: () -> Unit,
+    disabled: Set<Int> = emptySet(),
+    note: String? = null,
     onPick: (Int) -> Unit,
 ): Widget {
     val open = state.expanded == key
@@ -39,12 +41,12 @@ internal fun choiceRow(
         changed()
     }
     if (!open) return head
-    val chooser = segmented("opt_${key}_", names, selected, primary = false, perRow = 3) {
+    val chooser = segmented("opt_${key}_", names, selected, primary = false, perRow = 3, disabled = disabled) {
         state.expanded = null
         onPick(it)
         changed()
     }
-    return Column(listOf(head, chooser), 6f)
+    return Column(listOfNotNull(head, chooser, note?.let { Label(it, theme.small, theme.secondaryText) }), 6f)
 }
 
 /** A whole row with a switch at its end; the preview's rows pad 15 by 4. */
@@ -218,14 +220,14 @@ internal class SettingRows(
             return Column(
                 listOf(
                     titleWithNote(setting.key),
-                    segmented("seg_${setting.key}_", names, setting.options.indexOf(setting.value).takeIf { it >= 0 }, primary = false) { i ->
+                    segmented("seg_${setting.key}_", names, setting.options.indexOf(setting.value).takeIf { it >= 0 }, primary = false, disabled = setting.options.indices.filter { setting.options[it] in setting.disabledOptions }.toSet()) { i ->
                         call.change(SettingChange.Choice(setting.key, setting.options[i]))
                     },
                 ),
                 6f,
             )
         }
-        return choiceRow(state, setting.key, titleWithNote(setting.key), current, names, setting.options.indexOf(setting.value).takeIf { it >= 0 }, theme, call.changed) { i ->
+        return choiceRow(state, setting.key, titleWithNote(setting.key), current, names, setting.options.indexOf(setting.value).takeIf { it >= 0 }, theme, call.changed, setting.options.indices.filter { setting.options[it] in setting.disabledOptions }.toSet(), if ("adaptive" in setting.disabledOptions) s.text("anc_adaptive_ai_disabled") else null) { i ->
             val option = setting.options[i]
             val send = { call.change(SettingChange.Choice(setting.key, option)) }
             if (Rows.words.confirmsChoice(setting.key)) call.confirm(words.settingTitle(setting.key), Rows.words.choiceConfirmBody(setting.key, option)?.let { words.rowText(it) } ?: option,

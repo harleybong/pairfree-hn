@@ -897,7 +897,7 @@ public class QcySession(
             CANCELLING -> {
                 val scenes = m?.mode(CANCELLING)?.scenes.orEmpty()
                 val scene = scenes.firstOrNull { v in it.from..it.to }
-                if (scenes.size > 1) add(Setting.Choice("anc_scene", scene?.scene, scenes.map { it.scene }))
+                if (scenes.size > 1) add(Setting.Choice("anc_scene", scene?.scene, scenes.map { it.scene }, if (ai?.on == true) setOf("adaptive") else emptySet()))
                 if (scene != null && scene.to > scene.from) add(Setting.Level("anc_scene_level", v - scene.from + 1, 1, scene.to - scene.from + 1))
             }
             TRANSPARENCY -> m?.mode(TRANSPARENCY)?.takeIf { it.to > it.from }?.let { t ->
@@ -1121,7 +1121,7 @@ public class QcySession(
                 }
             }
             is SettingChange.Choice -> {
-                if (setting !is Setting.Choice || change.option !in setting.options) return null
+                if (setting !is Setting.Choice || change.option !in setting.options || change.option in setting.disabledOptions) return null
                 when {
                     change.key == "anc_scene" -> {
                         val scene = model?.mode(CANCELLING)?.scenes?.firstOrNull { it.scene == change.option } ?: return null

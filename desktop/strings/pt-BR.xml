@@ -62,4 +62,5 @@
     <string name="desktop_handoff_failed">Não foi possível ouvir na porta %1$d. Outra cópia do Sonin pode estar aberta, ou o firewall recusou.</string>
     <string name="desktop_handoff_released_title">Controle liberado para o celular</string>
     <string name="desktop_handoff_released_body">O celular pediu e este computador soltou o canal de controle de %1$s.</string>
+    <string name="anc_adaptive_ai_disabled">Adaptável fica indisponível com o cancelamento por IA ligado. Desligue a IA para escolher.</string>
 </resources>

@@ -65,4 +65,5 @@
     <string name="desktop_handoff_failed">No se pudo escuchar en el puerto %1$d. Otra copia de Sonin puede estar abierta, o el cortafuegos lo rechazó.</string>
     <string name="desktop_handoff_released_title">Control liberado para el teléfono</string>
     <string name="desktop_handoff_released_body">El teléfono lo pidió y este ordenador soltó el canal de control de %1$s.</string>
+    <string name="anc_adaptive_ai_disabled">Adaptativo no está disponible con la cancelación por IA activada. Apaga la IA para elegirlo.</string>
 </resources>

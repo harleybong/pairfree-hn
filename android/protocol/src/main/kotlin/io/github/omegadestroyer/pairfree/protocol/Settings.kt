@@ -24,7 +24,7 @@ public sealed interface Setting {
      * One of [options], each a key for the screens' words. [value] can be an option the screens
      * show but cannot pick, such as one set in the brand's own app.
      */
-    public data class Choice(override val key: String, val value: String?, val options: List<String>) : Setting
+    public data class Choice(override val key: String, val value: String?, val options: List<String>, val disabledOptions: Set<String> = emptySet()) : Setting
 
     /** A whole step from [min] to [max]. Not [enabled] while another setting rules it out (the screens grey it out). */
     public data class Level(override val key: String, val value: Int, val min: Int, val max: Int, val enabled: Boolean = true) : Setting

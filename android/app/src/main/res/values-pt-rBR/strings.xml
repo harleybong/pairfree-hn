@@ -3351,6 +3351,7 @@
     <string name="shortcut_settings_short">Ajustes</string>
     <string name="shortcut_settings_long">Ajustes do Sonin (PairFree)</string>
     <string name="anc_ai_controlled">A IA está controlando o cancelamento de ruído. Uma troca manual mostra o que os fones responderem.</string>
+    <string name="anc_adaptive_ai_disabled">Adaptável fica indisponível com o cancelamento por IA ligado. Desligue a IA para escolher.</string>
     <string name="anc_ai_now">Agora: %1$s, %2$s, %3$s</string>
     <string name="anc_ai_detecting">Detectando atividade</string>
     <string name="anc_adaptive_spatial_conflict">O cancelamento adaptativo e o preset de EQ Spatial sound effects não ficam ligados juntos. Desligue um deles primeiro.</string>

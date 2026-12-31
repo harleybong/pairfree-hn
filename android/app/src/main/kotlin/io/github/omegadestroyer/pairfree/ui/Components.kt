@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -703,6 +704,8 @@ fun <T> PickerDialog(
     label: @Composable (T) -> String,
     onPick: (T) -> Unit,
     onDismiss: () -> Unit,
+    disabled: Set<T> = emptySet(),
+    note: String? = null,
 ) {
     val c = Look.colors
     AppDialog(title, onDismiss) {
@@ -714,11 +717,13 @@ fun <T> PickerDialog(
         ) {
             for (option in options) {
                 val on = option == selected
+                val enabled = option !in disabled
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .selectable(selected = on, role = Role.RadioButton) {
+                        .alpha(if (enabled) 1f else 0.4f)
+                        .selectable(selected = on, enabled = enabled, role = Role.RadioButton) {
                             onDismiss()
                             onPick(option)
                         }
@@ -735,6 +740,7 @@ fun <T> PickerDialog(
                     )
                 }
             }
+            note?.let { Text(it, style = Look.type.small, color = c.secondaryText, modifier = Modifier.padding(top = 8.dp)) }
         }
     }
 }

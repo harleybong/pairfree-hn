@@ -413,6 +413,12 @@
       ],
       "noisy": [
         "setting_scene_noisy"
+      ],
+      "outdoor": [
+        "scene_outdoor"
+      ],
+      "anti_wind": [
+        "scene_wind"
       ]
     },
     "t_anr": {

@@ -65,4 +65,5 @@
     <string name="desktop_handoff_failed">Could not listen on port %1$d. Another copy of Sonin may be open, or the firewall refused.</string>
     <string name="desktop_handoff_released_title">Control released for the phone</string>
     <string name="desktop_handoff_released_body">The phone asked and this computer let go of %1$s’s control channel.</string>
+    <string name="anc_adaptive_ai_disabled">Adaptive is unavailable while AI noise cancelling is on. Turn AI off to pick it.</string>
 </resources>

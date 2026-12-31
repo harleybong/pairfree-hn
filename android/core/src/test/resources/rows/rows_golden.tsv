@@ -279,6 +279,8 @@ O	anc_scene	adaptive	scene_adaptive
 O	anc_scene	commuting	setting_scene_commuting
 O	anc_scene	indoor	scene_indoor
 O	anc_scene	noisy	setting_scene_noisy
+O	anc_scene	outdoor	scene_outdoor
+O	anc_scene	anti_wind	scene_wind
 T	anc_scene_level	setting_anc_scene_level
 T	anr	setting_anr
 OD	anr	setting_level_high

@@ -302,6 +302,8 @@ class QcyTest {
         val scene = setting(s, "anc_scene") as Setting.Choice
         assertEquals("indoor", scene.value)
         assertEquals(listOf("adaptive", "indoor", "commuting", "outdoor", "anti_wind"), scene.options)
+        assertEquals(setOf("adaptive"), scene.disabledOptions, "AI on: adaptive cannot be picked")
+        assertNull(s.change(SettingChange.Choice("anc_scene", "adaptive")))
         assertEquals(Setting.Information("qcy_ai_activity_now", "walking"), setting(s, "qcy_ai_activity_now"))
         assertEquals(Setting.Information("qcy_ai_noise_now", "medium"), setting(s, "qcy_ai_noise_now"))
         assertEquals(Setting.Information("qcy_ai_scene_now", "indoor"), setting(s, "qcy_ai_scene_now"))
@@ -337,6 +339,8 @@ class QcyTest {
             requestedItems(s.takeReadBacks().map { GattEnvelope.out(it)!!.value }),
         )
         assertEquals(Setting.Toggle("qcy_ai_anc", true), setting(s, "qcy_ai_anc"), "no optimism: the switch waits for item 54")
+        s.receive(settings("ff085406040000000000"))
+        assertEquals(emptySet<String>(), (setting(s, "anc_scene") as Setting.Choice).disabledOptions, "AI off: adaptive is pickable again")
     }
 
     // The vectors of the next tests are those of grosserknallkopf's pull request #359 (issue #190), read on a MeloBuds N65 with the app he names, unless a
